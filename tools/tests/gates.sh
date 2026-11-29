@@ -366,7 +366,10 @@ fn sandbox_unusable() -> Option<String> { Some("bwrap cannot make a user namespa
 #[test] fn t() { if let Some(why) = sandbox_unusable() { eprintln!("skipping: {why}"); return; } }
 RS
 cat > "$ts/root/crates/a/tests/reads_docs.rs" <<'RS'
-#[test] fn t() { let s = std::fs::read_to_string("../../docs/glossary/ja.md").unwrap(); assert!(!s.is_empty()); }
+#[test] fn t() { let s = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/glossary/ja.md")).unwrap(); assert!(!s.is_empty()); }
+RS
+cat > "$ts/root/crates/a/tests/writes_a_readme.rs" <<'RS'
+#[test] fn t() { std::fs::write(repo.join("README.md"), b"# Hello\n").unwrap(); let _ = std::fs::read_to_string(repo.join("docs/old-name.md")); }
 RS
 cat > "$ts/root/crates/d/tests/common/mod.rs" <<'RS'
 pub fn nothing() { println!("SKIPPED: no sandbox here"); }
@@ -398,11 +401,12 @@ contains "...a helper under tests/ sends the crate's whole tests/" "-p d-pkg --t
 absent "...a test that skips only for want of prikk is not (CI has prikk)" "needs_prikk_only" "$(cat "$tmp/tslog")"
 absent "...a test with no skip is not" "plain" "$(cat "$tmp/tslog")"
 absent "...a skip for python3 and curl is not" "other_skip" "$out"
-contains "...the set is printed with its size before anything runs" "of 6 integration-test binaries in the workspace" "$out"
+contains "...the set is printed with its size before anything runs" "of 7 integration-test binaries in the workspace" "$out"
 out=$(ts_run docs); rc=$?
 check "the docs tier's test set: exit 0" "0" "$rc"
 contains "...a test that reads docs/ is in it" "--test reads_docs" "$(cat "$tmp/tslog")"
 absent "...a test that does not is not" "plain" "$(cat "$tmp/tslog")"
+absent "...a test that only writes a README.md into a throw-away repository is not" "writes_a_readme" "$(cat "$tmp/tslog")"
 rm "$ts/root/crates/a/tests/needs_bwrap.rs" "$ts/root/crates/a/tests/why_form.rs" "$ts/root/crates/d/tests/common/mod.rs" "$ts/root/crates/b/src/lib.rs"; echo "pub fn g() {}" > "$ts/root/crates/b/src/lib.rs"
 out=$(ts_run bwrap); rc=$?
 check "an empty bwrap set is a failure (the derivation is broken, not the tests unneeded)" "1" "$rc"

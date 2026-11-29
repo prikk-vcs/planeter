@@ -374,7 +374,8 @@ if [ "$tier" = review ]; then
   # The test set of the review tier and of the docs tier, DERIVED from the sources of the worktree (no list is kept by hand).
   #   bwrap: the test binaries that print a skip marker ("skipping: ..." or "SKIPPED: ...") whose reason names bubblewrap or the sandbox: the tests CI
   #          cannot run (its runner has no `bwrap`). CI runs the whole workspace and these skip there; this run is where they run.
-  #   docs:  the test binaries whose sources read a file under docs/ or rfcs/, or the CHANGELOG, README or ROADMAP.
+  #   docs:  the test binaries whose sources read a file under docs/ or rfcs/, or the CHANGELOG, README or ROADMAP, from the crate's directory (CARGO_MANIFEST_DIR
+  #          and a way up).
   # It prints the set and its size before it runs anything, runs `cargo test` for each crate with only those targets, and fails if any does. An empty
   # bwrap set is a failure: the derivation has found nothing, which means it is broken, not that nothing is needed.
   cat > "$GATES_TESTSET" <<'TESTSET'
@@ -392,7 +393,11 @@ selected() { # FILE
       return 1
       ;;
     docs)
-      grep -qE 'read_to_string|include_str!|fs::read|File::open' "$1" 2> /dev/null || return 1
+      # A test that reads the project's own documents finds them from its crate's directory (`CARGO_MANIFEST_DIR` and a way up), then reads a file;
+      # a test that writes a README.md into a throw-away repository it builds is not one.
+      grep -qE 'CARGO_MANIFEST_DIR' "$1" 2> /dev/null || return 1
+      grep -qE 'read_to_string|include_str!|fs::read|File::open' "$1" || return 1
+      grep -qE '"\.\./\.\."|\.\./\.\./|"\.\."' "$1" || return 1
       grep -qE '(docs|rfcs)/|CHANGELOG\.md|README\.md|ROADMAP\.md' "$1"
       ;;
     *) echo "testset: unknown mode $mode"; exit 2 ;;
@@ -408,6 +413,7 @@ while read -r f; do
   case "$rel" in
     tests/*/*) echo "--tests" ;;
     tests/*.rs) b=${rel#tests/}; echo "--test ${b%.rs}" ;;
+    src/main.rs | src/bin/*) echo "--bins" ;;
     src/*) if [ -f "$d/src/lib.rs" ]; then echo "--lib"; else echo "--bins"; fi ;;
     *) continue ;;
   esac >> "$tmpd/pkg-$pkg"
