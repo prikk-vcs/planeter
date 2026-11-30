@@ -32,6 +32,21 @@ fn have(tool: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the prikk on `PATH` is 0.60.0 or later, which refuses `log` of a repository with a damaged trust-policy container (0.58.0 and
+/// 0.59.0 answered it).
+fn prikk_refuses_log_of_a_damaged_policy() -> bool {
+    let out = Command::new("prikk").arg("--version").output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let v: Vec<u64> = text
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .split('.')
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    v.len() == 3 && (v[0], v[1]) >= (0, 60)
+}
+
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("verify-failure-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -210,6 +225,24 @@ async fn a_failed_verification_is_unverified_with_its_conditions_never_an_outage
         for page_uri in [format!("/alice/{name}"), format!("/alice/{name}/history")] {
             let (s, page) = get(&r, &page_uri).await;
             assert!(!page.contains("badge ok"), "{page_uri}: {page}");
+            // **prikk 0.60.0 changed one thing here** (measured 2026-12-01, IS-78; saved outputs in the review request): `prikk log` of a repository whose
+            // trust-policy container is damaged is now a refusal (`refusal-v1`, `damaged-repository`, exit 1: "trust policy container has a damaged
+            // snapshot; no repair exists"), where 0.58.0 and 0.59.0 still answered. The history page therefore says what it says for a damaged patch or
+            // block (below): the honest outage, never "verified", never a wrong page. The repository page (`tree`, `branch`) and the verify page
+            // (`verify` still exits 1 with the same failed stages) are unchanged on every version, and so is the badge: only this one expectation
+            // follows prikk, and only on a prikk that refuses.
+            if name == "policy"
+                && page_uri.ends_with("/history")
+                && prikk_refuses_log_of_a_damaged_policy()
+            {
+                assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{page_uri}: {page}");
+                assert!(
+                    page.contains("Temporarily unavailable"),
+                    "{page_uri}: {page}"
+                );
+                assert!(!page.contains("Verified<"), "{page_uri}: {page}");
+                continue;
+            }
             if name == "policy" {
                 assert_eq!(s, StatusCode::OK, "{page_uri}: {page}");
                 assert!(

@@ -229,6 +229,17 @@ fn trusted_ids(fix: &Fix) -> Vec<String> {
     ids
 }
 
+/// Overwrite seven bytes of one container of the repository at `repo` (the damage `verify_failure` uses for its patch case).
+fn damage(repo: &Path, rel: &str) {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(repo.join(rel))
+        .unwrap();
+    file.seek(SeekFrom::Start(40)).unwrap();
+    file.write_all(b"CORRUPT").unwrap();
+}
+
 fn verify_exit(fix: &Fix) -> i32 {
     Command::new("prikk")
         .args(["verify", "--format", "json"])
@@ -1122,9 +1133,14 @@ fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in
 #[test]
 fn a_verify_that_fails_after_the_add_flags_the_repository_says_so_and_cannot_undo_the_add() {
     need_all!();
-    // A repository that adopted no key: its history is signed by M1, whose ref landed under `remotes/`, so `verify` fails (publication trust).
-    // The key the operator adds is not the signer's, so the repository still fails after the add: a real failure of the check, not an injection.
+    // A repository that adopted no key and is then **damaged**: seven bytes of a patch container are overwritten, so `verify` fails (`item-failure`) on
+    // **every** prikk version. (This test used to make `verify` fail by the adopted-nothing state alone: M1's ref landed under `remotes/`, which
+    // prikk 0.58.0 and 0.59.0 fail as `publication-trust` and 0.60.0 reports as "received history, not verified" with exit 0: IS-78. A damaged
+    // container is a failure of the check that no prikk version turns into a note.) The damage is not in what the key add reads or writes (the
+    // trust policy), so the add itself succeeds and the check after it fails: a real failure of the check, not an injection. The repository has no
+    // key, so the add backfills nothing and the "no record" assertion below keeps its meaning.
     let f = fix("verify-fails", &[]);
+    damage(&f.live, ".prikk/containers/patch/a.container");
     let b = new_key(&f.dir, "keyb");
     assert_ne!(
         verify_exit(&f),
