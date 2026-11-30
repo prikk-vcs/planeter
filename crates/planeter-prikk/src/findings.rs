@@ -32,6 +32,10 @@ pub struct FoundRef {
     pub reason: Option<String>,
 }
 
+/// How many of prikk's `received_unadopted` sentences a stage or a page lists (one item per received block and ref-state, so a long received
+/// history is a long array; the rest is a count).
+pub const RECEIVED_UNADOPTED_LISTED_MAX: usize = 20;
+
 /// Everything the stage kept about an archive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchiveFindings {
@@ -44,8 +48,19 @@ pub struct ArchiveFindings {
     pub object_total: u64,
     /// The repository that the dry run made — every carried key adopted — passed `verify`.
     pub verifies_with_all_keys: bool,
-    /// The ids of the conditions that failed when it did not (prikk's ids, e.g. `publication-trust`).
+    /// The ids of the conditions that failed when it did not (prikk's ids, e.g. `publication-trust`). **For history that the dry run received under
+    /// a key it does not carry** (prikk 0.60.0 reports it as `received_unadopted[]` and exits 0; 0.58.0 and 0.59.0 failed `publication-trust`)
+    /// the id is `publication-trust` on every version, so what a person sees does not depend on prikk's version.
     pub verify_failures: Vec<String>,
+    /// prikk's own sentences for history the dry run received under a key the archive does not carry (prikk 0.60.0's `received_unadopted[]`):
+    /// **not verified**, in prikk's words, kept as they came and shown as text, apart from `verify_failures` (they are not conditions). Always
+    /// empty with prikk 0.58.0 and 0.59.0, which report the same case as the failed condition. A stage kept before this field existed reads as empty.
+    #[serde(default)]
+    pub received_unadopted: Vec<String>,
+    /// How many `received_unadopted` items prikk reported (more than `received_unadopted` lists when there are more than
+    /// [`RECEIVED_UNADOPTED_LISTED_MAX`]: one per received block and ref-state).
+    #[serde(default)]
+    pub received_unadopted_total: u64,
     /// prikk's own note about the import (kept as it came, may be empty).
     pub note: Option<String>,
 }

@@ -48,7 +48,9 @@ use planeter_core::creation::{
 use planeter_core::{
     CallLimits, HostingError, HostingService, LeaseClass, LeaseError, LeaseManager, Principal,
 };
-use planeter_prikk::findings::{ArchiveFindings, FoundKey, FoundRef, REFS_LISTED_MAX};
+use planeter_prikk::findings::{
+    ArchiveFindings, FoundKey, FoundRef, RECEIVED_UNADOPTED_LISTED_MAX, REFS_LISTED_MAX,
+};
 use planeter_prikk::model::ArchiveImportReport;
 use planeter_prikk::{PrikkError, PrikkRepo, Sandbox};
 use planeter_store::{
@@ -903,13 +905,17 @@ impl CreationService {
             keys,
             object_total: imported.object_count(),
             objects,
-            verifies_with_all_keys: verified.verdict.ok,
-            verify_failures: verified
-                .verdict
-                .failed_conditions
-                .iter()
-                .map(|c| c.id.clone())
+            // (prikk 0.60.0 exits 0 over history received under a key the archive does not carry and says so in `received_unadopted`: that is
+            // *not verified* here, as it was on 0.58.0 and 0.59.0, where it failed the verdict)
+            verifies_with_all_keys: verified.verified_for_creation(),
+            verify_failures: verified.failure_ids_for_creation(),
+            received_unadopted: verified
+                .received_unadopted_notes()
+                .into_iter()
+                .take(RECEIVED_UNADOPTED_LISTED_MAX)
+                .map(|n| prikk_text(&n.message))
                 .collect(),
+            received_unadopted_total: verified.received_unadopted.len() as u64,
             note: imported.note.clone().map(|n| prikk_text(&n)),
         };
 
@@ -1093,22 +1099,13 @@ impl CreationService {
             let verdict = driver()?.verify().map_err(infra_call)?;
             let every_key_adopted =
                 !summary.findings.keys.is_empty() && adoption.left_out.is_empty();
-            let verified = verdict.verdict.ok;
+            // not verified: prikk's verdict failed, or (0.60.0) history is received under a key that was left out (`received_unadopted`: exit 0)
+            let verified = verdict.verified_for_creation();
             if !verified {
-                let only_trust = verdict
-                    .verdict
-                    .failed_conditions
-                    .iter()
-                    .all(|c| c.id == "publication-trust");
+                let conditions = verdict.failure_ids_for_creation();
+                let only_trust = conditions.iter().all(|c| c == "publication-trust");
                 if every_key_adopted || !only_trust {
-                    return Err(CreateError::VerifyFailed {
-                        conditions: verdict
-                            .verdict
-                            .failed_conditions
-                            .iter()
-                            .map(|c| c.id.clone())
-                            .collect(),
-                    });
+                    return Err(CreateError::VerifyFailed { conditions });
                 }
             }
             self.membership
