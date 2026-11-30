@@ -2,7 +2,7 @@
 # Run a command with the project's resource budget (D-134): memory, swap, CPU and priority are capped, so that the gates and other heavy
 # jobs do not run the host at 100% or into swap.
 #
-#   tools/run-capped.sh [--cpu PERCENT] [--mem SIZE] [--jobs N] [--nice N] [--wait SECONDS] [--no-lock] -- COMMAND...
+#   tools/run-capped.sh [--cpu PERCENT] [--allow-low-cap] [--mem SIZE] [--jobs N] [--nice N] [--wait SECONDS] [--no-lock] -- COMMAND...
 #   tools/run-capped.sh --derive CORES MEMTOTAL_KIB     (prints "CPU MEM JOBS" for a machine of that size, and runs nothing)
 #   e.g. tools/gates.sh --tier review            (which runs itself inside this script)
 #        tools/run-capped.sh --cpu 200 -- cargo test --workspace --locked
@@ -12,8 +12,12 @@
 # `PLANETER_PRIKK_MEMORY_BUDGET_MB`, govern that).
 #
 # **The limits are derived from the machine** (RFC 010 Amendment 1; the measurement of the gates showed that a 400 % quota lengthens the compile
-# steps of a 32-core host by under a minute, against a gate run whose wall is mostly waiting tests, and halves their peak heat):
-#   * CPU quota  = an eighth of the cores' worth, at least 200 % and at most 800 %   (32 cores -> 400 %, 16 -> 200 %, 8 -> 200 %, 64 -> 800 %)
+# steps of a 32-core host by under a minute, against a gate run whose wall is mostly waiting tests, and halves their peak heat; the heat measurement of
+# RFC 010 Amendment 2 showed that the CPU-seconds of a tier hardly depend on the cap, so the cap changes the duty and not the work, that half of the
+# then default cost a fifth more wall and ran cooler, and that a quarter of it fails a test):
+#   * CPU quota  = a sixteenth of the cores' worth, at least 200 % and at most 800 %  (32 cores -> 200 %, 16 -> 200 %, 8 -> 200 %, 64 -> 400 %, 128 -> 800 %)
+#     **A quota below 200 % is refused** unless `--allow-low-cap` is given: the project's tests were measured to fail below it (a wait budget in a test
+#     expires). A job that is not the test suite (a one-core measurement, for instance) says `--allow-low-cap`.
 #   * memory     = the smaller of 16 GiB and 40 % of MemTotal, with MemorySwapMax=0     (59 GiB -> 16G, 16 GiB -> 6553M, 8 GiB -> 3276M)
 #   * build jobs = cores / 4 between 2 and 8                                           (32 cores -> 8, 16 -> 4, 8 -> 2)
 #   * nice 10
@@ -44,7 +48,7 @@ set -u
 # derive CORES MEMTOTAL_KIB -> "CPU MEM JOBS" (a pure function of its two arguments: the tests call it with machines that are not this one).
 derive() {
   cores=$1 memkib=$2
-  cpu=$((cores * 100 / 8))
+  cpu=$((cores * 100 / 16))
   [ "$cpu" -lt 200 ] && cpu=200
   [ "$cpu" -gt 800 ] && cpu=800
   memmib=$((memkib * 40 / 100 / 1024))
@@ -241,7 +245,8 @@ shift 3
 nice=10
 lockwait=${RUN_CAPPED_LOCK_WAIT:-5400}
 nolock=0
-cpu_why="an eighth of $cores cores' worth, between 200 and 800"
+lowcap=0
+cpu_why="a sixteenth of $cores cores' worth, between 200 and 800"
 mem_why="the smaller of 16 GiB and 40% of $((memkib / 1024 / 1024)) GiB"
 jobs_why="cores / 4 ($cores), between 2 and 8"
 if [ -n "${RUN_CAPPED_CPU:-}" ]; then cpu=$RUN_CAPPED_CPU cpu_why="RUN_CAPPED_CPU"; fi
@@ -257,11 +262,18 @@ while [ "${1:-}" != "--" ]; do
     --nice) nice="${2:?--nice needs a number}"; shift 2 ;;
     --wait) lockwait="${2:?--wait needs a number of seconds}"; shift 2 ;;
     --no-lock) nolock=1; shift ;;
-    *) echo "usage: run-capped.sh [--cpu PERCENT] [--mem SIZE] [--jobs N] [--nice N] [--wait SECONDS] [--no-lock] -- command..." >&2; exit 2 ;;
+    --allow-low-cap) lowcap=1; shift ;;
+    *) echo "usage: run-capped.sh [--cpu PERCENT] [--allow-low-cap] [--mem SIZE] [--jobs N] [--nice N] [--wait SECONDS] [--no-lock] -- command..." >&2; exit 2 ;;
   esac
 done
 shift
 [ "$#" -gt 0 ] || { echo "run-capped.sh: no command" >&2; exit 2; }
+case "$cpu" in '' | *[!0-9]*) echo "run-capped.sh: the CPU quota wants a whole percentage, not '$cpu'" >&2; exit 2 ;; esac
+if [ "$cpu" -lt 200 ] && [ "$lowcap" = 0 ]; then
+  echo "run-capped: refused: a CPU quota of $cpu % ($cpu_why) is below 200 %. The project's tests were measured to fail below 200 %: a wait budget in a test expires (RFC 010 Amendment 2). Use --allow-low-cap to run anyway, knowing a failure may be the cap's. Nothing was run." >&2
+  exit 2
+fi
+if [ "$cpu" -lt 200 ]; then echo "run-capped: --allow-low-cap: the quota is $cpu %, below the 200 % the tests were measured to need; a failure may be the cap's" >&2; fi
 case "$lockwait" in '' | *[!0-9]*) echo "run-capped.sh: --wait wants a whole number of seconds, not '$lockwait'" >&2; exit 2 ;; esac
 
 # --- the machine-wide lock for heavy jobs

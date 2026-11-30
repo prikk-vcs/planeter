@@ -46,8 +46,10 @@ published until M4. **Tagging and publishing are owner-authorized.**
      refuses to start without it), and CI read as in the review tier; it removes everything it
      made, the 20 GiB included. A release candidate is built clean because the claim "this commit builds from nothing" can only be shown by an
      empty directory.
-   **Limits are derived from the machine** (`tools/run-capped.sh` prints what it chose and why): CPU quota an eighth of the cores' worth, 200–800 %
-   (32 cores: 400 %); memory the smaller of 16 GiB and 40 % of RAM, swap off; build jobs cores ÷ 4 between 2 and 8; `nice 10`; overridable by
+   **Limits are derived from the machine** (`tools/run-capped.sh` prints what it chose and why): CPU quota a sixteenth of the cores' worth, 200–800 %
+   (32 cores: 200 %; 64: 400 %): the heat measurement (RFC 010 Amendment 2) showed that the CPU-seconds of a tier hardly depend on the cap, so the cap changes
+   the duty and not the work, that half of the earlier default cost a fifth more wall and ran cooler, and that **a quarter of it fails a test**, so **a quota
+   below 200 % is refused** (exit 2, nothing run) unless `--allow-low-cap` is given (a one-core measurement that is not the test suite says it); memory the smaller of 16 GiB and 40 % of RAM, swap off; build jobs cores ÷ 4 between 2 and 8; `nice 10`; overridable by
    `--cpu`, `--mem`, `--jobs`, `--nice` or `RUN_CAPPED_CPU`, `RUN_CAPPED_MEM`, `RUN_CAPPED_JOBS`, `RUN_CAPPED_NICE`. Look at `uptime` first, and do
    not start one heavy job while another is running: the host is a person's machine, shared with other work.
    **Heat is a budget too (RFC 010 Amendment 2; the development machine, not the running service).** The budget has three parts: the **peak** (the cap above), the

@@ -11,14 +11,14 @@ check() { # name expected got
 }
 gib() { echo $(($1 * 1024 * 1024)); }
 
-# --- the derivation: CORES, MEMORY -> "CPU MEM JOBS" (cores' worth/8 in [200, 800]; min(16 GiB, 40%); cores/4 in [2, 8])
+# --- the derivation: CORES, MEMORY -> "CPU MEM JOBS" (cores' worth/16 in [200, 800]; min(16 GiB, 40%); cores/4 in [2, 8])
 for row in \
   "4 8 200 3276M 2" "4 16 200 6553M 2" "4 64 200 16G 2" \
   "8 8 200 3276M 2" "8 16 200 6553M 2" "8 64 200 16G 2" \
   "16 8 200 3276M 4" "16 16 200 6553M 4" "16 64 200 16G 4" \
-  "32 8 400 3276M 8" "32 16 400 6553M 8" "32 64 400 16G 8" \
-  "64 8 800 3276M 8" "64 16 800 6553M 8" "64 64 800 16G 8" \
-  "2 4 200 1638M 2" "128 256 800 16G 8"; do
+  "32 8 200 3276M 8" "32 16 200 6553M 8" "32 64 200 16G 8" \
+  "64 8 400 3276M 8" "64 16 400 6553M 8" "64 64 400 16G 8" \
+  "48 16 300 6553M 8" "80 16 500 6553M 8" "2 4 200 1638M 2" "128 256 800 16G 8" "256 256 800 16G 8"; do
   set -- $row
   check "derive $1 cores, $2 GiB" "$3 $4 $5" "$(sh "$rc" --derive "$1" "$(gib "$2")")"
 done
@@ -50,14 +50,37 @@ cores_here=$(getconf _NPROCESSORS_ONLN)
 line=$(run env -u RUN_CAPPED_CPU -u RUN_CAPPED_MEM -u RUN_CAPPED_JOBS -u RUN_CAPPED_NICE -u CARGO_BUILD_JOBS sh "$rc" -- true)
 want=$(sh "$rc" --derive "$cores_here" "$(sed -n 's/^MemTotal: *\([0-9]*\) kB.*/\1/p' /proc/meminfo)" | cut -d' ' -f1)
 check "the default on this host ($cores_here cores) is the derived quota" "yes" "$(case "$line" in *"CPUQuota=${want}%"*) echo yes ;; *) echo no ;; esac)"
-check "the numbers and the reasons are printed" "yes" "$(grep -q 'CPUQuota=.*% (an eighth of' "$tmp/err" && grep -q 'MemoryMax=.* (the smaller of 16 GiB and 40%' "$tmp/err" && grep -q 'CARGO_BUILD_JOBS=.* (cores / 4' "$tmp/err" && echo yes || echo no)"
-line=$(run env RUN_CAPPED_CPU=123 RUN_CAPPED_MEM=3G RUN_CAPPED_JOBS=5 RUN_CAPPED_NICE=7 sh "$rc" -- true)
-case "$line" in *"CPUQuota=123%"*"MemoryMax=3G"*) r=yes ;; *"MemoryMax=3G"*"CPUQuota=123%"*) r=yes ;; *) r=no ;; esac
+check "the numbers and the reasons are printed" "yes" "$(grep -q 'CPUQuota=.*% (a sixteenth of' "$tmp/err" && grep -q 'MemoryMax=.* (the smaller of 16 GiB and 40%' "$tmp/err" && grep -q 'CARGO_BUILD_JOBS=.* (cores / 4' "$tmp/err" && echo yes || echo no)"
+line=$(run env RUN_CAPPED_CPU=321 RUN_CAPPED_MEM=3G RUN_CAPPED_JOBS=5 RUN_CAPPED_NICE=7 sh "$rc" -- true)
+case "$line" in *"CPUQuota=321%"*"MemoryMax=3G"*) r=yes ;; *"MemoryMax=3G"*"CPUQuota=321%"*) r=yes ;; *) r=no ;; esac
 check "the RUN_CAPPED_* variables override" "yes" "$r"
 check "the nice override" "yes" "$(case "$line" in *"nice -n 7"*) echo yes ;; *) echo no ;; esac)"
 check "the jobs override reaches the command" "5" "$(STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" RUN_CAPPED_JOBS=5 sh "$rc" -- sh -c 'echo $CARGO_BUILD_JOBS' 2> /dev/null)"
-line=$(run env RUN_CAPPED_CPU=123 sh "$rc" --cpu 456 -- true)
+line=$(run env RUN_CAPPED_CPU=321 sh "$rc" --cpu 456 -- true)
 check "a flag beats the variable" "yes" "$(case "$line" in *"CPUQuota=456%"*) echo yes ;; *) echo no ;; esac)"
+# --- a quota below 200 % is refused (RFC 010 Amendment 2: the tests were measured to fail below it) unless --allow-low-cap is given
+refused="$(STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" --no-lock --cpu 90 -- echo ran 2>&1; echo "status $?")"
+check "a cap of 90 % is refused: nothing runs" "" "$(STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" --no-lock --cpu 90 -- echo ran 2> /dev/null)"
+check "the refusal's exit status is 2" "yes" "$(case "$refused" in *"status 2") echo yes ;; *) echo no ;; esac)"
+check "the refusal's sentence" "yes" "$(case "$refused" in *"The project's tests were measured to fail below 200 %: a wait budget in a test expires (RFC 010 Amendment 2). Use --allow-low-cap to run anyway, knowing a failure may be the cap's."*) echo yes ;; *) echo no ;; esac)"
+check "the refusal names the quota and where it came from" "yes" "$(case "$refused" in *"quota of 90 % (--cpu)"*) echo yes ;; *) echo no ;; esac)"
+refused="$(RUN_CAPPED_CPU=150 STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" --no-lock -- echo ran 2>&1; echo "status $?")"
+check "RUN_CAPPED_CPU below 200 % is refused too" "yes" "$(case "$refused" in *"RUN_CAPPED_CPU"*"status 2") echo yes ;; *) echo no ;; esac)"
+# (with the lock held by someone else, a refused job says "refused" at once and does not wait for it)
+( exec 7>> "$tmp/lockdir/planeter-heavy-job-$(id -u).lock"; flock -n 7 && exec sleep 30 ) &
+holder=$!
+sleep 1
+check "the refusal comes before the lock: a held lock is not waited for" "yes" "$(case "$(sh "$rc" --cpu 50 --wait 1 -- true 2>&1; echo "status $?")" in *refused*"status 2") echo yes ;; *) echo no ;; esac)"
+kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+line=$(run env sh "$rc" --cpu 150 --allow-low-cap -- true)
+check "--allow-low-cap lets 150 % through, to the cap" "yes" "$(case "$line" in *"CPUQuota=150%"*) echo yes ;; *) echo no ;; esac)"
+check "--allow-low-cap says the quota is below what was measured" "yes" "$(grep -q 'allow-low-cap: the quota is 150 %' "$tmp/err" && echo yes || echo no)"
+line=$(run env sh "$rc" --cpu 200 -- true)
+check "200 % is allowed without the flag" "yes" "$(case "$line" in *"CPUQuota=200%"*) echo yes ;; *) echo no ;; esac)"
+check "200 % prints no low-cap line" "no" "$(grep -q 'allow-low-cap' "$tmp/err" && echo yes || echo no)"
+line=$(run env RUN_CAPPED_CPU=150 sh "$rc" --allow-low-cap -- true)
+check "--allow-low-cap lets a RUN_CAPPED_CPU below 200 % through" "yes" "$(case "$line" in *"CPUQuota=150%"*) echo yes ;; *) echo no ;; esac)"
+check "a quota that is not a number is refused" "2" "$(sh "$rc" --no-lock --cpu lots -- true > /dev/null 2>&1; echo $?)"
 check "CARGO_BUILD_JOBS, if set, is kept" "3" "$(STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" CARGO_BUILD_JOBS=3 sh "$rc" -- sh -c 'echo $CARGO_BUILD_JOBS' 2> /dev/null)"
 check "MemorySwapMax=0 is always set" "yes" "$(case "$(run sh "$rc" -- true)" in *"MemorySwapMax=0"*) echo yes ;; *) echo no ;; esac)"
 check "the exit status is the command's" "9" "$(STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- sh -c 'exit 9' > /dev/null 2>&1; echo $?)"
