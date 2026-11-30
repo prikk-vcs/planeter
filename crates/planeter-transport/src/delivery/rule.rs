@@ -52,6 +52,10 @@ pub struct StagedFacts {
     pub local: Vec<RefFacts>,
     /// The refs that landed as *received* (not adopted).
     pub received: Vec<String>,
+    /// How many items `verify` reported as **received history under an unadopted key** (prikk 0.60.0's `received_unadopted[]`, exit 0; 0.58.0 and
+    /// 0.59.0 have no such array and failed `publication-trust` instead, which the rule reads below). **Belt and braces** with `received`: a
+    /// non-empty array is the same refusal even if the received-refs check were ever bypassed.
+    pub received_unadopted: usize,
     /// `verify`'s verdict, and the ids of the conditions that failed.
     pub verify_ok: bool,
     pub verify_failed: Vec<String>,
@@ -134,7 +138,7 @@ pub fn decide(live: &LiveFacts, staged: &StagedFacts) -> Result<Acceptable, Refu
         return Err(Refusal::DamagedArchive);
     }
     // 1. nothing received; heads/main is a local branch.
-    if !staged.received.is_empty() {
+    if !staged.received.is_empty() || staged.received_unadopted > 0 {
         return Err(Refusal::UnadoptedKey);
     }
     let Some(main) = find(&staged.local, FOLLOWED_REF) else {

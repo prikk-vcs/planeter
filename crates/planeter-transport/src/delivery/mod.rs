@@ -1043,6 +1043,7 @@ impl DeliveryService {
             damaged: false,
             local,
             received,
+            received_unadopted: verify.received_unadopted.len(),
             verify_ok: verify.verdict.ok,
             verify_failed: verify
                 .verdict

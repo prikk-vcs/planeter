@@ -52,6 +52,7 @@ fn clean(local: Vec<RefFacts>, sealer: &str) -> StagedFacts {
         damaged: false,
         local,
         received: Vec::new(),
+        received_unadopted: 0,
         verify_ok: true,
         verify_failed: Vec::new(),
         publication_trust_issues: 0,
@@ -94,6 +95,7 @@ fn received_x() -> StagedFacts {
         damaged: false,
         local: Vec::new(),
         received: vec!["remotes/heads/main".to_owned()],
+        received_unadopted: 0,
         verify_ok: false,
         verify_failed: vec!["publication-trust".to_owned()],
         publication_trust_issues: 4,
@@ -340,6 +342,15 @@ fn an_unadopted_key_is_refused_wherever_it_shows() {
     let mut recv = base();
     recv.received = vec!["remotes/heads/dev".into()];
     assert_eq!(decide(&forge("S0"), &recv), Err(Refusal::UnadoptedKey));
+    // prikk 0.60.0: history received under an unadopted key is reported by `verify` as `received_unadopted[]` and exit 0, **with `received`
+    // empty and the verdict ok**: the array alone is the refusal (belt and braces, RFC 172 / PK-96), with the same reason
+    let mut array = base();
+    assert!(array.received.is_empty() && array.verify_ok && array.verify_failed.is_empty());
+    array.received_unadopted = 2;
+    assert_eq!(decide(&forge("S0"), &array), Err(Refusal::UnadoptedKey));
+    assert_eq!(decide(&forge("S1"), &array), Err(Refusal::UnadoptedKey));
+    // and an empty array changes nothing
+    assert!(decide(&forge("S0"), &base()).is_ok());
     // a verify that fails for another reason is the archive's
     let mut other = base();
     other.verify_ok = false;
