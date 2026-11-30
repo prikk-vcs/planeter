@@ -157,7 +157,25 @@ pub struct VerifyReport {
     pub block_seals: Vec<BlockSeal>,
     #[serde(default)]
     pub publication_trust_issues: Vec<serde_json::Value>,
+    /// prikk 0.60.0 (RFC 172, design D): **history received under a key this repository has not adopted**. It is *not verified*, and `verify` says
+    /// so here and **exits 0** (it did on 0.58.0 and 0.59.0 as a failed `publication-trust` condition, exit 1). The array is always present on
+    /// 0.60.0 (empty when there is none) and absent on 0.58.0 and 0.59.0 (`default`: empty, which is what "nothing received" meant there). Each item is
+    /// `{code, key_id, message, object_id, object_type}`; the items are kept as they came, and [`VerifyReport::received_unadopted_notes`] reads the
+    /// two fields a page may show. **Never an item of `publication_trust_issues`**, which keeps its meaning (every item blocks).
+    #[serde(default)]
+    pub received_unadopted: Vec<serde_json::Value>,
 }
+
+/// What a page may show of one `received_unadopted` item: the key id and prikk's own sentence (it says the history is not verified and what to
+/// do about it). Both are prikk's text, kept as it came; an item without a string field gets an empty one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedUnadoptedNote {
+    pub key_id: String,
+    pub message: String,
+}
+
+/// The id prikk 0.58.0 and 0.59.0 gave, as a failed condition, to what 0.60.0 reports as `received_unadopted`.
+pub const PUBLICATION_TRUST_CONDITION: &str = "publication-trust";
 
 /// One block and the keys that sealed it (`verify --format json`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -171,6 +189,49 @@ impl VerifyReport {
     /// How many unreached objects prikk reported (the `unreached objects: N` line of the text report).
     pub fn unreached_count(&self) -> usize {
         self.unreached_objects.len()
+    }
+
+    /// The `received_unadopted` items, reduced to what a page may show (see [`ReceivedUnadoptedNote`]).
+    pub fn received_unadopted_notes(&self) -> Vec<ReceivedUnadoptedNote> {
+        let text = |v: &serde_json::Value, k: &str| {
+            v.get(k)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        self.received_unadopted
+            .iter()
+            .map(|v| ReceivedUnadoptedNote {
+                key_id: text(v, "key_id"),
+                message: text(v, "message"),
+            })
+            .collect()
+    }
+
+    /// **Whether repository creation may call this repository verified**: prikk's verdict is `ok` **and** nothing is received under an unadopted
+    /// key. On 0.58.0 and 0.59.0 the second part is always true (the array is absent: those versions failed the verdict instead), so nothing
+    /// changes there; on 0.60.0 it keeps what a person saw before: history under a key left out is *not verified*.
+    pub fn verified_for_creation(&self) -> bool {
+        self.verdict.ok && self.received_unadopted.is_empty()
+    }
+
+    /// The ids of the conditions that keep [`VerifyReport::verified_for_creation`] false: prikk's failed conditions, and **`publication-trust`
+    /// for received history under an unadopted key** (the id 0.58.0 and 0.59.0 gave it, as a failed condition: the creation gate, the stage's
+    /// `verify_failures` and the refusal's `conditions` name it as they did, so that what a person saw does not change with prikk's version).
+    /// The sentence that says *why* is [`VerifyReport::received_unadopted_notes`], prikk's own words, shown apart from the conditions.
+    pub fn failure_ids_for_creation(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .verdict
+            .failed_conditions
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
+        if !self.received_unadopted.is_empty()
+            && !ids.iter().any(|i| i == PUBLICATION_TRUST_CONDITION)
+        {
+            ids.push(PUBLICATION_TRUST_CONDITION.to_owned());
+        }
+        ids
     }
 }
 

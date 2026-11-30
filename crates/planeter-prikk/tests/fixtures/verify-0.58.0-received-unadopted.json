@@ -1,0 +1,43 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": false,
+    "failed_conditions": [
+      {"id": "publication-trust", "message": "repository has publication-trust issues"}
+    ]
+  },
+  "active_sessions": {"count": 1, "verified_count": 1},
+  "stages": [
+    {"stage": "objects", "status": "evaluated"},
+    {"stage": "refs", "status": "evaluated"},
+    {"stage": "ref-update-schema-trust", "status": "evaluated"},
+    {"stage": "wal-replay", "status": "evaluated"},
+    {"stage": "wal-persistence", "status": "evaluated"},
+    {"stage": "rollback-drafts", "status": "evaluated"},
+    {"stage": "wal-record-schema", "status": "evaluated"},
+    {"stage": "active-wal-metadata", "status": "evaluated"},
+    {"stage": "commit-witness", "status": "evaluated"},
+    {"stage": "publication-reclassification", "status": "evaluated"},
+    {"stage": "commit-index", "status": "evaluated"},
+    {"stage": "lifecycle-cache", "status": "evaluated"},
+    {"stage": "wal-ordering", "status": "evaluated"},
+    {"stage": "received-refs", "status": "evaluated"},
+    {"stage": "local-tag-trust", "status": "evaluated"},
+    {"stage": "object-connectivity", "status": "evaluated"},
+    {"stage": "appended-file-tails", "status": "evaluated"}
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {"scanned": 10, "failed": 0},
+  "failed_objects": [],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {"block_id": "10cfa415073eb7e5d1e3bb84c33bf4d6210f6ccef3be60273fd364c00986f92e", "sealed_by": ["ed25519-2c13cf6c60b2bb2b"], "trusted_by": "ed25519-2c13cf6c60b2bb2b", "sealed_by_signatures": [{"key_id": "ed25519-2c13cf6c60b2bb2b", "outcome": "sound"}]},
+    {"block_id": "56e36f597198e0bfab996e68d537584c3b31379d9d9234171d161e638584b578", "sealed_by": ["ed25519-e1a3426a918e0189"], "trusted_by": null, "sealed_by_signatures": [{"key_id": "ed25519-e1a3426a918e0189", "outcome": "unverifiable"}]}
+  ],
+  "publication_trust_issues": [
+    {"code": "PRIKK-TRUST-PUBLICATION-UNTRUSTED", "object_type": "block", "object_id": "56e36f597198e0bfab996e68d537584c3b31379d9d9234171d161e638584b578", "key_id": "ed25519-e1a3426a918e0189", "outcome": "unverifiable"},
+    {"code": "PRIKK-TRUST-PUBLICATION-UNTRUSTED", "object_type": "ref-state", "object_id": "91107320e978384944cf27d14cc6e76ab9f0d5f958f1563383794fb5adb34829", "key_id": "ed25519-e1a3426a918e0189", "outcome": "unverifiable"}
+  ]
+}

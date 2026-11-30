@@ -1,0 +1,47 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": true,
+    "failed_conditions": []
+  },
+  "active_sessions": {"count": 1, "verified_count": 1},
+  "stages": [
+    {"stage": "objects", "status": "evaluated"},
+    {"stage": "refs", "status": "evaluated"},
+    {"stage": "ref-update-schema-trust", "status": "evaluated"},
+    {"stage": "wal-replay", "status": "evaluated"},
+    {"stage": "wal-persistence", "status": "evaluated"},
+    {"stage": "rollback-drafts", "status": "evaluated"},
+    {"stage": "wal-record-schema", "status": "evaluated"},
+    {"stage": "active-wal-metadata", "status": "evaluated"},
+    {"stage": "commit-witness", "status": "evaluated"},
+    {"stage": "publication-reclassification", "status": "evaluated"},
+    {"stage": "commit-index", "status": "evaluated"},
+    {"stage": "lifecycle-cache", "status": "evaluated"},
+    {"stage": "wal-ordering", "status": "evaluated"},
+    {"stage": "received-refs", "status": "evaluated"},
+    {"stage": "local-tag-trust", "status": "evaluated"},
+    {"stage": "object-connectivity", "status": "evaluated"},
+    {"stage": "appended-file-tails", "status": "evaluated"}
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {"scanned": 10, "failed": 0},
+  "failed_objects": [],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {"block_id": "5e854860324a2bd20c9cc52f029b6c76eff0f5695e7f38413a2bfdc5b92d806d", "sealed_by": ["ed25519-279fe502577f04c1"], "trusted_by": "ed25519-279fe502577f04c1", "sealed_by_signatures": [{"key_id": "ed25519-279fe502577f04c1", "outcome": "sound"}]},
+    {"block_id": "ad83aa7e3a0592485f0e7510ea04e375eca893a8f60e30933d3ca9d6852342c5", "sealed_by": ["ed25519-556028638114dea3"], "trusted_by": null, "sealed_by_signatures": [{"key_id": "ed25519-556028638114dea3", "outcome": "unverifiable"}]}
+  ],
+  "publication_trust_issues": [],
+  "ref_publication_issues": [],
+  "ways_out": [],
+  "warning_counts": {"block_state_unreached": 0, "object_temp_files": 0, "unreferenced_remnants": 0, "non_ascii_paths_in_old_format": 0, "sealed_path_collisions": 0, "unreached_objects": 0, "interrupted_appends": 0, "wal_trailing_partial": 0, "object_index_trailing_partial": 0, "object_index_interior_damage": 0, "pointer_index_trailing_partial": 0, "appended_file_tails": 0, "object_container_tails": 0, "generation_log_deductions": 0, "retired_slot_tails": 0, "current_branch_unresolved": 0, "signature_envelope": 0, "commit_witness_unreadable": 0},
+  "trailing_partial_bytes": [],
+  "unreached_withheld": false,
+  "received_unadopted": [
+    {"code": "PRIKK-TRUST-RECEIVED-UNADOPTED", "object_type": "block", "object_id": "ad83aa7e3a0592485f0e7510ea04e375eca893a8f60e30933d3ca9d6852342c5", "key_id": "ed25519-556028638114dea3", "message": "received history signed by ed25519-556028638114dea3, which this repository has not adopted, is not verified (block ad83aa7e3a0592485f0e7510ea04e375eca893a8f60e30933d3ca9d6852342c5); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-556028638114dea3 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`"},
+    {"code": "PRIKK-TRUST-RECEIVED-UNADOPTED", "object_type": "ref-state", "object_id": "c87266f23defd26766957062df3d2c5685bb4ec52a6b3c2edac305295fc8cbc0", "key_id": "ed25519-556028638114dea3", "message": "received history signed by ed25519-556028638114dea3, which this repository has not adopted, is not verified (ref-state c87266f23defd26766957062df3d2c5685bb4ec52a6b3c2edac305295fc8cbc0); to trust it, adopt the key with `prikk trust maintainer add --key-id ed25519-556028638114dea3 --public-key <hex>` and run `prikk verify` again, or forget it with `prikk received remove`"}
+  ]
+}
