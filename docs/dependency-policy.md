@@ -142,5 +142,5 @@ labelled `rehearsal` in their subject name. Its run id is recorded with any chan
 
 ## Runtime prerequisites (not crates, but part of the supply chain)
 
-prikk ≥ 0.58.0 (checksum-verified release asset in the image; the version pin refuses older; raised from 0.57.0 at the 0.58 re-baseline, 2026-11-19, and from 0.54.0 at the 0.57 one, 2026-11-14: from 0.57.0 new repositories are format 8, which 0.56.0 and earlier refuse),
+prikk ≥ 0.58.0 — **tried with 0.58.0 (the floor and the image's prikk) and 0.59.0; 0.60.0 reports received history signed by an unadopted key differently (`received_unadopted`, exit 0) and planeter 0.10.0 does not read it yet; the next release does** (checksum-verified release asset in the image; the version pin refuses older; raised from 0.57.0 at the 0.58 re-baseline, 2026-11-19, and from 0.54.0 at the 0.57 one, 2026-11-14: from 0.57.0 new repositories are format 8, which 0.56.0 and earlier refuse),
 bubblewrap, curl (SSO only). Each is named in `build-info.txt`, the release notes and RELEASING.

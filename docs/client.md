@@ -4,7 +4,7 @@
 |---|---|
 | Document | What `planeter-client` does, what it never does, how it trusts, its exit codes and how to read its TLS errors (RFC 004 part 9, D-10, D-50). |
 | Where | `crates/planeter-client` (the program), `crates/planeter-client/tests/` (its tests: the HTTP core, the command line, the messages, the commands against a stub server, and `crates/planeter/tests/client_e2e.rs` against the real server behind a TLS terminator). |
-| Needs | prikk 0.58.0 or later on your `PATH` (your own prikk and your own keys); a planeter server reachable over **https**. |
+| Needs | prikk 0.58.0 or later on your `PATH` (your own prikk and your own keys); a planeter server reachable over **https**. The client has been tried with 0.58.0 and 0.59.0; **the server side of planeter 0.10.0 does not yet read what prikk 0.60.0 reports for history received under an unadopted key** (the README says what that means; the next release reads it). |
 
 `planeter-client` does four things with a repository on a planeter server, and nothing else:
 
