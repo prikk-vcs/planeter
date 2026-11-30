@@ -170,6 +170,10 @@ rc0=$?
 check "no sensor: the file says so once" "1" "$(grep -c '^# no temperature sensor' "$tmp/samp0/samples.tsv")"
 check "...the block says so, and the run was not failed by it" "yes" "$(case "$out" in *"heat report"*"no temperature sensor"*) echo yes ;; *) echo no ;; esac)"
 check "...samples were still taken (load)" "yes" "$([ "$(grep -vc '^#' "$tmp/samp0/samples.tsv")" -ge 2 ] && echo yes || echo no)"
+# a command that ends at once (a refusal) is gone before the first sample: the block says so, and no tool complains of a missing file
+out=$(RUN_CAPPED_SAMPLE_INTERVAL=5 RUN_CAPPED_SAMPLE_DIR="$tmp/samp-quick" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- true 2>&1 > /dev/null)
+check "a command that ends before the first sample: the block says so" "yes" "$(case "$out" in *"ended before the first sample was written"*) echo yes ;; *) echo no ;; esac)"
+check "...and nothing says a file is missing" "no" "$(case "$out" in *"No such file"*|*"cannot open"*) echo yes ;; *) echo no ;; esac)"
 check "the exit status is the command's, with the sampler on" "7" "$(RUN_CAPPED_SAMPLE_INTERVAL=1 RUN_CAPPED_SAMPLE_DIR="$tmp/samp1" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- sh -c 'sleep 1; exit 7' > /dev/null 2>&1; echo $?)"
 check "...and the command still reads the standard input" "typed" "$(echo typed | RUN_CAPPED_SAMPLE_INTERVAL=1 RUN_CAPPED_SAMPLE_DIR="$tmp/samp2" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- sh -c 'cat' 2> /dev/null)"
 if [ "$(id -u)" != 0 ]; then

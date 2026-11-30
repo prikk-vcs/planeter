@@ -345,5 +345,9 @@ done
 trap - INT TERM
 kill "$sampler" 2> /dev/null
 wait "$sampler" 2> /dev/null
-report_block "$samples" >&2
+if [ -f "$samples" ]; then
+  report_block "$samples" >&2
+else
+  echo "run-capped: heat report (development machine): the command ended before the first sample was written (directory $sdir)" >&2
+fi
 exit "$status"
