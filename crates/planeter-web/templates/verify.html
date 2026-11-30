@@ -10,6 +10,12 @@
 <ul>
 {% for f in failed %}<li><code>{{ f.id }}</code> {{ f.message }}</li>{% endfor %}
 </ul>
+{% endif %}{% if !received.is_empty() %}
+<h2>{{ received_heading }}</h2>
+<p>{{ received_note }}</p>
+<ul>
+{% for r in received %}<li><code>{{ r.id }}</code> {{ r.message }}</li>{% endfor %}
+</ul>
 {% endif %}
 <table>
 <caption class="visually-hidden">{{ t.get(Key::VerifyHeading) }}</caption>

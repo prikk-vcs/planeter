@@ -76,6 +76,10 @@ struct StageTpl {
     refs: Vec<String>,
     refs_more: Option<String>,
     verifies_line: String,
+    /// prikk 0.60.0: history received under a key the archive does not carry (empty with any other prikk: nothing is drawn).
+    received_heading: String,
+    received_note: String,
+    received: Vec<String>,
     keys: Vec<KeyRow>,
     /// RFC 013 D-6: how many keys a repository can trust, and how many this creation leaves.
     slots_note: String,
@@ -788,6 +792,19 @@ fn stage_page_with(
                 .with("problems", f.verify_failures.join(", "))
                 .text()
         },
+        received_heading: if f.received_unadopted.is_empty() {
+            String::new()
+        } else {
+            t.get(Key::VerifyReceivedUnadoptedHeading)
+        },
+        received_note: if f.received_unadopted.is_empty() {
+            String::new()
+        } else {
+            t.msg(Key::VerifyReceivedUnadoptedNote)
+                .n(f.received_unadopted_total)
+                .text()
+        },
+        received: f.received_unadopted.clone(),
         keys: f
             .keys
             .iter()

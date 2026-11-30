@@ -430,6 +430,11 @@ async fn the_document_describes_parameters_responses_security_and_the_error_sche
             ("ConfirmRequest", "no_adopt"),
             // Omitted when 0: how much of a cut name was left out (RFC 005 part 6, polish).
             ("ChangeFile", "path_cut_bytes"),
+            // Omitted when there is none (prikk 0.60.0's `received_unadopted[]`; with 0.58.0 and 0.59.0 the documents are as they were).
+            ("ImportStage", "received_unadopted"),
+            ("ImportStage", "received_unadopted_total"),
+            ("VerifyView", "received_unadopted"),
+            ("VerifyView", "received_unadopted_total"),
         ];
         props.retain(|p| !additive.contains(&(name.as_str(), *p)));
         props.sort_unstable();
@@ -608,6 +613,23 @@ async fn every_view_serializes_to_exactly_the_declared_fields() {
                         after: Some("refs".into()),
                     },
                 ],
+                received_unadopted: Vec::new(),
+                received_unadopted_total: 0,
+            })
+            .unwrap(),
+        ),
+        (
+            // prikk 0.60.0: nothing failed, and history received under an unadopted key is listed apart
+            "VerifyView",
+            serde_json::to_value(VerifyView {
+                ok: true,
+                failed_conditions: Vec::new(),
+                stages: Vec::new(),
+                received_unadopted: vec![planeter_core::read::ReceivedUnadoptedView {
+                    key_id: "ed25519-0123456789abcdef".into(),
+                    message: "received history signed by a key this repository has not adopted is not verified".into(),
+                }],
+                received_unadopted_total: 1,
             })
             .unwrap(),
         ),

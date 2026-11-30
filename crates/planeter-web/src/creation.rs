@@ -213,9 +213,18 @@ pub struct StageView {
     object_total: u64,
     verifies_with_all_keys: bool,
     verify_failures: Vec<String>,
+    /// prikk 0.60.0: its own sentences for history received under a key the archive does not carry (not verified; not conditions). Absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    received_unadopted: Vec<String>,
+    #[serde(skip_serializing_if = "is_zero")]
+    received_unadopted_total: u64,
     note: Option<String>,
     /// One plain sentence in the caller's language: nothing is trusted yet.
     message: String,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 pub(crate) fn stage_view(s: &StageSummary, t: &T) -> StageView {
@@ -248,6 +257,8 @@ pub(crate) fn stage_view(s: &StageSummary, t: &T) -> StageView {
         object_total: s.findings.object_total,
         verifies_with_all_keys: s.findings.verifies_with_all_keys,
         verify_failures: s.findings.verify_failures.clone(),
+        received_unadopted: s.findings.received_unadopted.clone(),
+        received_unadopted_total: s.findings.received_unadopted_total,
         note: s.findings.note.clone(),
         message: t.get(Key::StageIntro),
     }

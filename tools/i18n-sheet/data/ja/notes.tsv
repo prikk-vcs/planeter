@@ -78,6 +78,8 @@ too_large.body	"raise the limit" = 上限の引き上げ.
 unavailable.body	"The person who runs this server" = このサーバーの管理者.
 verify.col.stage	Column heading: one row per check (prikk's "stage"). HARD TERM チェック (the whole page is 検証).
 verify.findings	Heading above prikk's own findings text, which stays English (prikk's words are not ours to translate).
+verify.received_unadopted.heading	Heading above prikk's own sentences about history this repository RECEIVED under a key it has not trusted: not verified, and prikk says the verification passed. A trust or safety sentence. 信頼 = trust (a key is trusted or not); 受け取った = received (from another repository).
+verify.received_unadopted.note	One plain sentence under that heading: the history is NOT VERIFIED (say so plainly, in the same wording as 検証されていません elsewhere); {count} items prikk reported; what follows is prikk's own English text.
 verify.status.evaluated	A check's status: it ran to the end. NOT "passed" (English: completed). Do not use 評価済み (forbidden, it reads as "passed").
 verify.status.failed	A check's status: it found a problem.
 verify.status.halted	The verification stopped before all checks ran.

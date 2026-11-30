@@ -410,6 +410,26 @@ pub struct VerifyView {
     pub ok: bool,
     pub failed_conditions: Vec<FailedConditionView>,
     pub stages: Vec<StageView>,
+    /// prikk 0.60.0 (RFC 172, design D): history **received under a key this repository has not adopted** — *not verified*, and prikk says the
+    /// verification passed (`ok` stays prikk's). The first [``planeter_prikk::findings::RECEIVED_UNADOPTED_LISTED_MAX`] items, prikk's own words. **Absent from the JSON when
+    /// there is none**, which is always the case with prikk 0.58.0 and 0.59.0 (they fail the verdict instead): the document is then byte-identical to
+    /// what it was. Shown by the Verification page under its own heading; it changes **neither the badge nor `ok`**.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub received_unadopted: Vec<ReceivedUnadoptedView>,
+    /// How many items prikk reported (one per received block and ref-state; more than `received_unadopted` lists when there are many). Absent when 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub received_unadopted_total: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// One item of `received_unadopted`: the key and prikk's sentence, as they came.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ReceivedUnadoptedView {
+    pub key_id: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -448,6 +468,16 @@ impl VerifyView {
                 })
                 .collect(),
             stages: v.stages.iter().map(stage_view).collect(),
+            received_unadopted: v
+                .received_unadopted_notes()
+                .into_iter()
+                .take(planeter_prikk::findings::RECEIVED_UNADOPTED_LISTED_MAX)
+                .map(|n| ReceivedUnadoptedView {
+                    key_id: n.key_id,
+                    message: n.message,
+                })
+                .collect(),
+            received_unadopted_total: v.received_unadopted.len() as u64,
         }
     }
 

@@ -187,6 +187,15 @@ pub const CATALOG: &[Entry] = &[
         "These checks were run just now, when you opened this page. They are never reused from an earlier visit.",
     ),
     msg("verify.findings", "What was found"),
+    msg(
+        "verify.received_unadopted.heading",
+        "History received under a key this repository has not trusted",
+    ),
+    plural_msg(
+        "verify.received_unadopted.note",
+        "This history is not verified. prikk reported {count} item; its own words follow, in English.",
+        "This history is not verified. prikk reported {count} items; its own words follow, in English.",
+    ),
     msg("verify.status.evaluated", "completed"),
     msg("verify.status.failed", "problem found"),
     msg(

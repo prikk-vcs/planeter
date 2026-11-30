@@ -40,7 +40,9 @@ use planeter_transport::{CreationConfig, CreationService};
 use planeter_web::creation::{CreationRuntime, is_reserved, reserved_from, reserved_words};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, router};
 
-use archives::{KeyInfo, prikk_available, simple_archive, tampered, two_key_archive};
+use archives::{
+    KeyInfo, prikk_available, simple_archive, tampered, two_key_archive, unverifiable_archive,
+};
 
 macro_rules! need_prikk {
     () => {
@@ -1518,6 +1520,74 @@ async fn the_empty_form_creates_checks_its_token_and_says_what_is_wrong_where_th
     let r = form(&w, "/new", Some("planeter_csrf=tok123"), ok, "en").await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert!(r.text().contains("Sign in to create a repository."));
+}
+
+/// Whether the prikk on `PATH` is 0.60.0 or later (it reports history received under a key the archive does not carry as `received_unadopted[]`, exit 0).
+fn prikk_reports_received_unadopted() -> bool {
+    let Ok(out) = std::process::Command::new("prikk")
+        .arg("--version")
+        .output()
+    else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let v: Vec<u64> = text
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .split('.')
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    v.len() == 3 && (v[0], v[1]) >= (0, 60)
+}
+
+#[tokio::test]
+async fn an_archive_that_no_carried_key_can_verify_says_so_the_same_on_every_prikk_and_names_prikks_sentences_apart()
+ {
+    need_prikk!();
+    let _g = SERIAL.lock().await;
+    planeter_web::catalog::enable_preview_languages("ja").unwrap();
+    let w = world("page-unverifiable", |_, rate| *rate = 10_000);
+    let (archive, _keys) = unverifiable_archive(&w.base, "bad");
+    let bytes = std::fs::read(&archive).unwrap();
+    let alice = w.session("alice");
+    let fields = [
+        ("csrf", "tok123"),
+        ("owner", "alice"),
+        ("name", "bad"),
+        ("visibility", "private"),
+        ("proposals", "members"),
+    ];
+    let r = upload(&w, Some(&alice), &fields, &bytes, "en").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text());
+    let location = r.h("location").to_owned();
+    let newer = prikk_reports_received_unadopted();
+    for lang in ["en", "ja"] {
+        let html = page(&w, "GET", &location, Some(&alice), lang).await.text();
+        dump("stage-received-unadopted", lang, &html);
+        assert_eq!(violations(&html), Vec::<String>::new(), "{lang}");
+        // what a person saw on 0.58.0 and 0.59.0, on every version: the repository would fail prikk's checks, naming `publication-trust`
+        assert!(html.contains("publication-trust"), "{lang}: {html}");
+        let (heading, said) = if lang == "en" {
+            (
+                "History received under a key this repository has not trusted",
+                "This history is not verified.",
+            )
+        } else {
+            (
+                "このリポジトリが信頼していない鍵で受け取った履歴",
+                "この履歴は検証されていません。",
+            )
+        };
+        // ... and, only with prikk 0.60.0, prikk's own sentences apart from it, saying the history is not verified
+        assert_eq!(html.contains(heading), newer, "{lang}: {html}");
+        assert_eq!(html.contains(said), newer, "{lang}: {html}");
+        assert_eq!(
+            html.contains("is not verified (block"),
+            newer,
+            "{lang}: prikk's sentence, as text: {html}"
+        );
+    }
 }
 
 #[tokio::test]

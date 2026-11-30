@@ -207,6 +207,14 @@ pub const CATALOG: &[Entry] = &[
         "これらのチェックは、このページを開いたときにたった今実行されたものです。以前に開いたときの結果が再利用されることはありません。",
     ),
     msg("verify.findings", "見つかった内容"),
+    msg(
+        "verify.received_unadopted.heading",
+        "このリポジトリが信頼していない鍵で受け取った履歴",
+    ),
+    msg(
+        "verify.received_unadopted.note",
+        "この履歴は検証されていません。prikk が報告した項目は {count} 件です。以下は prikk 自身の文言（英語）です。",
+    ),
     msg("verify.status.evaluated", "完了"),
     msg("verify.status.failed", "問題あり"),
     msg("verify.status.not_evaluated", "未実行（{check} が原因）"),

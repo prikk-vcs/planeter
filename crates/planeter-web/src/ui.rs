@@ -861,6 +861,10 @@ struct VerifyTpl {
     assurance_label: Key,
     explain: Vec<ExplainRow>,
     failed: Vec<FindingRow>,
+    /// prikk 0.60.0: history received under a key this repository has not trusted (empty, and nothing is drawn, with any other prikk).
+    received_heading: String,
+    received_note: String,
+    received: Vec<FindingRow>,
     stages: Vec<StageRow>,
 }
 
@@ -1971,6 +1975,26 @@ async fn verify_page(
                 .map(|f| FindingRow {
                     id: f.id.clone(),
                     message: f.message.clone(),
+                })
+                .collect(),
+            received_heading: if v.received_unadopted.is_empty() {
+                String::new()
+            } else {
+                c.t.get(Key::VerifyReceivedUnadoptedHeading)
+            },
+            received_note: if v.received_unadopted.is_empty() {
+                String::new()
+            } else {
+                c.t.msg(Key::VerifyReceivedUnadoptedNote)
+                    .n(v.received_unadopted_total)
+                    .text()
+            },
+            received: v
+                .received_unadopted
+                .iter()
+                .map(|r| FindingRow {
+                    id: r.key_id.clone(),
+                    message: r.message.clone(),
                 })
                 .collect(),
             stages: v

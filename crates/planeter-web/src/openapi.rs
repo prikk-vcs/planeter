@@ -289,10 +289,16 @@ fn schemas() -> Value {
             "blocked_by": {"type": "string", "description": "Only on a `not_evaluated` stage: the id of the stage that blocked it. Absent otherwise."},
             "after": {"type": "string", "description": "Only on a `halted` stage: the id of the stage it stopped after. Absent otherwise."}
         })),
+        "ReceivedUnadopted": obj(&["key_id", "message"], json!({
+            "key_id": string_prop(),
+            "message": {"type": "string", "description": "prikk's own sentence, as it came (English): the history is not verified, and what to do about it."}
+        })),
         "VerifyView": obj(&["ok", "failed_conditions", "stages"], json!({
             "ok": {"type": "boolean"},
             "failed_conditions": array_of("FailedCondition"),
-            "stages": array_of("Stage")
+            "stages": array_of("Stage"),
+            "received_unadopted": {"type": "array", "items": {"$ref": "#/components/schemas/ReceivedUnadopted"}, "description": "Only with prikk 0.60.0 or later, and only when there is something: history received under a key this repository has not adopted. **It is not verified**, though `ok` is prikk's and stays true (prikk says the verification passed). The first 20 items. Absent otherwise (always absent with prikk 0.58.0 and 0.59.0, which fail `ok` instead)."},
+            "received_unadopted_total": {"type": "integer", "description": "How many items prikk reported (more than `received_unadopted` lists when there are many). Absent with `received_unadopted`."}
         })),
     });
     if let (Some(all), Some(more)) = (all.as_object_mut(), recovery_schemas().as_object()) {
@@ -756,7 +762,9 @@ fn creation_schemas() -> Value {
             "objects": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "Objects by kind, as the dry-run import wrote them."},
             "object_total": {"type": "integer"},
             "verifies_with_all_keys": {"type": "boolean", "description": "The repository made with every carried key trusted would pass prikk's checks."},
-            "verify_failures": {"type": "array", "items": {"type": "string"}, "description": "prikk's condition ids when it would not."},
+            "verify_failures": {"type": "array", "items": {"type": "string"}, "description": "prikk's condition ids when it would not. **History the dry run received under a key the archive does not carry is `publication-trust` here with every prikk version** (0.60.0 reports it as `received_unadopted` and exits 0)."},
+            "received_unadopted": {"type": "array", "items": {"type": "string"}, "description": "Only when there is something (prikk 0.60.0): prikk's own sentences for history received under a key the archive does not carry. **It is not verified.** The first 20; not conditions."},
+            "received_unadopted_total": {"type": "integer", "description": "How many items prikk reported. Absent with `received_unadopted`."},
             "note": nullable_string(),
             "message": string_prop()
         })),
