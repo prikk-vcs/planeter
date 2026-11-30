@@ -167,6 +167,11 @@ struct Server {
 impl Server {
     /// Start the real binary on `dir`. `failpoint` = `(point, marker file)`. Its log is appended to `<dir>/server.log`.
     fn start(dir: &Path, failpoint: Option<(&str, &Path)>) -> Server {
+        Server::start_with(dir, failpoint, &[])
+    }
+
+    /// [`Server::start`] with more environment variables (a test that states how many prikk slots the server has says so here).
+    fn start_with(dir: &Path, failpoint: Option<(&str, &Path)>, env: &[(&str, &str)]) -> Server {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -186,6 +191,9 @@ impl Server {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
         if let Some((point, marker)) = failpoint {
             cmd.env(
                 "PLANETER_FAILPOINT",
@@ -248,6 +256,7 @@ impl Server {
 
 struct Reply {
     status: u16,
+    head: String,
     body: Vec<u8>,
 }
 
@@ -258,6 +267,15 @@ impl Reply {
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
+    }
+    /// The value of a response header (the name compared without regard to case).
+    fn header(&self, name: &str) -> Option<String> {
+        self.head.lines().skip(1).find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().to_owned())
+        })
     }
 }
 
@@ -289,6 +307,7 @@ fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &[u8]) -
         .unwrap_or(0);
     Reply {
         status,
+        head,
         body: raw.get(split + 4..).unwrap_or(&[]).to_vec(),
     }
 }
@@ -770,13 +789,22 @@ fn a_sigkilled_server_comes_back_with_the_delivery_finished_or_discarded_at_ever
 
 // ------------------------------------------------------------------------------------------------ the window
 
-#[test]
-fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cleanly() {
-    need_all!();
-    let inst = instance("window");
+/// A server with a confirmation in flight that holds the write lease **and one prikk slot** (the install is a heavy job of the gate) and is
+/// stopped, by the failpoint, at `reaccept_first`. **The order is a latch, not a delay:** this returns only after the server has written the
+/// marker file, that is, after the confirmation holds both; whatever the test does next, it does after that.
+struct Window {
+    inst: Instance,
+    keys: PathBuf,
+    server: Server,
+    id: String,
+    hung: std::thread::JoinHandle<u16>,
+}
+
+fn a_confirmation_in_flight(name: &str, env: &[(&str, &str)]) -> Window {
+    let inst = instance(name);
     let keys = inst.dir.join("forge-keys");
     let marker = inst.dir.join("marker");
-    let server = Server::start(&inst.dir, Some(("reaccept_first", &marker)));
+    let server = Server::start_with(&inst.dir, Some(("reaccept_first", &marker)), env);
     let first = deliver_req(&server, "tok-alice", &inst.sc.d);
     let id = first.json()["id"]
         .as_str()
@@ -800,19 +828,46 @@ fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cle
         })
     };
     wait_for(&marker, "reaccept_first");
+    Window {
+        inst,
+        keys,
+        server,
+        id,
+        hung,
+    }
+}
+
+/// The reads of the window: a page and four API reads.
+const WINDOW_READS: [&str; 5] = [
+    "/alice/forge",
+    "/alice/forge/history",
+    "/api/v1/repos/alice/forge/refs",
+    "/api/v1/repos/alice/forge/history",
+    "/api/v1/repos/alice/forge/tree",
+];
+
+#[test]
+fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cleanly() {
+    need_all!();
+    // **Two prikk slots, said here** (IS-77): the confirmation holds one of them for as long as it is stopped, so a read needs the other. Left to
+    // its default the server has `min(available parallelism, 8)` slots, and under a CPU quota of one core that is **one**: the confirmation then
+    // holds the only slot and a read is refused `503` after its wait, which is the gate answering correctly and not what this test is about (see
+    // `while_a_confirmation_holds_the_only_prikk_slot_a_read_is_refused_busy_with_retry_after_and_never_a_wrong_page`). What this test is about is the
+    // **lease**: a read waits for no lease, so with a slot for it the answer is `200`, whatever the machine's speed (a slot is free, so no wait begins).
+    let Window {
+        inst,
+        keys,
+        server,
+        id,
+        hung,
+    } = a_confirmation_in_flight("window", &[("PLANETER_PRIKK_CONCURRENCY", "2")]);
     // the install holds the write lease: the exchange is done, the proposals are being put back
-    for path in [
-        "/alice/forge",
-        "/alice/forge/history",
-        "/api/v1/repos/alice/forge/refs",
-        "/api/v1/repos/alice/forge/history",
-        "/api/v1/repos/alice/forge/tree",
-    ] {
+    for path in WINDOW_READS {
         let r = server.http("GET", path, None, &[]);
         assert_eq!(
             r.status,
             200,
-            "a read waits for no lease: {path}: {}",
+            "a read waits for no lease, and the server has a second prikk slot (the confirmation holds the first): {path}: {}",
             r.text()
         );
     }
@@ -862,6 +917,78 @@ fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cle
     // and the restart finishes it
     let server = Server::start(&inst.dir, None);
     assert_eq!(view(&server, &id)["state"], "done");
+    assert_eq!(pending(&inst.live, &keys), inst.sc.stays);
+    healthy(&inst);
+    server.stop();
+}
+
+#[test]
+fn while_a_confirmation_holds_the_only_prikk_slot_a_read_is_refused_busy_with_retry_after_and_never_a_wrong_page()
+ {
+    need_all!();
+    // IS-77: **one prikk slot** and a one-second wait, both said here, so that what a starved machine does by accident (a quota of one core gives the
+    // server one slot) is what this test does on purpose, at any speed. The confirmation holds the only slot, stopped at the failpoint: a read
+    // cannot be admitted, waits its second and is refused `503` **with `Retry-After`**, as a busy page or as the API's `busy` error, and **no
+    // answer is a wrong page** (no repository content, no "verified", no `200`). The refusal is the gate's, not the lease's: after the restart
+    // finishes the delivery and frees the slot, the same read answers `200`.
+    let Window {
+        inst,
+        keys,
+        server,
+        id,
+        hung,
+    } = a_confirmation_in_flight(
+        "window-one-slot",
+        &[
+            ("PLANETER_PRIKK_CONCURRENCY", "1"),
+            ("PLANETER_PRIKK_QUEUE_WAIT_SECS", "1"),
+        ],
+    );
+    for path in WINDOW_READS {
+        let r = server.http("GET", path, None, &[]);
+        assert_eq!(
+            r.status,
+            503,
+            "the only prikk slot is held by the confirmation, so a read is refused after its wait: {path}: {}",
+            r.text()
+        );
+        let after = r.header("retry-after");
+        assert!(
+            after
+                .as_deref()
+                .is_some_and(|v| v.parse::<u64>().is_ok_and(|n| n >= 1)),
+            "a refusal for want of a slot carries Retry-After (whole seconds, at least 1): {path}: {after:?}"
+        );
+        let text = r.text();
+        if path.starts_with("/api/") {
+            assert_eq!(r.json()["code"], "busy", "{path}: {text}");
+        } else {
+            assert!(
+                text.contains("<h1>The server is busy</h1>"),
+                "the page is the busy page: {path}: {text}"
+            );
+        }
+        for wrong in ["verified", "Verified", "reaccepting", "forge-keys"] {
+            assert!(
+                !text.contains(wrong),
+                "a refusal shows no repository state ({wrong:?}): {path}: {text}"
+            );
+        }
+    }
+    server.kill();
+    let _ = hung.join();
+    // the restart finishes the delivery; the slot is free, and the same reads answer
+    let server = Server::start(&inst.dir, None);
+    assert_eq!(view(&server, &id)["state"], "done");
+    for path in WINDOW_READS {
+        let r = server.http("GET", path, None, &[]);
+        assert_eq!(
+            r.status,
+            200,
+            "after the restart the same read is answered: {path}: {}",
+            r.text()
+        );
+    }
     assert_eq!(pending(&inst.live, &keys), inst.sc.stays);
     healthy(&inst);
     server.stop();
