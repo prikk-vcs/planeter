@@ -91,7 +91,7 @@ planeter: deliveries on: an archive of up to 100 MiB, 600 s deadline, 1024 MiB o
 
 ### `sync seal`, measured
 
-The forge never runs `prikk sync seal`: it is the maintainer's command, with the maintainer's key. It is where the work of a delivery is done, so its cost is measured here as it was measured (prikk 0.58.0; each claim adds one new file, so the tree ends with N paths):
+The forge never runs `prikk sync seal`: it is the maintainer's command, with the maintainer's key. It is where the work of a delivery is done, so its cost is measured here as it was measured. **The table and the two sentences below are true of prikk 0.58.0** (each claim adds one new file, so the tree ends with N paths); what we measured of prikk 0.59.0 is further down, as a paragraph of its own:
 
 | claims | memory (peak) | time | read |
 |---|---|---|---|
@@ -100,6 +100,18 @@ The forge never runs `prikk sync seal`: it is the maintainer's command, with the
 | 10,000 | 183.6 MiB | 670 s | 233 MB |
 
 Measured on an encrypted btrfs disk; it reads about 23 KB a claim. **The memory of `sync seal` grows with the number of claims. With a tree that stays the same size it grows linearly (68 MiB at 10,000 claims). With a tree that gains a file per claim it grows faster than linearly (181 MiB at 10,000 claims).** The time depends on the disk: about 90 s on tmpfs and 670 s on an encrypted btrfs disk for the same work. (prikk 0.57.0 took 139 s and read 5.5 GB for 1,000 claims.) These are the only claims made about its memory or its speed. No speed is claimed for prikk 0.58.0 as a whole: its fsyncs fell, the wall time per patch of an accept did not on the measuring machine.
+
+**Measured again with prikk 0.59.0 (by us, 2026-11-28 to 2026-11-30, on the development machine, on tmpfs, one core).** The same script as for 0.58.0 (N sealed blocks, each its own claim; the maintainer's copy accepts the artifact; then `prikk sync seal heads/main --claims FILE`; the peak of the process's `VmData`, sampled every millisecond), the release binaries of both versions, **alternated** one at a time. Peak `VmData` in MiB:
+
+| claims | growing tree: 0.58.0 | growing tree: 0.59.0 | fixed tree: 0.58.0 | fixed tree: 0.59.0 |
+|---|---|---|---|---|
+| 1,000 | 7.2 | 3.5 | 6.8 | 3.3 |
+| 3,000 | 28.8 | 9.4 | 20.6 | 8.6 |
+| 5,000 | 58.0 | 15.8 | 34.3 | 13.9 |
+| 7,500 | 114.8 | 25.6 | 49.2 | 22.2 |
+| 10,000 | 181.8 | 31.4 | 63.8 | 27.7 |
+
+With prikk 0.59.0 the memory of `sync seal` still grows with the number of claims, but much more slowly: **31 MiB at 10,000 claims in a growing tree (0.58.0: 182 MiB) and 28 MiB in a fixed tree (0.58.0: 64 MiB)**. This says nothing about the time `sync seal` takes, and nothing about any other prikk command. These are numbers of one run each on one machine; the figures prikk reports for the same change are theirs, not ours. **The forge never runs `sync seal`:** it is the maintainer's command, so none of this is a cost of the server.
 
 ## Where it is tested
 
