@@ -1922,6 +1922,7 @@ if [ "$1" = sync ] && [ "$2" = accept ]; then
     fail-after-real) "$REAL" "$@" >/dev/null; echo "error: something broke midway" >&2; exit 1 ;;
     ceiling) echo "memory allocation of 4194304 bytes failed" >&2; exit 134 ;;
     lock) echo "error: lock conflict: container:object-store lock already exists: /x" >&2; exit 1 ;;
+    lock-id) echo '{{"schema_version": "refusal-v1", "command": "sync-accept", "refusal": "lock-conflict", "reason": null, "message": "m", "details": {{"holder_pid": 1}}}}'; echo "error: the repository is in use by another process" >&2; exit 1 ;;
     *) exec "$REAL" "$@" ;;
   esac
 fi
@@ -2139,6 +2140,9 @@ async fn output_that_cannot_be_read_a_failure_after_a_change_and_a_lock_conflict
         ("flood", "accept_unreadable"),
         ("fail-after-real", "accept_failed"),
         ("lock", "accept_failed"),
+        // prikk 0.60.0 names it with the id `lock-conflict` in its `refusal-v1` document and its prose is not promised: the id is read
+        // (the stand-in's stderr carries none of the words "lock conflict")
+        ("lock-id", "accept_failed"),
     ] {
         let (mut w, ctrl) = standin_world(&format!("incomplete-{mode}"));
         std::fs::write(&ctrl, mode).unwrap();

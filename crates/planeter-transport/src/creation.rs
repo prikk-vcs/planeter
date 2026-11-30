@@ -280,6 +280,7 @@ fn archive_call(e: PrikkError) -> CreateError {
         PrikkError::Command {
             code: Some(1),
             stderr,
+            ..
         } => CreateError::ArchiveRefused {
             text: prikk_text(&stderr),
         },

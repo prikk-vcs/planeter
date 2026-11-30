@@ -1201,10 +1201,13 @@ impl ProposeService {
             PrikkError::Command { code: Some(c), .. } if *c == TIMEOUT_EXIT_CODE => {
                 Failure::Incomplete(IncompleteCause::Deadline)
             }
+            // (a lock conflict is not a refusal that leaves evidence to read: prikk 0.60.0 says so with the id `lock-conflict` in its `refusal-v1`
+            // document, which is read when there is one; the words "lock conflict" on stderr are the fallback of 0.58.0 and 0.59.0, the floor)
             PrikkError::Command {
                 code: Some(1),
                 stderr,
-            } if !stderr.contains("lock conflict") => {
+                ..
+            } if !e.is_lock_conflict() => {
                 // Exit 1 is how prikk refuses, and also how a write error after the first write ends. It "leaves nothing" only on
                 // positive evidence: the pending set AND the store signature are both as they were (D1).
                 let pending_now = reader.sync_pending_patches().ok();

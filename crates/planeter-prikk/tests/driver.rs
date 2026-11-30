@@ -407,7 +407,7 @@ fn sandbox_bound_reaches_prikk_and_refuses_an_oversize_artifact() {
             ..BwrapConfig::default()
         }));
     match bounded.sync_accept(&junk) {
-        Err(planeter_prikk::PrikkError::Command { code, stderr }) => {
+        Err(planeter_prikk::PrikkError::Command { code, stderr, .. }) => {
             assert_eq!(code, Some(1));
             assert!(
                 stderr.contains("PRIKK_EXCHANGE_MAX_BYTES"),
@@ -419,7 +419,7 @@ fn sandbox_bound_reaches_prikk_and_refuses_an_oversize_artifact() {
 
     let unbounded = CliPrikkRepo::new(&dir);
     match unbounded.sync_accept(&junk) {
-        Err(planeter_prikk::PrikkError::Command { code, stderr }) => {
+        Err(planeter_prikk::PrikkError::Command { code, stderr, .. }) => {
             assert_eq!(code, Some(1));
             assert!(!stderr.contains("PRIKK_EXCHANGE_MAX_BYTES"), "{stderr}");
         }

@@ -11,7 +11,15 @@ pub enum PrikkError {
     Spawn(std::io::Error),
     /// prikk ran but exited non-zero. `code` is the process exit code where known
     /// (prikk uses `2` for usage errors and `1` for failures); `stderr` is its captured error output.
-    Command { code: Option<i32>, stderr: String },
+    ///
+    /// `refusal` is the `refusal` id of the **`refusal-v1` document** prikk printed on stdout, when it printed one (prikk 0.60.0: every command
+    /// with a JSON form refuses with one, exit 1; before it only some did): `None` for a failure with no such document. **Read the id, not the
+    /// words** where a decision depends on it ([`PrikkError::is_lock_conflict`]); `stderr` stays for people and for the versions that print no document.
+    Command {
+        code: Option<i32>,
+        stderr: String,
+        refusal: Option<String>,
+    },
     /// The call hit its **memory ceiling** (RFC 011 D-2): prikk aborted on an allocation failure, or
     /// stopped early with a partial verification report. This says nothing about the repository: it is
     /// never a verification result and never "unverified". `verb` is the prikk subcommand; no path and no
@@ -33,11 +41,31 @@ pub enum PrikkError {
     Parse(String),
 }
 
+impl PrikkError {
+    /// Whether prikk refused because **another process holds the repository's lock** (`lock-conflict`): nothing was done, and the caller may try
+    /// again. **The id is read when prikk printed a `refusal-v1` document** (0.60.0 promises `lock-conflict`; the words are prose and are not
+    /// promised); **the words "lock conflict" on stderr of an exit 1 are the fallback** for 0.58.0 and 0.59.0 (the floor), which print no such id
+    /// (0.59.0's `bundle import` said `refused` for a held lock, with the same words on stderr). When the floor moves the fallback goes.
+    ///
+    /// Note that prikk prints the document **only when asked for JSON** (`--format json`): a driver call in text form carries no id, and then the
+    /// words are all there is.
+    pub fn is_lock_conflict(&self) -> bool {
+        match self {
+            PrikkError::Command {
+                code: Some(1),
+                stderr,
+                refusal,
+            } => refusal.as_deref() == Some("lock-conflict") || stderr.contains("lock conflict"),
+            _ => false,
+        }
+    }
+}
+
 impl fmt::Display for PrikkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PrikkError::Spawn(e) => write!(f, "failed to spawn the prikk process: {e}"),
-            PrikkError::Command { code, stderr } => {
+            PrikkError::Command { code, stderr, .. } => {
                 let code = code.map_or_else(|| "signal".to_owned(), |c| c.to_string());
                 write!(f, "prikk exited with status {code}: {}", stderr.trim())
             }

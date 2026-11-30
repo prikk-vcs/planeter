@@ -215,6 +215,7 @@ fn archive_call(id: &str, e: PrikkError) -> StageFail {
         PrikkError::Command {
             code: Some(1),
             stderr,
+            ..
         } => {
             eprintln!(
                 "planeter: delivery {id}: prikk refused the archive: {}",

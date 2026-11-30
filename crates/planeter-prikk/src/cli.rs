@@ -296,6 +296,7 @@ impl CliPrikkRepo {
             return PrikkError::Command {
                 code: Some(TIMEOUT_EXIT_CODE),
                 stderr: String::new(),
+                refusal: None,
             };
         }
         let stderr = String::from_utf8_lossy(&run.stderr);
@@ -314,6 +315,7 @@ impl CliPrikkRepo {
         PrikkError::Command {
             code: run.status.code(),
             stderr: stderr.into_owned(),
+            refusal: refusal_id(&run.stdout),
         }
     }
 
@@ -365,6 +367,24 @@ impl CliPrikkRepo {
             .map(str::to_owned)
             .collect())
     }
+}
+
+/// The `refusal` id of a **`refusal-v1` document** on stdout (prikk 0.60.0: every command with a JSON form prints exactly one when it refuses, exit 1;
+/// earlier versions print one only for some commands), or `None` when stdout is not such a document. It is a **lenient** read: this is a way to tell
+/// *why* a failure happened (`lock-conflict` above all), and a failure whose stdout is anything else is still the plain failure it was. The id is
+/// kept only if it is a short kebab-case word; anything else is not an id.
+pub(crate) fn refusal_id(stdout: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(stdout).ok()?;
+    if v.get("schema_version")?.as_str()? != "refusal-v1" {
+        return None;
+    }
+    let id = v.get("refusal")?.as_str()?;
+    (!id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    .then(|| id.to_owned())
 }
 
 /// Parse a prikk `--format json` document: it must be JSON, carry `schema_version == expected_schema`
@@ -530,6 +550,7 @@ impl super::repo::PrikkRepo for CliPrikkRepo {
                         None => PrikkError::Command {
                             code: Some(1),
                             stderr: String::from_utf8_lossy(&run.stderr).into_owned(),
+                            refusal: None,
                         },
                     });
                 }

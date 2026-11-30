@@ -276,7 +276,7 @@ fn the_driver_reports_a_deadline_kill_as_the_status_timeout_used_to() {
             ..BwrapConfig::default()
         }));
     match repo.status() {
-        Err(PrikkError::Command { code, stderr }) => {
+        Err(PrikkError::Command { code, stderr, .. }) => {
             assert_eq!(code, Some(TIMEOUT_EXIT_CODE));
             assert!(stderr.is_empty());
         }

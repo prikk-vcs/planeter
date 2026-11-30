@@ -975,7 +975,7 @@ impl ReadService {
 fn is_missing_path(e: &planeter_prikk::PrikkError) -> bool {
     matches!(
         e,
-        planeter_prikk::PrikkError::Command { code: Some(1), stderr } if stderr.contains("does not exist")
+        planeter_prikk::PrikkError::Command { code: Some(1), stderr, .. } if stderr.contains("does not exist")
     )
 }
 

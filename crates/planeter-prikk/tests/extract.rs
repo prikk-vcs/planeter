@@ -481,7 +481,7 @@ fn a_refusal_on_stdout_with_exit_one_is_read_and_a_failure_without_one_is_the_us
         .extract(&point(), &wd, &ExtractOptions::default())
         .unwrap_err()
     {
-        ExtractError::Prikk(PrikkError::Command { code, stderr }) => {
+        ExtractError::Prikk(PrikkError::Command { code, stderr, .. }) => {
             assert_eq!(code, Some(1));
             assert!(stderr.contains("boom"));
         }
