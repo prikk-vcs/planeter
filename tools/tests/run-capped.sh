@@ -170,8 +170,13 @@ rc0=$?
 check "no sensor: the file says so once" "1" "$(grep -c '^# no temperature sensor' "$tmp/samp0/samples.tsv")"
 check "...the block says so, and the run was not failed by it" "yes" "$(case "$out" in *"heat report"*"no temperature sensor"*) echo yes ;; *) echo no ;; esac)"
 check "...samples were still taken (load)" "yes" "$([ "$(grep -vc '^#' "$tmp/samp0/samples.tsv")" -ge 2 ] && echo yes || echo no)"
-# a command that ends at once (a refusal) is gone before the first sample: the block says so, and no tool complains of a missing file
-out=$(RUN_CAPPED_SAMPLE_INTERVAL=5 RUN_CAPPED_SAMPLE_DIR="$tmp/samp-quick" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- true 2>&1 > /dev/null)
+# a command that ends at once (a refusal) is gone before the first sample: the block says so, and no tool complains of a missing file.
+# Deterministic by construction (RFC 010 Amendment 1): the runner says so when `samples.tsv` does not exist when the command has ended, and the real
+# sampler creates that file (with its header) a moment after it starts, so a case that runs `true` against it is a race between two processes (it failed
+# on CI runners three times). Here the name `samples.tsv` is taken by a directory, so that no sampler, however quick, can create the file: it does not
+# exist whatever the timing, which is the state the sentence describes. The stand-in sysfs and proc of the neighbouring cases keep the real machine out.
+mkdir -p "$tmp/samp-quick/samples.tsv"
+out=$(RUN_CAPPED_SYSFS="$tmp/sys0" RUN_CAPPED_PROC="$tmp/proc1" RUN_CAPPED_SAMPLE_INTERVAL=5 RUN_CAPPED_SAMPLE_DIR="$tmp/samp-quick" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- true 2>&1 > /dev/null)
 check "a command that ends before the first sample: the block says so" "yes" "$(case "$out" in *"ended before the first sample was written"*) echo yes ;; *) echo no ;; esac)"
 check "...and nothing says a file is missing" "no" "$(case "$out" in *"No such file"*|*"cannot open"*) echo yes ;; *) echo no ;; esac)"
 check "the exit status is the command's, with the sampler on" "7" "$(RUN_CAPPED_SAMPLE_INTERVAL=1 RUN_CAPPED_SAMPLE_DIR="$tmp/samp1" STUB_LOG="$tmp/log" PATH="$tmp/bin:$PATH" sh "$rc" -- sh -c 'sleep 1; exit 7' > /dev/null 2>&1; echo $?)"
