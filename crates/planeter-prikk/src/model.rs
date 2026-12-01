@@ -159,7 +159,8 @@ pub struct VerifyReport {
     pub publication_trust_issues: Vec<serde_json::Value>,
     /// prikk 0.60.0 (RFC 172, design D): **history received under a key this repository has not adopted**. It is *not verified*, and `verify` says
     /// so here and **exits 0** (it did on 0.58.0 and 0.59.0 as a failed `publication-trust` condition, exit 1). The array is always present on
-    /// 0.60.0 (empty when there is none) and absent on 0.58.0 and 0.59.0 (`default`: empty, which is what "nothing received" meant there). Each item is
+    /// 0.60.0, the floor (empty when there is none); it was absent on 0.58.0 and 0.59.0, which are no longer supported. **`default` stays** (a later prikk could omit an
+    /// empty array: cheap, and the model is tolerant): absent reads as empty, which is what "nothing received" means. Each item is
     /// `{code, key_id, message, object_id, object_type}`; the items are kept as they came, and [`VerifyReport::received_unadopted_notes`] reads the
     /// two fields a page may show. **Never an item of `publication_trust_issues`**, which keeps its meaning (every item blocks).
     #[serde(default)]
@@ -209,8 +210,8 @@ impl VerifyReport {
     }
 
     /// **Whether repository creation may call this repository verified**: prikk's verdict is `ok` **and** nothing is received under an unadopted
-    /// key. On 0.58.0 and 0.59.0 the second part is always true (the array is absent: those versions failed the verdict instead), so nothing
-    /// changes there; on 0.60.0 it keeps what a person saw before: history under a key left out is *not verified*.
+    /// key. On 0.60.0 (the floor) the second part keeps what a person saw before the floor moved: history under a key left out is *not verified*
+    /// (0.58.0 and 0.59.0, no longer supported, failed the verdict instead and the second part was always true there).
     pub fn verified_for_creation(&self) -> bool {
         self.verdict.ok && self.received_unadopted.is_empty()
     }

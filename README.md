@@ -53,11 +53,9 @@ accounts, authorization), and builds it all on prikk's stable command surface, n
 
 ## Getting started
 
-**Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.58.0** and
+**Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.60.0** and
 `bwrap` and `prlimit` (util-linux) on `PATH`, plus `curl` if you enable SSO. planeter refuses to start
-without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.58.0 (the floor, and the prikk of the image) and 0.59.0.
-**prikk 0.60.0 reports history received under a key the repository has not trusted differently** (as `received_unadopted`, with exit 0), and **planeter 0.10.0 does not read that yet**:
-with 0.60.0 a creation from an archive whose key is left out is reported as *verified*, and an archive that no carried key can verify is not refused at the stage. **The next release reads it.**
+without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.60.0 (the floor, and the prikk of the image).
 
 Reads are admitted by estimated memory: set `PLANETER_PRIKK_MEMORY_BUDGET_MB` for the host (default a
 quarter of its memory, between 256 MiB and 8 GiB; 7/8 of it — the heavy pool, beside a small light pool for

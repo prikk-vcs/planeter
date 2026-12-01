@@ -1,7 +1,7 @@
 //! prikk 0.60.0 promises the id `lock-conflict` in the `refusal-v1` document it prints on stdout when it refuses (`details: {holder_pid}` when it
 //! read a pid); its prose is not promised. The driver reads the id **when there is a document** and keeps the words "lock conflict" on stderr as the
-//! fallback for 0.58.0 and 0.59.0 (the floor), which print none. One test per source, with a stand-in `prikk` that prints what each version prints.
-//! (prikk prints the document only for a call that asks for JSON; the driver's text-form `sync accept` therefore still reads the words.)
+//! fallback for a call that prints none. One test per source, with a stand-in `prikk` that prints what prikk prints in each case.
+//! (prikk prints the document only for a call that asks for JSON; the driver's text-form `sync accept` therefore still reads the words, on 0.60.0 too.)
 
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ fn the_id_in_the_document_is_a_lock_conflict_though_the_words_are_not_there() {
 
 #[test]
 fn without_a_document_the_words_on_stderr_are_the_fallback() {
-    // 0.58.0 and 0.59.0 (`sync accept`): nothing on stdout
+    // the text-form `sync accept` (every prikk version, 0.60.0 included): nothing on stdout
     let e = failure(
         "words",
         "echo 'error: lock conflict: container:object-store lock already exists: /x' >&2\nexit 1",

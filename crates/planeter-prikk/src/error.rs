@@ -44,11 +44,11 @@ pub enum PrikkError {
 impl PrikkError {
     /// Whether prikk refused because **another process holds the repository's lock** (`lock-conflict`): nothing was done, and the caller may try
     /// again. **The id is read when prikk printed a `refusal-v1` document** (0.60.0 promises `lock-conflict`; the words are prose and are not
-    /// promised); **the words "lock conflict" on stderr of an exit 1 are the fallback** for 0.58.0 and 0.59.0 (the floor), which print no such id
-    /// (0.59.0's `bundle import` said `refused` for a held lock, with the same words on stderr). When the floor moves the fallback goes.
+    /// promised); **the words "lock conflict" on stderr of an exit 1 are the fallback** for a call that printed no document.
     ///
-    /// Note that prikk prints the document **only when asked for JSON** (`--format json`): a driver call in text form carries no id, and then the
-    /// words are all there is.
+    /// Note that prikk prints the document **only when asked for JSON** (`--format json`): a driver call in text form (`sync accept FILE`) carries
+    /// no id **on any prikk version, 0.60.0 too** (measured, item 6 of the prikk 0.60.0 compat review), and then the words are all there is. So the
+    /// fallback stays with the floor at 0.60.0.
     pub fn is_lock_conflict(&self) -> bool {
         match self {
             PrikkError::Command {

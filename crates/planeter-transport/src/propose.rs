@@ -1202,7 +1202,7 @@ impl ProposeService {
                 Failure::Incomplete(IncompleteCause::Deadline)
             }
             // (a lock conflict is not a refusal that leaves evidence to read: prikk 0.60.0 says so with the id `lock-conflict` in its `refusal-v1`
-            // document, which is read when there is one; the words "lock conflict" on stderr are the fallback of 0.58.0 and 0.59.0, the floor)
+            // document, which is read when there is one; the words "lock conflict" on stderr are the fallback for the text-form `sync accept`, which prints none)
             PrikkError::Command {
                 code: Some(1),
                 stderr,
