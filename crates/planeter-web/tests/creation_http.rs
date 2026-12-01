@@ -1557,7 +1557,7 @@ async fn an_archive_that_no_carried_key_can_verify_says_so_and_names_prikks_sent
             (
                 "このリポジトリが信頼していない鍵で受け取った履歴",
                 "この履歴はリポジトリのブランチとは別に置かれており、検証されていません。",
-                "prikk 0.60.0 は、これを失敗した検査ではなく、受け取った履歴として報告します（下に挙げます）。",
+                "prikk 0.60.0 は、これを検証の失敗ではなく、受け取った履歴として報告します（下に挙げます）。",
             )
         };
         // ... and prikk's own sentences apart from it, saying the history is not verified
