@@ -79,7 +79,7 @@ unavailable.body	"The person who runs this server" = このサーバーの管理
 verify.col.stage	Column heading: one row per check (prikk's "stage"). HARD TERM チェック (the whole page is 検証).
 verify.findings	Heading above prikk's own findings text, which stays English (prikk's words are not ours to translate).
 verify.received_unadopted.heading	Heading above prikk's own sentences about history this repository RECEIVED under a key it has not trusted: not verified, and prikk says the verification passed. A trust or safety sentence. 信頼 = trust (a key is trusted or not); 受け取った = received (from another repository).
-verify.received_unadopted.note	One plain sentence under that heading: the history is NOT VERIFIED (say so plainly, in the same wording as 検証されていません elsewhere); {count} items prikk reported; what follows is prikk's own English text.
+verify.received_unadopted.note	One plain sentence under that heading: this history is kept apart from the repository's branches and is NOT VERIFIED (say so plainly, in the same wording as 検証されていません elsewhere); {count} items prikk reported; what follows is prikk's own English text. The wording of release 0.11.0 (T3) is the architect's own.
 verify.status.evaluated	A check's status: it ran to the end. NOT "passed" (English: completed). Do not use 評価済み (forbidden, it reads as "passed").
 verify.status.failed	A check's status: it found a problem.
 verify.status.halted	The verification stopped before all checks ran.
@@ -98,6 +98,7 @@ prikk.no_version	new; {said} is prikk's own first line
 propose.already	a trust or safety sentence
 propose.done_new	a trust or safety sentence
 propose.done_revision	a trust or safety sentence
+stage.verifies.received	One sentence beside the stage page's 'would fail prikk's checks (publication-trust)': prikk 0.60.0 reports this as received history (listed below), not as a failed check, so the page does not claim prikk's verdict failed when it passed. A trust or safety sentence. 失敗した検査 = a failed check; 受け取った履歴 = received history. Drafted by the dev team (release 0.11.0, T4a) for the architect to read.
 tls.expired	a trust or safety sentence
 tls.other	a trust or safety sentence
 tls.unknown_issuer	a trust or safety sentence

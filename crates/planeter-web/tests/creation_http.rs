@@ -1522,28 +1522,8 @@ async fn the_empty_form_creates_checks_its_token_and_says_what_is_wrong_where_th
     assert!(r.text().contains("Sign in to create a repository."));
 }
 
-/// Whether the prikk on `PATH` is 0.60.0 or later (it reports history received under a key the archive does not carry as `received_unadopted[]`, exit 0).
-fn prikk_reports_received_unadopted() -> bool {
-    let Ok(out) = std::process::Command::new("prikk")
-        .arg("--version")
-        .output()
-    else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let v: Vec<u64> = text
-        .split_whitespace()
-        .last()
-        .unwrap_or("")
-        .split('.')
-        .filter_map(|n| n.parse().ok())
-        .collect();
-    v.len() == 3 && (v[0], v[1]) >= (0, 60)
-}
-
 #[tokio::test]
-async fn an_archive_that_no_carried_key_can_verify_says_so_the_same_on_every_prikk_and_names_prikks_sentences_apart()
- {
+async fn an_archive_that_no_carried_key_can_verify_says_so_and_names_prikks_sentences_apart() {
     need_prikk!();
     let _g = SERIAL.lock().await;
     planeter_web::catalog::enable_preview_languages("ja").unwrap();
@@ -1561,32 +1541,34 @@ async fn an_archive_that_no_carried_key_can_verify_says_so_the_same_on_every_pri
     let r = upload(&w, Some(&alice), &fields, &bytes, "en").await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text());
     let location = r.h("location").to_owned();
-    let newer = prikk_reports_received_unadopted();
     for lang in ["en", "ja"] {
         let html = page(&w, "GET", &location, Some(&alice), lang).await.text();
         dump("stage-received-unadopted", lang, &html);
         assert_eq!(violations(&html), Vec::<String>::new(), "{lang}");
-        // what a person saw on 0.58.0 and 0.59.0, on every version: the repository would fail prikk's checks, naming `publication-trust`
+        // the repository would fail the creation gate, naming `publication-trust` (the id received history was given when prikk failed it as a condition) ...
         assert!(html.contains("publication-trust"), "{lang}: {html}");
-        let (heading, said) = if lang == "en" {
+        let (heading, said, beside) = if lang == "en" {
             (
                 "History received under a key this repository has not trusted",
-                "This history is not verified.",
+                "This history is kept apart from the repository&#39;s branches and is not verified.",
+                "prikk 0.60.0 reports this as received history, listed below, and not as a failed check.",
             )
         } else {
             (
                 "このリポジトリが信頼していない鍵で受け取った履歴",
-                "この履歴は検証されていません。",
+                "この履歴はリポジトリのブランチとは別に置かれており、検証されていません。",
+                "prikk 0.60.0 は、これを失敗した検査ではなく、受け取った履歴として報告します（下に挙げます）。",
             )
         };
-        // ... and, only with prikk 0.60.0, prikk's own sentences apart from it, saying the history is not verified
-        assert_eq!(html.contains(heading), newer, "{lang}: {html}");
-        assert_eq!(html.contains(said), newer, "{lang}: {html}");
-        assert_eq!(
+        // ... and prikk's own sentences apart from it, saying the history is not verified
+        assert!(html.contains(heading), "{lang}: {html}");
+        assert!(html.contains(said), "{lang}: {html}");
+        assert!(
             html.contains("is not verified (block"),
-            newer,
             "{lang}: prikk's sentence, as text: {html}"
         );
+        // ... and one sentence beside `publication-trust`: prikk reports this as received history, not as a failed check
+        assert!(html.contains(beside), "{lang}: {html}");
     }
 }
 

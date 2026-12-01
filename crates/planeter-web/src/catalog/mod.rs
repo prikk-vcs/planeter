@@ -959,6 +959,7 @@ keys! {
     StageRefMore => "stage.ref.more",
     StageVerifiesYes => "stage.verifies.yes",
     StageVerifiesNo => "stage.verifies.no",
+    StageVerifiesReceived => "stage.verifies.received",
     StageKeysHeading => "stage.keys.heading",
     StageKeysExplain => "stage.keys.explain",
     StageKeysNone => "stage.keys.none",

@@ -193,8 +193,8 @@ pub const CATALOG: &[Entry] = &[
     ),
     plural_msg(
         "verify.received_unadopted.note",
-        "This history is not verified. prikk reported {count} item; its own words follow, in English.",
-        "This history is not verified. prikk reported {count} items; its own words follow, in English.",
+        "This history is kept apart from the repository's branches and is not verified. prikk reported {count} item; its own words follow, in English.",
+        "This history is kept apart from the repository's branches and is not verified. prikk reported {count} items; its own words follow, in English.",
     ),
     msg("verify.status.evaluated", "completed"),
     msg("verify.status.failed", "problem found"),
@@ -1741,6 +1741,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "stage.verifies.no",
         "Even if you trust every key below, the new repository would fail prikk's checks ({problems}). You can still create it without trusting any key.",
+    ),
+    msg(
+        "stage.verifies.received",
+        "prikk 0.60.0 reports this as received history, listed below, and not as a failed check.",
     ),
     msg("stage.keys.heading", "Maintainer keys in the archive"),
     msg(

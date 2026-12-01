@@ -20,6 +20,7 @@
 {% endfor %}</ul>
 {% if let Some(m) = refs_more %}<p class="muted">{{ m }}</p>
 {% endif %}<p class="muted">{{ verifies_line }}</p>{% if !received.is_empty() %}
+<p class="muted">{{ received_beside }}</p>
 <h3>{{ received_heading }}</h3>
 <p class="muted">{{ received_note }}</p>
 <ul>{% for r in received %}<li>{{ r }}</li>{% endfor %}</ul>

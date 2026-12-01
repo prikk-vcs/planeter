@@ -213,7 +213,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "verify.received_unadopted.note",
-        "この履歴は検証されていません。prikk が報告した項目は {count} 件です。以下は prikk 自身の文言（英語）です。",
+        "この履歴はリポジトリのブランチとは別に置かれており、検証されていません。prikk が報告した項目は {count} 件です。以下は prikk 自身の文言（英語）です。",
     ),
     msg("verify.status.evaluated", "完了"),
     msg("verify.status.failed", "問題あり"),
@@ -1744,6 +1744,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "stage.verifies.no",
         "下の鍵をすべて信頼しても、新しいリポジトリは prikk の検証に通りません（{problems}）。鍵を 1 つも信頼せずに作成することはできます。",
+    ),
+    msg(
+        "stage.verifies.received",
+        "prikk 0.60.0 は、これを失敗した検査ではなく、受け取った履歴として報告します（下に挙げます）。",
     ),
     msg("stage.keys.heading", "アーカイブ内のメンテナーの鍵"),
     msg(

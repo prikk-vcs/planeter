@@ -1,10 +1,10 @@
 //! prikk 0.60.0 (RFC 172, design D; ledger PK-96): history received under a key the repository has not adopted is reported by `verify` as
 //! `received_unadopted[]` with **exit 0** (0.58.0 and 0.59.0 failed the verdict instead). The Verification page lists it **apart, only when there is
-//! something**, under its own heading, in prikk's own words, with "This history is not verified."; **the badge and `ok` are prikk's and do not
+//! something**, under its own heading, in prikk's own words, with "This history is kept apart from the repository's branches and is not verified."; **the badge and `ok` are prikk's and do not
 //! change** (prikk says the verification passed). With nothing received the page is what it was.
 //!
-//! A real repository: maintainer A imports, without adopting, the archive of maintainer B (another key), so B's ref sits under `remotes/`. The tests
-//! self-skip, saying why, on a prikk older than 0.60.0 (there the same repository fails the verdict, which `verify_failure.rs` and the stage tests cover).
+//! A real repository: maintainer A imports, without adopting, the archive of maintainer B (another key), so B's ref sits under `remotes/`. The floor is
+//! prikk 0.60.0 (release 0.11.0), so the real-prikk test has no version guard: it self-skips only where there is no `prikk` or `prlimit` on `PATH`.
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
@@ -32,21 +32,6 @@ use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProx
 
 const HEADING_EN: &str = "History received under a key this repository has not trusted";
 const HEADING_JA: &str = "このリポジトリが信頼していない鍵で受け取った履歴";
-
-fn prikk_at_least_0_60() -> bool {
-    let Ok(out) = Command::new("prikk").arg("--version").output() else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let v: Vec<u64> = text
-        .split_whitespace()
-        .last()
-        .unwrap_or("")
-        .split('.')
-        .filter_map(|n| n.parse().ok())
-        .collect();
-    v.len() == 3 && (v[0], v[1]) >= (0, 60)
-}
 
 fn have(tool: &str) -> bool {
     Command::new(tool)
@@ -144,10 +129,8 @@ fn world(tag: &str) -> Router {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_real_repository_with_received_history_lists_it_apart_in_both_languages_and_keeps_the_badge()
  {
-    if !have("prikk") || !have("prlimit") || !prikk_at_least_0_60() {
-        eprintln!(
-            "skipping: needs prikk 0.60.0 or later (and prlimit): older versions fail the verdict for this repository instead"
-        );
+    if !have("prikk") || !have("prlimit") {
+        eprintln!("skipping: needs prikk and prlimit on PATH");
         return;
     }
     let r = world("listed");
@@ -159,7 +142,7 @@ async fn a_real_repository_with_received_history_lists_it_apart_in_both_language
     // the new part, only here: its heading, the sentence with the count, and prikk's own words as text
     assert!(page.contains(&format!("<h2>{HEADING_EN}</h2>")), "{page}");
     assert!(
-        page.contains("This history is not verified. prikk reported 2 items; its own words follow, in English."),
+        page.contains("This history is kept apart from the repository&#39;s branches and is not verified. prikk reported 2 items; its own words follow, in English."),
         "{page}"
     );
     assert!(
@@ -189,7 +172,7 @@ async fn a_real_repository_with_received_history_lists_it_apart_in_both_language
     assert_eq!(s, StatusCode::OK, "{ja}");
     assert!(ja.contains(&format!("<h2>{HEADING_JA}</h2>")), "{ja}");
     assert!(
-        ja.contains("この履歴は検証されていません。prikk が報告した項目は 2 件です。以下は prikk 自身の文言（英語）です。"),
+        ja.contains("この履歴はリポジトリのブランチとは別に置かれており、検証されていません。prikk が報告した項目は 2 件です。以下は prikk 自身の文言（英語）です。"),
         "{ja}"
     );
     assert!(
@@ -227,7 +210,7 @@ async fn with_nothing_received_the_page_and_the_document_are_what_they_were() {
         eprintln!("skipping: needs prikk and prlimit on PATH");
         return;
     }
-    // (runs on every prikk version: with 0.58.0 and 0.59.0 the array is absent, with 0.60.0 it is empty)
+    // (with prikk 0.60.0, the floor, the array is present and empty here; a later prikk that omitted an empty array reads the same: `serde(default)`)
     let r = world("nothing");
     for lang in ["en", "ja"] {
         let (s, page) = get(&r, "/alice/good/verify", lang).await;
@@ -236,8 +219,8 @@ async fn with_nothing_received_the_page_and_the_document_are_what_they_were() {
         for heading in [HEADING_EN, HEADING_JA] {
             assert!(!page.contains(heading), "{lang}: {page}");
         }
-        assert!(!page.contains("This history is not verified"), "{lang}");
-        assert!(!page.contains("検証されていません"), "{lang}");
+        assert!(!page.contains("This history is kept apart"), "{lang}");
+        assert!(!page.contains("別に置かれており"), "{lang}");
         // the markup around the new block is the old markup, byte for byte: the intro paragraph, one empty line (the old `{% endif %}` of the
         // findings) and the table
         assert!(
