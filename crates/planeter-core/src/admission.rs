@@ -54,7 +54,7 @@ pub const CONTENT_MAX_BYTES: u64 = 4 * MIB;
 
 /// The prikk version the cost table was measured on (`MIN_PRIKK_VERSION` when the floor was last raised).
 ///
-/// The floor is 0.58.0 (2026-11-19, the 0.58 re-baseline). The table was first measured on **0.54.1** (the same code as 0.54.0, an installer fix)
+/// The floor is 0.60.0 (2026-12-01, release 0.11.0). The table was first measured on **0.54.1** (the same code as 0.54.0, an installer fix)
 /// at the 0.54 re-baseline: the seven read verbs on the eleven fixtures of the investigation (nothing tripped its 1.5 × ceiling), and `extract` anew;
 /// re-validated on **0.55.0** (2026-10-29) with the same script (nothing tripped; `extract` moved by at most 1 MiB).
 ///
@@ -73,7 +73,15 @@ pub const CONTENT_MAX_BYTES: u64 = 4 * MIB;
 /// none by more than 6.5 MiB (the worst `VmData` / largest-file ratio is **8.59**, `deepedit1x63`: 1 MiB edited 63 times; `deepedit8x128` is 8.35 in both
 /// its plan and its write, where 0.57.0's plan said 9.16, so nothing is above the 9.5 × of the rule). Logs: `prikk-0-58-rebaseline-logs/` of the review request. So the table and the 9.5 × rule stand and only the version they were
 /// measured on moves.
-pub const MEASURED_ON: (u64, u64, u64) = (0, 58, 0);
+///
+/// **Re-validated on 0.60.0** (2026-12-01, release 0.11.0, the floor move; ledger PK-96) with the same scripts (`t5.py`, `build.py`, `measure.py`) and the eleven
+/// fixtures rebuilt by 0.60.0: all 77 rows fit their cost and **none tripped its ceiling**; the highest peak RSS / ceiling is 0.709 (0.58.0: 0.705, `files10k`/`tree`) and the
+/// highest smallest working `RLIMIT_DATA` / ceiling 0.815 (the same row as on 0.58.0, `bin64one`/`verify`). 12 of the 154 figures moved by more than 5 %, in both
+/// directions (the largest rise 12.4 %, `hist1000`/`verify`, from 0.304 to 0.341 of its ceiling; the largest fall 26.6 %, `m1`/`cat`), and none moved a row near its
+/// ceiling. `extract`, 42 shapes: the same file counts and bytes; 6 figures moved by more than 5 %, all upwards and none by more than 4.7 MiB (`deepedit8x8` 56.0 to
+/// 60.7 MiB); the worst `VmData` / largest-file ratio is **8.87** (`deepedit4x63`: 4 MiB edited 63 times), under the 9.5 × (plus 8 MiB) of the rule. So the table and the
+/// 9.5 × rule stand and only the version they were measured on moves. Logs: `release-0-11-0-candidate-logs/remeasure/` of the review request.
+pub const MEASURED_ON: (u64, u64, u64) = (0, 60, 0);
 
 /// The most entries a store walk will visit before giving up (a sane store has about forty files).
 pub const MAX_STORE_ENTRIES: usize = 100_000;
