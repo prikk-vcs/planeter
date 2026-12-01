@@ -3,7 +3,7 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.11.0] — unreleased until tagged — prikk 0.60.0 is the floor, and what 0.10.0 over-promised is made true
+## [0.11.0] — 2026-12-02 — prikk 0.60.0 is the floor, and what 0.10.0 over-promised is made true
 
 0.11.0 is **a compatibility release, kept small on purpose**. It does one thing and puts one thing right. **The thing it does:** the prikk floor moves to **0.60.0**, and the container image carries it. **The thing it puts right:** the notes of 0.10.0 said "prikk 0.58.0 or later", and **that was not true of prikk 0.60.0** (below, under *Fixed*): 0.60.0 reports history that a repository has received under a key it has not adopted in a way 0.10.0 did not read, and so, on 0.60.0, 0.10.0 told a person that a repository was *verified* when part of its history was not. Everything else in this release was merged after 0.10.0 and is small: the heat tooling for the maintainers' own machines, two test faults (IS-77, IS-78), and a sentence or two on two pages. **There is no new feature**; the pages where a person makes their own tokens and changes their password (step 2 of RFC 014) are not in this release.
 
