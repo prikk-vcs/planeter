@@ -23,6 +23,9 @@ CI, and packages.
 > sign-in off**. It also fixes two availability faults in the running service (IS-74, IS-75). **There are no pages yet where a person makes their own token or changes their own password**
 > (step 2). planeter's sign-in code was **tested with sui-id 0.92.0 on 2026-11-27**, in process, not through a running planeter server: the limits are in [`docs/accounts.md`](docs/accounts.md).
 > It still **requires prikk 0.58.0**. The 160 new Japanese messages of this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-11-28, 35 corrected and 3 signed ones corrected for one word, and none is flagged; English is complete.
+> 0.11.0 is **a compatibility release, kept small on purpose**: the prikk floor moves to **0.60.0** (the container image carries it; an older prikk makes the server refuse to start, naming the floor), and planeter reads what prikk 0.60.0
+> reports for history a repository has received under a key it has not adopted: the Verification page lists it apart, and a repository created with a key left out is again reported *not verified* (**0.10.0 had that wrong on 0.60.0**, and its notes over-promised).
+> It **requires prikk 0.60.0 or later**. There is no new feature. The 3 Japanese messages new in this release have not been read yet (they are listed for the architect's reading before the tag); English is complete.
 > **1.0 is an explicit owner gate.**
 > Releases: [`CHANGELOG.md`](CHANGELOG.md) · plan: [`ROADMAP.md`](ROADMAP.md).
 
