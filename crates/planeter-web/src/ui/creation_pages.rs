@@ -79,7 +79,7 @@ struct StageTpl {
     /// prikk 0.60.0: history received under a key the archive does not carry (empty with any other prikk: nothing is drawn).
     received_heading: String,
     received_note: String,
-    /// One sentence beside the `publication-trust` of `verifies_line`: prikk 0.60.0 reports this as received history, not as a failed check. Empty with nothing received.
+    /// One sentence beside the `publication-trust` of `verifies_line`: prikk reports this as received history, not as a failed check. Empty with nothing received.
     received_beside: String,
     received: Vec<String>,
     keys: Vec<KeyRow>,

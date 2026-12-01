@@ -1747,7 +1747,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "stage.verifies.received",
-        "prikk 0.60.0 は、これを検証の失敗ではなく、受け取った履歴として報告します（下に挙げます）。",
+        "prikk は、これを検証の失敗ではなく、受け取った履歴として報告します（下に挙げます）。",
     ),
     msg("stage.keys.heading", "アーカイブ内のメンテナーの鍵"),
     msg(

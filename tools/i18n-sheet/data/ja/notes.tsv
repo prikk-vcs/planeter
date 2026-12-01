@@ -98,7 +98,7 @@ prikk.no_version	new; {said} is prikk's own first line
 propose.already	a trust or safety sentence
 propose.done_new	a trust or safety sentence
 propose.done_revision	a trust or safety sentence
-stage.verifies.received	One sentence beside the stage page's 'would fail prikk's checks (publication-trust)': prikk 0.60.0 reports this as received history (listed below), not as a failed check, so the page does not claim prikk's verdict failed when it passed. A trust or safety sentence. 検証の失敗 = a failed verification (検査 is forbidden by the language rules; stage.verifies.no says 検証 too); 受け取った履歴 = received history. Drafted by the dev team (release 0.11.0, T4a) for the architect to read.
+stage.verifies.received	One sentence beside the stage page's 'would fail prikk's checks (publication-trust)': prikk reports this as received history (listed below), not as a failed check, so the page does not claim prikk's verdict failed when it passed. A trust or safety sentence. 検証の失敗 = a failed verification (検査 is forbidden by the language rules; stage.verifies.no says 検証 too); 受け取った履歴 = received history. Drafted by the dev team (release 0.11.0, T4a); the architect's wording of 2026-12-02, without the prikk version, so that it is true for every prikk the floor admits.
 tls.expired	a trust or safety sentence
 tls.other	a trust or safety sentence
 tls.unknown_issuer	a trust or safety sentence

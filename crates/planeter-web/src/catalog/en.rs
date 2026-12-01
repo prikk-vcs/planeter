@@ -1744,7 +1744,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "stage.verifies.received",
-        "prikk 0.60.0 reports this as received history, listed below, and not as a failed check.",
+        "prikk reports this as received history, listed below, and not as a failed check.",
     ),
     msg("stage.keys.heading", "Maintainer keys in the archive"),
     msg(
