@@ -4,7 +4,7 @@ The Japanese column of [`../glossary.md`](../glossary.md): the terms the interfa
 
 ## Status
 
-**Status.** **Signed off** by its reviewers, the owner and a colleague, on 2026-10-31 (read again by the owner on five later dates, and on 2026-11-28 by the project's architect, an AI assistant that is not a native speaker of Japanese, on the owner's delegation: the seventh record, `docs/messages-and-languages.md`) (the status and its record are data on the language, `crates/planeter-i18n/src/languages/ja.rs`, with the baselines `crates/*/locales/ja.signed`); shipped like English and offered without any operator setting. The reviewed sheet is generated from the catalogs
+**Status.** **Signed off** by its reviewers, the owner and a colleague, on 2026-10-31 (read again by the owner on five later dates, and on 2026-11-28 and 2026-12-02 by the project's architect, an AI assistant that is not a native speaker of Japanese, on the owner's delegation: the seventh and the eighth records, `docs/messages-and-languages.md`) (the status and its record are data on the language, `crates/planeter-i18n/src/languages/ja.rs`, with the baselines `crates/*/locales/ja.signed`); shipped like English and offered without any operator setting. The reviewed sheet is generated from the catalogs
 (`cargo run -p planeter-i18n-sheet -- --lang ja`, `docs/messages-and-languages.md`). **The English meaning of every trust label is fixed; the Japanese
 keeps it exactly.** A later correction is an edit of this section and of `ja.rs` together, then a regenerated sheet.
 The style is the polite form (です・ます); headings and badges are noun phrases; Japanese has no plural, so a counted message
@@ -52,6 +52,7 @@ says the same for every count; numbers group with commas (`1,200`).
 | username | ユーザー名 | yes | `login.user`. | Proposed |
 | maintainer | メンテナー | yes | The usual loan word (`explain.signed`, `explain.queued`). | Proposed |
 | check (a verification stage) | チェック | yes | `verify.col.stage`; the statuses are 完了 / 問題あり / 未実行 / 途中で停止. | Proposed |
+| received history (history this repository received under a key it has not trusted; kept apart from its branches and not verified) | 受け取った履歴 | yes | `verify.received_unadopted.heading`, `verify.received_unadopted.note`, `stage.verifies.received`. 受け取った = received (from another repository), as in the signed text; never 検証済み: the note says 検証されていません, as the other messages do. Added 2026-12-02 (release 0.11.0, the architect's reading). | Proposed |
 | the person who runs this server | このサーバーを運用している人 | yes | `unavailable.body`, `too_large.body`, `error.too_large.raw_hint` and the other operator-facing messages. Reversed 2026-10-29 (D-50, the architect's consistency change; the reviewers may overrule): the draft said このサーバーの管理者, which is also what a repository's administrator would be called. | Hard term — reviewers decide |
 | operator (in API hints for developers) | 運用者 | yes | The same person, in the short form the API hints use, as the English hints say *operator*. | Hard term — reviewers decide |
 | an administrator of a repository | リポジトリの管理者 | yes | Always with the qualifier, never 管理者 alone (`error.forbidden_hide.message`, `review.hidden.*`, `new.empty.consequence`). Not the person who runs the server. Added 2026-10-29 (D-50). | Hard term — reviewers decide |

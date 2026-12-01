@@ -101,6 +101,8 @@ refs.col.target	448b7440efe48fed
 verify.heading	9ee470d6b2a6f88f
 verify.intro	829971c311cd2c1a
 verify.findings	f63220bc960e041f
+verify.received_unadopted.heading	08a4dd88e42160ba
+verify.received_unadopted.note	04dcc56273dd65b4
 verify.status.evaluated	a71e02167098a278
 verify.status.failed	4037f9122a6d68a1
 verify.status.not_evaluated	3e67f398ca5aa087
@@ -616,6 +618,7 @@ stage.ref.received	c0fe743d39d231ef
 stage.ref.more	8001c29323a3bf26
 stage.verifies.yes	d777e98e5e48a9f3
 stage.verifies.no	ee3fd616be53d68d
+stage.verifies.received	88b119a6cd3cc45c
 stage.keys.heading	39709c7d9c1ef6f6
 stage.keys.explain	e593be27fd62b03e
 stage.keys.none	2b8d655576b81432
