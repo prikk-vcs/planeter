@@ -19,7 +19,7 @@ fn stand_in(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.58.0'; exit 0; fi\necho \"$*\" >> {}\nexit 0\n",
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.60.0'; exit 0; fi\necho \"$*\" >> {}\nexit 0\n",
             log.display()
         ),
     )

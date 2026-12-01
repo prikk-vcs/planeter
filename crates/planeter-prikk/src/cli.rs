@@ -3,7 +3,7 @@
 //! It shells out to the prikk binary against one repository directory (the one holding `.prikk`),
 //! parses `--format json` output into the [`crate::model`] types after checking the `schema_version`,
 //! and maps a non-zero exit to a typed [`PrikkError`] (never a panic). The version pin (D-3) refuses a
-//! prikk older than planeter's floor (PK-26/PK-42: planeter requires prikk ≥ 0.58.0). Confinement of the
+//! prikk older than planeter's floor (PK-26/PK-42: planeter requires prikk ≥ 0.60.0). Confinement of the
 //! subprocess (sandbox) is layered on in T4 — this module invokes prikk directly.
 
 use std::ffi::OsString;
@@ -40,14 +40,17 @@ use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 /// memory follows the largest object (4.0 × it, measured) instead of the artifact (7.0 ×); `sync seal` is linear in the claims; an import
 /// records the history it confirmed, so `extract` of such a repository is no longer provisional; `unlock --yes` no longer clears a lock whose
 /// holder is unknown (the driver never passes `--yes`). The server and `planeter-client` keep one floor.
-pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 58, 0);
+/// Raised to 0.60.0 (2026-12-01, release 0.11.0, ledger PK-96): 0.60.0 has no format change; it is the release in which `verify-report-v1` always carries
+/// `received_unadopted[]` (history received under a key the repository has not adopted: reported, exit 0), every command with a JSON form refuses with a
+/// `refusal-v1` document (the `lock-conflict` id among them) and `log` refuses a damaged trust-policy container. 0.58.0 and 0.59.0 are no longer supported.
+pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 60, 0);
 
 /// What the start-up probe of the prikk binary found ([`probe_binary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProbe {
     /// This version, at or above [`MIN_PRIKK_VERSION`].
     Supported(String),
-    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.58.0`).
+    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.60.0`).
     Unsupported(String),
     /// There is no such program. Reported as it always was: when a repository is first opened.
     Missing,
@@ -863,9 +866,12 @@ mod tests {
 
     #[test]
     fn version_ordering_meets_the_floor() {
-        assert!((0, 58, 0) >= MIN_PRIKK_VERSION);
-        assert!((0, 58, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 60, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 60, 1) >= MIN_PRIKK_VERSION);
         assert!((1, 0, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 59, 9) < MIN_PRIKK_VERSION);
+        assert!((0, 59, 0) < MIN_PRIKK_VERSION);
+        assert!((0, 58, 0) < MIN_PRIKK_VERSION);
         assert!((0, 57, 9) < MIN_PRIKK_VERSION);
         assert!((0, 57, 0) < MIN_PRIKK_VERSION);
         assert!((0, 56, 9) < MIN_PRIKK_VERSION);

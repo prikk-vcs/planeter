@@ -67,7 +67,7 @@ fn stand_in(dir: &Path, secs: u32) -> PathBuf {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.58.0';; *) sleep {secs};; esac\n"
+            "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.60.0';; *) sleep {secs};; esac\n"
         ),
     )
     .unwrap();
@@ -86,7 +86,7 @@ fn stand_in_held(dir: &Path) -> PathBuf {
     let script = bin_dir.join("prikk");
     std::fs::write(
         &script,
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.58.0';; *) i=0; while [ ! -e \"$PWD/release\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done;; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.60.0';; *) i=0; while [ ! -e \"$PWD/release\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done;; esac\n",
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
