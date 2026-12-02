@@ -86,9 +86,10 @@ pub struct AccountsMigration {
     /// Nobody is renamed and the start does not fail: these accounts are left out of the unique index, and `planeter operator account
     /// list --check` (a later handoff) reports them.
     pub colliding_accounts: usize,
-    /// Rows of the old `sessions` table (the cookies' own values) that were removed with it at this start (0 on every start after the
-    /// first). **A count only**: no id, no handle, no name.
-    pub old_sessions_removed: usize,
+    /// **Live** sign-ins of the old `sessions` table (the cookies' own values: `expires_at` after now) that ended with it at this start (0 on
+    /// every start after the first, and when only expired rows were there: those were nobody's sign-in any more). **A count only**: no id,
+    /// no handle, no name.
+    pub old_sign_ins_ended: usize,
 }
 
 /// Run `work` on the shared connection inside one `BEGIN IMMEDIATE` transaction: it commits when `work` returns `Ok` and **rolls back
@@ -213,8 +214,16 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
             |r| r.get(0),
         )?;
         let old_table_existed = old_exists > 0;
-        let old_sessions_removed = if old_table_existed {
-            let n: i64 = conn.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
+        let old_sign_ins_ended = if old_table_existed {
+            // The people who were signed in: the rows that were still valid (the old table never removed an expired one).
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            let n: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM sessions WHERE expires_at > ?1",
+                params![now],
+                |r| r.get(0),
+            )?;
             conn.execute_batch("DROP TABLE sessions")?;
             usize::try_from(n).unwrap_or(0)
         } else {
@@ -225,7 +234,7 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
                 handles_keyed,
                 tokens_identified,
                 colliding_accounts,
-                old_sessions_removed,
+                old_sign_ins_ended,
             },
             old_table_existed,
         ))
@@ -1251,7 +1260,8 @@ mod session_tests {
     }
 
     #[test]
-    fn the_old_table_is_dropped_once_with_its_rows_counted_and_a_second_start_does_nothing() {
+    fn the_old_table_is_dropped_once_with_its_live_sign_ins_counted_and_a_second_start_does_nothing()
+     {
         let db = SqliteDb::open_in_memory().unwrap();
         db.lock()
             .unwrap()
@@ -1261,7 +1271,8 @@ mod session_tests {
             )
             .unwrap();
         let first = SqliteAccountStore::new(db.clone()).unwrap();
-        assert_eq!(first.migration().old_sessions_removed, 3);
+        // Three rows, two of them live: the line counts the people who were signed in, not the rows.
+        assert_eq!(first.migration().old_sign_ins_ended, 2);
         assert_eq!(
             count(
                 &db,
@@ -1282,7 +1293,7 @@ mod session_tests {
             SqliteAccountStore::new(db.clone())
                 .unwrap()
                 .migration()
-                .old_sessions_removed,
+                .old_sign_ins_ended,
             0
         );
         let s = SqliteSessionStore::new(db.clone()).unwrap();
@@ -1295,13 +1306,39 @@ mod session_tests {
     }
 
     #[test]
+    fn a_database_with_only_expired_old_sign_ins_drops_the_table_and_counts_nobody() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
+                 INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 100), ('plain-id-2', 'bob', 11, 5);",
+            )
+            .unwrap();
+        let first = SqliteAccountStore::new(db.clone()).unwrap();
+        assert_eq!(
+            first.migration().old_sign_ins_ended,
+            0,
+            "nobody was signed in: the line says nothing"
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'"
+            ),
+            0,
+            "the table is dropped all the same"
+        );
+    }
+
+    #[test]
     fn a_database_that_never_had_the_old_table_says_nothing_to_remove() {
         let db = SqliteDb::open_in_memory().unwrap();
         assert_eq!(
             SqliteAccountStore::new(db)
                 .unwrap()
                 .migration()
-                .old_sessions_removed,
+                .old_sign_ins_ended,
             0
         );
     }

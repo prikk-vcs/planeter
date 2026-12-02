@@ -950,8 +950,7 @@ async fn main() {
     }
     // RFC 014 Amendment 2 (A): the sign-ins of the old table, which kept the cookies' own values, ended at this start. A count; nothing else.
     // Said once: the next start finds no old table.
-    if let Some(line) = provider_env::old_sessions_line(migration.old_sessions_removed, &provider_t)
-    {
+    if let Some(line) = provider_env::old_sign_ins_line(migration.old_sign_ins_ended, &provider_t) {
         eprintln!("planeter: {line}");
     }
     // `PLANETER_LOCAL_PASSWORDS=off` (RFC 014 D-5): the one setting of the authenticator; no stored hash is touched by it.

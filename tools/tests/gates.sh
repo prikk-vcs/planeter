@@ -89,6 +89,20 @@ if rustup toolchain list 2> /dev/null | grep -q "^$pin-"; then
   out=$(gates --tier release --commit "$docs_only" --sheet "$osheet" --plan)
   out=$(gates --tier commit --plan)
   contains "commit plan: fmt and clippy" "clippy" "$out"
+  # IS-80: a catalog or a locale file in the diff adds the sheet tool's test (it reads every key of the catalogs); another file of the crate does not
+  mkdir -p "$r/crates/webx/src/catalog" "$r/crates/webx/locales"
+  printf '[package]\nname = "webx"\n' > "$r/crates/webx/Cargo.toml"
+  echo "fn x() {}" > "$r/crates/webx/src/lib.rs"
+  out=$(gates --tier commit --plan)
+  contains "commit plan: a crate's source is its own tests" "-p webx" "$out"
+  absent "commit plan: ...and not the sheet tool's" "planeter-i18n-sheet" "$out"
+  echo "x" > "$r/crates/webx/src/catalog/en.rs"
+  out=$(gates --tier commit --plan)
+  contains "commit plan (IS-80): a catalog file adds the sheet tool's test" "-p webx -p planeter-i18n-sheet" "$out"
+  rm "$r/crates/webx/src/catalog/en.rs"; echo "x" > "$r/crates/webx/locales/ja.signed"
+  out=$(gates --tier commit --plan)
+  contains "commit plan (IS-80): a locale file adds it too" "-p planeter-i18n-sheet" "$out"
+  rm -rf "$r/crates/webx"
   # --- the docs tier (RFC 010 Amendment 2, principle 7): only for a diff of documents, on the evidence of a commit; a fourth tier that is not a release
   (cd "$r" && mkdir -p rfcs && echo r > rfcs/x.md && echo c > CHANGELOG.md && echo m > README.md && echo o > ROADMAP.md && git add -A && git commit -qm docs-more)
   docs_more=$(git -C "$r" rev-parse HEAD)

@@ -291,8 +291,11 @@ case "$tier" in
     # The crates the diff touches.
     base_c=$(git merge-base HEAD origin/main 2> /dev/null || echo HEAD)
     files=$({ git diff --name-only "$base_c"; git ls-files --others --exclude-standard; } 2> /dev/null | sort -u)
-    whole=0 pkgs=""
+    whole=0 pkgs="" reads_catalogs=0
     for f in $files; do
+      # IS-80: the sheet tool's test reads every catalog key, and it is in no crate that a catalog change touches: a catalog or a locale
+      # file in the diff adds it (it failed CI once on an intermediate commit that the tier had passed).
+      case "$f" in crates/*/src/catalog/*.rs | crates/*/locales/*) reads_catalogs=1 ;; esac
       case "$f" in
         Cargo.toml | Cargo.lock | tools/* | .github/* | Dockerfile | rust-toolchain*) whole=1 ;;
         crates/*/*)
@@ -302,6 +305,7 @@ case "$tier" in
           ;;
       esac
     done
+    [ "$reads_catalogs" = 1 ] && case " $pkgs " in *" -p planeter-i18n-sheet "*) ;; *) pkgs="$pkgs -p planeter-i18n-sheet" ;; esac
     if [ "$whole" = 1 ]; then
       plan test "cargo test --workspace --locked --no-fail-fast"
     elif [ -n "$pkgs" ]; then

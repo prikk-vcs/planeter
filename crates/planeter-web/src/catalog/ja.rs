@@ -2744,7 +2744,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "provider.line.old_sign_ins_ended",
-        "このバージョンより前のログイン {count} 件を終了しました。ログインは、ファイルからは使えない形で保存されるようになりました。",
+        "このバージョンより前のログイン {count} 件を終了しました。ログイン情報は、ファイルからは使えない形で保存されるようになりました。",
     ),
     msg(
         "provider.error.local_passwords_value",

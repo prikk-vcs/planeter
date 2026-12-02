@@ -225,7 +225,7 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
     // the cookies' own values in plain text is gone, with its rows, which the report counts; the table that replaced it is empty; so
     // nobody's old cookie is a session, and no plain id is left in the file.
     assert_eq!(dump(&path, "oidc_links", "subject"), before_links);
-    assert_eq!(report.old_sessions_removed, before_sessions.len());
+    assert_eq!(report.old_sign_ins_ended, before_sessions.len());
     assert_eq!(before_sessions.len(), 1);
     assert!(!tables(&path).contains(&"sessions".to_owned()));
     assert!(tables(&path).contains(&"login_sessions".to_owned()));
@@ -593,7 +593,7 @@ fn no_id_of_the_old_table_is_left_in_any_file_after_the_first_start() {
         "the fixture does hold plain ids, live and deleted"
     );
     let (accounts, _creds) = open_all(&path);
-    assert_eq!(accounts.migration().old_sessions_removed, 200);
+    assert_eq!(accounts.migration().old_sign_ins_ended, 200);
     assert_eq!(
         occurrences_in_files(&path, "plain-cookie-value-"),
         0,
@@ -601,5 +601,5 @@ fn no_id_of_the_old_table_is_left_in_any_file_after_the_first_start() {
     );
     // A second start: nothing to remove, nothing said, nothing changed.
     let (again, _) = open_all(&path);
-    assert_eq!(again.migration().old_sessions_removed, 0);
+    assert_eq!(again.migration().old_sign_ins_ended, 0);
 }
