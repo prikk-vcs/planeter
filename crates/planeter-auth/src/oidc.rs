@@ -614,7 +614,10 @@ mod tests {
             "https://idp.example/token",
             format!(r#"{{"id_token":"{}"}}"#, sign("k1", claims(&nonce))),
         );
-        assert_eq!(p.finish_login_after(&plain.state, "c", 1004).unwrap().1, None);
+        assert_eq!(
+            p.finish_login_after(&plain.state, "c", 1004).unwrap().1,
+            None
+        );
     }
 
     #[test]
