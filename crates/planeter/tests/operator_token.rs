@@ -1330,3 +1330,41 @@ fn the_token_sentences_are_render_event_of_the_events_just_written_in_both_langu
         );
     }
 }
+
+#[test]
+fn a_second_token_of_the_same_name_is_refused_as_the_persons_page_refuses_it() {
+    let w = world("name-taken");
+    assert_eq!(
+        code(&w.op(&["account", "create", "alice", "--name", "Alice"], None)),
+        0
+    );
+    made(&create(&w, "alice", "laptop", "write", &[]));
+    refusal(
+        &w,
+        &[
+            "token",
+            "create",
+            "alice",
+            "--name",
+            "laptop",
+            "--scope",
+            "read-only",
+        ],
+        1,
+        "A token with this name already exists. Choose another name.",
+        "この名前のトークンはすでにあります。別の名前にしてください。",
+    );
+    let n: i64 = w
+        .db()
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM tokens WHERE user = 'alice' AND name = 'laptop'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    // Another name is fine.
+    made(&create(&w, "alice", "desktop", "write", &[]));
+}

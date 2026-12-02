@@ -229,7 +229,13 @@ async fn violations(table: &[Entry], router: &Router) -> Vec<String> {
             for m in e.methods {
                 let uri = e.path.replace("{id}", "0123456789abcdef");
                 let anon = status_with(router, m, &uri, host, &[]).await;
-                if anon != (StatusCode::SEE_OTHER, Some("/login".to_owned())) {
+                // To the sign-in page, with or without the code of the page to come back to.
+                let to_login = anon.0 == StatusCode::SEE_OTHER
+                    && anon
+                        .1
+                        .as_deref()
+                        .is_some_and(|l| l == "/login" || l.starts_with("/login?return="));
+                if !to_login {
                     out.push(format!(
                         "{} ({:?}): an anonymous {m} answered {anon:?}, not a redirect to /login",
                         e.path, e.class
@@ -295,6 +301,8 @@ fn the_table_lists_the_routes_the_contract_knows_and_every_public_entry_has_a_re
         "/go",
         "/static/app.css",
         "/account",
+        "/account/tokens",
+        "/account/tokens/{id}/revoke",
         "/login",
         "/login/oidc",
         "/login/oidc/callback",

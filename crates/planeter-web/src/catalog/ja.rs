@@ -2785,4 +2785,95 @@ pub const CATALOG: &[Entry] = &[
     msg("account.state", "状態"),
     msg("account.password", "パスワード"),
     msg("account.provider", "連携しているログインのプロバイダー"),
+    msg("account.nav.tokens", "トークン"),
+    msg("tokens.title", "トークン · {product}"),
+    msg("tokens.heading", "トークン"),
+    msg(
+        "tokens.intro",
+        "トークンが届くのは、あなたが届く範囲を、スコープで絞った範囲です。",
+    ),
+    msg("tokens.list.heading", "あなたのトークン"),
+    msg(
+        "tokens.list.none",
+        "期限が切れていないトークンはありません。",
+    ),
+    msg("tokens.col.name", "名前"),
+    msg("tokens.col.scope", "スコープ"),
+    msg("tokens.col.created", "作成日"),
+    msg("tokens.col.used", "最後に使った日時"),
+    msg("tokens.col.expires", "期限"),
+    msg("tokens.col.action", "操作"),
+    msg("tokens.used", "{time} ごろ"),
+    msg("tokens.never", "使われていません"),
+    msg("tokens.revoke", "取り消す"),
+    msg("tokens.revoke_named", "トークン {name} を取り消す"),
+    msg("tokens.create.heading", "トークンを作る"),
+    msg("tokens.name", "名前"),
+    msg(
+        "tokens.name.hint",
+        "1〜{max} 文字。トークンを見分けるための名前です。",
+    ),
+    msg("tokens.scope", "スコープ"),
+    msg(
+        "tokens.scope.full_deliver",
+        "メンテナーが planeter-client deliver を使うには、このスコープのトークンが必要です。",
+    ),
+    msg("tokens.days", "期限までの日数"),
+    msg(
+        "tokens.days.hint",
+        "{min}〜{max} の整数。トークンには必ず期限があります。",
+    ),
+    msg("tokens.create", "トークンを作る"),
+    msg("tokens.error.heading", "トークンは作られませんでした"),
+    msg(
+        "tokens.error.name_empty",
+        "名前が空です。1〜{max} 文字の名前を入力してください。",
+    ),
+    msg(
+        "tokens.error.name_long",
+        "名前が長すぎます。{max} 文字以内にしてください。",
+    ),
+    msg(
+        "tokens.error.name_unsafe",
+        "名前に、改行など、表示できない文字が含まれています。ふつうの文字だけにしてください。",
+    ),
+    msg(
+        "token.error.name_taken",
+        "この名前のトークンはすでにあります。別の名前にしてください。",
+    ),
+    msg(
+        "tokens.error.scope",
+        "スコープを選んでください: read-only、write、full のどれかです。",
+    ),
+    msg(
+        "tokens.error.days",
+        "日数は {min}〜{max} の整数にしてください。数を直してください。",
+    ),
+    msg(
+        "tokens.error.too_many",
+        "期限が切れていないトークンがすでに {max} 個あります。先に 1 つ取り消してください。",
+    ),
+    msg(
+        "tokens.error.rate",
+        "この 1 時間にトークンを作ろうとした回数が {max} 回になりました。{count} 分後にもう一度お試しください。",
+    ),
+    msg("tokens.made.heading", "新しいトークン"),
+    msg(
+        "tokens.made.label",
+        "トークン（選択してコピーしてください）",
+    ),
+    msg(
+        "tokens.made.once",
+        "もう一度は表示できません。ほかの人に見えない場所に保管してください。",
+    ),
+    msg(
+        "tokens.made.summary",
+        "トークン {name} を作りました。期限は {date} です。",
+    ),
+    msg(
+        "tokens.recent",
+        "トークンを作るには、もう一度ログインしてください。ログインから {minutes} 分以内である必要があります。",
+    ),
+    msg("tokens.recent.link", "もう一度ログインする"),
+    msg("tokens.kept", "入力した内容:"),
 ];

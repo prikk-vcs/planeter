@@ -30,14 +30,15 @@ pub mod throttle;
 
 pub use accounts::{
     AccountDetail, AccountError, AccountList, AccountRow, AccountService, DISPLAY_NAME_MAX,
-    DisplayNameError, Granted, MadeToken, RepoRole, Revoked, SoleAdministrator, TokenSpec,
-    check_display_name,
+    DisplayNameError, Granted, MadeToken, RepoRole, Revoked, SoleAdministrator,
+    TOKEN_CREATIONS_PER_HOUR, TokenSpec, check_display_name,
 };
 pub use authenticator::Authenticator;
 pub use credential::{
     CredentialStore, DeployKeyRecord, InMemoryCredentialStore, LEGACY_TOKEN_NAME, NewToken,
-    SshKeyRecord, TOKEN_LIFETIME_MAX_SECS, TOKEN_NAME_MAX, TOKEN_TOUCH_INTERVAL_SECS, TOKENS_MAX,
-    TokenError, TokenListing, TokenRecord, check_new_token, touch_due,
+    SshKeyRecord, TOKEN_DAYS_DEFAULT, TOKEN_DAYS_MAX, TOKEN_LIFETIME_MAX_SECS, TOKEN_NAME_MAX,
+    TOKEN_TOUCH_INTERVAL_SECS, TOKENS_MAX, TokenError, TokenListing, TokenRecord, check_new_token,
+    touch_due,
 };
 pub use events::{
     AccountEvent, AccountEventKind, AccountEventStore, EVENT_DETAIL_MAX_CHARS, EventBy,
@@ -61,4 +62,4 @@ pub use sqlite::{
     AccountsMigration, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 pub use sshkey::{SshKeyError, SshPublicKey};
-pub use throttle::{DEFAULT_LOCK_SECS, DEFAULT_MAX_FAILURES, LoginThrottle};
+pub use throttle::{DEFAULT_LOCK_SECS, DEFAULT_MAX_FAILURES, LoginThrottle, RateLimiter};

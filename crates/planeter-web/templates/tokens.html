@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ t.msg(Key::TokensTitle).product() }}{% endblock %}
+{% block nav %}{% include "account_nav.html" %}{% endblock %}
+{% block body %}
+<h1>{{ t.get(Key::TokensHeading) }}</h1>
+<p>{{ t.get(Key::TokensIntro) }}</p>
+{% if top.is_some() || !summary.is_empty() %}<div id="tokens-error" role="alert" tabindex="-1">
+<h2>{{ t.get(Key::TokensErrorHeading) }}</h2>
+{% if let Some(e) = top %}<p class="badge bad">{{ e }}</p>
+{% endif %}{% if !summary.is_empty() %}<ul>
+{% for e in summary %}<li><a href="#{{ e.target }}">{{ e.text }}</a></li>
+{% endfor %}</ul>
+{% endif %}</div>
+{% endif %}{% if let Some(m) = made %}<section aria-labelledby="made-h">
+<h2 id="made-h">{{ t.get(Key::TokensMadeHeading) }}</h2>
+<p>{{ m.summary }}</p>
+<p><label for="made-token">{{ t.get(Key::TokensMadeLabel) }}</label><br>
+<input id="made-token" type="text" readonly value="{{ m.secret }}" size="60" spellcheck="false" autocomplete="off" aria-describedby="made-once"></p>
+<p id="made-once">{{ t.get(Key::TokensMadeOnce) }}</p>
+<p class="muted">{{ m.scope_sentence }}</p>
+</section>
+{% endif %}<section aria-labelledby="list-h">
+<h2 id="list-h">{{ t.get(Key::TokensListHeading) }}</h2>
+{% if rows.is_empty() %}<p>{{ t.get(Key::TokensListNone) }}</p>
+{% else %}<table>
+<caption class="visually-hidden">{{ t.get(Key::TokensListHeading) }}</caption>
+<thead><tr><th scope="col">{{ t.get(Key::TokensColName) }}</th><th scope="col">{{ t.get(Key::TokensColScope) }}</th><th scope="col">{{ t.get(Key::TokensColCreated) }}</th><th scope="col">{{ t.get(Key::TokensColUsed) }}</th><th scope="col">{{ t.get(Key::TokensColExpires) }}</th><th scope="col">{{ t.get(Key::TokensColAction) }}</th></tr></thead>
+<tbody>{% for r in rows %}<tr><th scope="row"><bdi>{{ r.name }}</bdi></th><td>{{ r.scope }}</td><td>{{ r.created }}</td><td>{{ r.used }}</td><td>{{ r.expires }}</td><td><form class="inline" method="post" action="/account/tokens/{{ r.id }}/revoke"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" aria-label="{{ r.revoke_label }}">{{ t.get(Key::TokensRevoke) }}</button></form></td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}</section>
+<section aria-labelledby="create-h">
+<h2 id="create-h">{{ t.get(Key::TokensCreateHeading) }}</h2>
+{% if recent %}<form method="post" action="/account/tokens">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label for="t-name">{{ t.get(Key::TokensName) }}</label><br>
+<input id="t-name" name="name" value="{{ v.name }}" maxlength="{{ name_max }}" size="40" required autocomplete="off" spellcheck="false" aria-describedby="t-name-hint{% if error_name.is_some() %} t-name-error{% endif %}"{% if error_name.is_some() %} aria-invalid="true"{% endif %}></p>
+<p id="t-name-hint" class="muted">{{ t.msg(Key::TokensNameHint).with("max", name_max) }}</p>
+{% if let Some(e) = error_name %}<p id="t-name-error" class="badge bad">{{ e }}</p>
+{% endif %}<fieldset id="t-scope"{% if error_scope.is_some() %} aria-describedby="t-scope-error"{% endif %}>
+<legend>{{ t.get(Key::TokensScope) }}</legend>
+{% for o in scopes %}<p><label><input type="radio" name="scope" value="{{ o.value }}"{% if o.checked %} checked{% endif %} aria-describedby="t-scope-{{ o.value }}"> {{ o.word }}</label></p>
+<p id="t-scope-{{ o.value }}" class="muted">{{ o.sentence }}{% if let Some(x) = o.extra %} {{ x }}{% endif %}</p>
+{% endfor %}{% if let Some(e) = error_scope %}<p id="t-scope-error" class="badge bad">{{ e }}</p>
+{% endif %}</fieldset>
+<p><label for="t-days">{{ t.get(Key::TokensDays) }}</label><br>
+<input id="t-days" name="days" value="{{ v.days }}" inputmode="numeric" size="6" required autocomplete="off" aria-describedby="t-days-hint{% if error_days.is_some() %} t-days-error{% endif %}"{% if error_days.is_some() %} aria-invalid="true"{% endif %}></p>
+<p id="t-days-hint" class="muted">{{ t.msg(Key::TokensDaysHint).with("min", 1).with("max", days_max) }}</p>
+{% if let Some(e) = error_days %}<p id="t-days-error" class="badge bad">{{ e }}</p>
+{% endif %}<p><button type="submit">{{ t.get(Key::TokensCreate) }}</button></p>
+</form>
+{% else %}<p>{{ recent_sentence }}</p>
+<p><a href="{{ recent_href }}">{{ t.get(Key::TokensRecentLink) }}</a></p>
+{% if let Some(k) = kept %}<p class="muted">{{ t.get(Key::TokensKept) }}</p>
+<dl class="facts">
+<dt>{{ t.get(Key::TokensName) }}</dt><dd><bdi>{{ k.name }}</bdi></dd>
+<dt>{{ t.get(Key::TokensScope) }}</dt><dd>{{ k.scope }}</dd>
+<dt>{{ t.get(Key::TokensDays) }}</dt><dd>{{ k.days }}</dd>
+</dl>
+{% endif %}{% endif %}</section>
+{% endblock %}

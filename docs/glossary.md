@@ -138,6 +138,46 @@ both (`account_words`).
 | `account.nav.overview` | (none) | "Overview" | Derived |
 | `account.handle` | (none) | "Username" | Derived |
 | `account.provider` | (none) | "Sign-in provider linked" | Derived |
+| `account.nav.tokens` | (none) | "Tokens" | Derived |
+| `tokens.title` | (none) | "Tokens · {product}" | Derived |
+| `tokens.heading` | (none) | "Tokens" | Derived |
+| `tokens.intro` | (none) | "A token reaches everything you can reach, narrowed by its scope." | Derived |
+| `tokens.list.heading` | (none) | "Your tokens" | Derived |
+| `tokens.list.none` | (none) | "You have no tokens that have not expired." | Derived |
+| `tokens.col.name` | (none) | "Name" | Derived |
+| `tokens.col.scope` | (none) | "Scope" | Derived |
+| `tokens.col.created` | (none) | "Created" | Derived |
+| `tokens.col.used` | (none) | "Last used" | Derived |
+| `tokens.col.expires` | (none) | "Expires" | Derived |
+| `tokens.col.action` | (none) | "Action" | Derived |
+| `tokens.used` | (none) | "about {time}" | Derived |
+| `tokens.never` | (none) | "never" | Derived |
+| `tokens.revoke` | (none) | "Revoke" | Derived |
+| `tokens.revoke_named` | (none) | "Revoke the token {name}" | Derived |
+| `tokens.create.heading` | (none) | "Make a token" | Derived |
+| `tokens.name` | (none) | "Name" | Derived |
+| `tokens.name.hint` | (none) | "1 to {max} characters. You tell your tokens apart by it." | Derived |
+| `tokens.scope` | (none) | "Scope" | Derived |
+| `tokens.scope.full_deliver` | (none) | "A maintainer's planeter-client deliver needs a token of this scope." | Derived |
+| `tokens.days` | (none) | "Days until it ends" | Derived |
+| `tokens.days.hint` | (none) | "A whole number from {min} to {max}. A token always ends." | Derived |
+| `tokens.create` | (none) | "Make the token" | Derived |
+| `tokens.error.heading` | (none) | "The token was not made" | Derived |
+| `tokens.error.name_empty` | (none) | "The name is empty. Type a name of 1 to {max} characters." | Derived |
+| `tokens.error.name_long` | (none) | "The name is too long. Use at most {max} characters." | Derived |
+| `tokens.error.name_unsafe` | (none) | "The name has a character that cannot be shown, such as a line break. Use plain characters." | Derived |
+| `token.error.name_taken` | (none) | "A token with this name already exists. Choose another name." | Derived |
+| `tokens.error.scope` | (none) | "Choose a scope: read-only, write or full." | Derived |
+| `tokens.error.days` | (none) | "The days must be a whole number from {min} to {max}. Change the number." | Derived |
+| `tokens.error.too_many` | (none) | "You already have {max} tokens that have not expired. Revoke one first." | Derived |
+| `tokens.made.heading` | (none) | "Your new token" | Derived |
+| `tokens.made.label` | (none) | "The token (select it and copy it)" | Derived |
+| `tokens.made.once` | (none) | "It cannot be shown again; keep it somewhere private." | Derived |
+| `tokens.made.summary` | (none) | "The token {name} was made. It ends on {date}." | Derived |
+| `tokens.recent` | (none) | "To make a token, sign in again. It must be within the last {minutes} minutes of a sign-in." | Derived |
+| `tokens.recent.link` | (none) | "Sign in again" | Derived |
+| `tokens.kept` | (none) | "What you typed:" | Derived |
+| `tokens.error.rate` | (none) | "You have started making tokens {max} times in the last hour. Try again in {count} minute." / "You have started making tokens {max} times in the last hour. Try again in {count} minutes." | Derived |
 
 ### Badges and their explanations
 

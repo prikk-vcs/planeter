@@ -94,7 +94,16 @@ async fn the_five_answers_for_every_account_route_and_every_caller() {
         for m in methods {
             for (label, who) in &callers {
                 // A form is sent with its CSRF field; what a refusal of the form itself looks like is the next test.
-                let form = (*m == "POST").then_some(format!("csrf={}", account_world::CSRF));
+                let mut form = (*m == "POST").then_some(format!("csrf={}", account_world::CSRF));
+                if *m == "POST" && pattern == "/account/tokens" {
+                    // A form that is whole: the person's answer is the token, shown once. (Each caller makes a new name: a name is unique.)
+                    form = form.map(|f| {
+                        format!(
+                            "{f}&name=five-{}&scope=read-only&days=30",
+                            label.replace(' ', "-").replace('\'', "")
+                        )
+                    });
+                }
                 let r = send(&w, request(m, &uri, who, form.as_deref(), Some("en"))).await;
                 let loc = r.header("location").unwrap_or("").to_owned();
                 table.push_str(&format!(
@@ -122,8 +131,9 @@ async fn the_five_answers_for_every_account_route_and_every_caller() {
                         );
                     }
                     _ => {
+                        // The person is answered: a page, or (a revoke of a token that is not there) the list again.
                         assert!(
-                            r.status.is_success(),
+                            r.status.is_success() || r.status.as_u16() == 303,
                             "{m} {pattern} as the person: {} {}",
                             r.status,
                             r.body

@@ -127,6 +127,18 @@ pub fn routes() -> Routes {
             &["GET"],
             get(account_pages::overview),
         )
+        .route(
+            "/account/tokens",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET", "POST"],
+            get(account_pages::tokens_page).post(account_pages::create_submit),
+        )
+        .route(
+            "/account/tokens/{id}/revoke",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["POST"],
+            post(account_pages::revoke_submit),
+        )
         .route("/new", create, &["GET", "POST"], new_get)
         .route("/new/import", create, &["POST"], import_post)
         .route("/new/import/{stage}", create, &["GET", "POST"], stage_both)

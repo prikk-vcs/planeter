@@ -28,16 +28,15 @@ use planeter_auth::{
 };
 use planeter_core::{RepoScope, ScopeAccess};
 use planeter_store::{RepoId, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId};
+use planeter_web::account_words::{scope_sentence, scope_word};
 use planeter_web::catalog::{Key, T};
 
 use crate::config;
 use crate::operator::{Line, exit, fail};
 use crate::operator_account::{backend, why};
 
-/// How long a token lasts when `--expires-days` is not given.
-const DEFAULT_DAYS: u64 = 90;
-/// The most days a token may last.
-const MAX_DAYS: u64 = 365;
+/// How long a token lasts when `--expires-days` is not given, and the most days it may last: the person's tokens page offers the same.
+use planeter_auth::{TOKEN_DAYS_DEFAULT as DEFAULT_DAYS, TOKEN_DAYS_MAX as MAX_DAYS};
 /// The most repositories a token may be limited to.
 const REPOS_MAX: usize = 20;
 
@@ -299,6 +298,10 @@ impl Ctx<'_> {
                     .with("max", planeter_auth::TOKENS_MAX),
                 exit::REFUSED,
             ),
+            // The sentence of the person's tokens page too: one message, one function (`insert_new_token`) behind both.
+            AccountError::Token(TokenError::NameTaken) => {
+                fail(t.msg(Key::TokenErrorNameTaken), exit::REFUSED)
+            }
             AccountError::Token(TokenError::NameEmpty) => fail(
                 t.msg(Key::OperatorTokenErrorNameMissing)
                     .with("max", TOKEN_NAME_MAX),
@@ -350,14 +353,6 @@ fn write_token_file(_file: &str, _secret: &str) -> Result<(), std::io::Error> {
     Err(std::io::Error::other(
         "a token file with a private mode is only made on a system with permission bits",
     ))
-}
-
-fn scope_sentence(t: &T, access: ScopeAccess) -> String {
-    t.get(match access {
-        ScopeAccess::ReadOnly => Key::OperatorTokenScopeReadOnly,
-        ScopeAccess::Write => Key::OperatorTokenScopeWrite,
-        ScopeAccess::Full => Key::OperatorTokenScopeFull,
-    })
 }
 
 fn execute(t: &T, cmd: Cmd) -> i32 {
@@ -484,11 +479,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
             }
             println!("{}", t.get(Key::OperatorTokenListHeader));
             for tok in &tokens {
-                let scope = t.get(match tok.scope.access {
-                    ScopeAccess::ReadOnly => Key::OperatorTokenListReadOnly,
-                    ScopeAccess::Write => Key::OperatorTokenListWrite,
-                    ScopeAccess::Full => Key::OperatorTokenListFull,
-                });
+                let scope = scope_word(t, tok.scope.access);
                 let repos = match &tok.scope.repos {
                     RepoScope::All => t.get(Key::OperatorTokenListAll),
                     RepoScope::Only(ids) => ids

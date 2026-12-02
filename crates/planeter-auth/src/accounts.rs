@@ -153,7 +153,12 @@ pub struct AccountService {
     db: SqliteDb,
     hasher: Arc<dyn PasswordHasher>,
     reserved: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// The tokens a person may start making in an hour (the page's form; the operator's command is not counted).
+    token_creations: Arc<crate::throttle::RateLimiter>,
 }
+
+/// How many times a person may use the form that makes a token in an hour, a failed attempt included.
+pub const TOKEN_CREATIONS_PER_HOUR: u32 = 10;
 
 impl AccountService {
     /// `hasher` makes the stored hash of a password (Argon2id in the server); `reserved` says whether a word belongs to the server (a path
@@ -168,7 +173,18 @@ impl AccountService {
             db,
             hasher,
             reserved,
+            token_creations: Arc::new(crate::throttle::RateLimiter::new(
+                TOKEN_CREATIONS_PER_HOUR,
+                std::time::Duration::from_secs(3600),
+            )),
         })
+    }
+
+    /// Count one use of the form that makes a token for `handle` at `now`: `Err(seconds)` when the account has used it
+    /// [`TOKEN_CREATIONS_PER_HOUR`] times in the last hour (the attempt is not counted then). A refused attempt changes nothing else.
+    pub fn allow_token_creation(&self, handle: &str, now: u64) -> Result<(), u64> {
+        self.token_creations
+            .check(&handle.to_ascii_lowercase(), now)
     }
 
     /// Run `work` in one immediate transaction; `Ok(Some(e))` means the work **refused** before writing anything (the empty transaction

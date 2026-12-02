@@ -70,6 +70,21 @@ impl Authenticator {
         self
     }
 
+    /// The account's tokens that have not expired, newest first, as their holder is shown them (**no hash, no secret**): the
+    /// person's own tokens page. The operator's `token list` reads the store's `list_tokens`, which also shows the ones that ended.
+    pub fn list_live_tokens(
+        &self,
+        user: &UserId,
+        now: u64,
+    ) -> Result<Vec<crate::credential::TokenListing>> {
+        self.credentials.list_live_tokens(user, now)
+    }
+
+    /// The hash a token's secret is stored by (the secret itself is never kept).
+    pub fn hash_token(&self, secret: &str) -> crate::hashing::TokenHash {
+        self.token_hasher.hash(secret)
+    }
+
     /// The account service, when the server has one.
     pub fn account_service(&self) -> Option<&crate::accounts::AccountService> {
         self.account_service.as_deref()

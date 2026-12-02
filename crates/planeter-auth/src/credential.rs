@@ -20,6 +20,10 @@ use crate::identity::{AuthError, Result};
 pub const TOKEN_NAME_MAX: usize = 60;
 /// The longest a token may live from the moment it is made: 365 days (RFC 014 D-8). A token without an end is not handed out.
 pub const TOKEN_LIFETIME_MAX_SECS: u64 = 365 * 24 * 3600;
+/// The days a token lasts when the person does not say (the operator's command and the person's page both offer it).
+pub const TOKEN_DAYS_DEFAULT: u64 = 90;
+/// The most days a token may last (the same limit in days).
+pub const TOKEN_DAYS_MAX: u64 = TOKEN_LIFETIME_MAX_SECS / (24 * 3600);
 /// The most tokens an account may hold that have not expired, and the most [`CredentialStore::list_tokens`] returns.
 pub const TOKENS_MAX: usize = 200;
 /// A token's `last_used_at` is written at most this often (once an hour): reading a token must not be a write on every request.
@@ -82,6 +86,9 @@ pub enum TokenError {
     ExpiryTooFar,
     /// The account already holds [`TOKENS_MAX`] tokens that have not expired.
     TooMany,
+    /// An unexpired token of the account already has this name (so that a request sent twice makes one token). Tokens that already share a
+    /// name are not touched.
+    NameTaken,
     Backend(String),
 }
 
@@ -96,6 +103,7 @@ impl TokenError {
             TokenError::ExpiryPast => "expiry_past",
             TokenError::ExpiryTooFar => "expiry_too_far",
             TokenError::TooMany => "too_many",
+            TokenError::NameTaken => "name_taken",
             TokenError::Backend(_) => "backend",
         }
     }
@@ -178,6 +186,15 @@ pub trait CredentialStore: Send + Sync {
     fn find_token(&self, hash: &TokenHash) -> Result<Option<TokenRecord>>;
     /// The tokens of `user`, newest first, **at most [`TOKENS_MAX`]**. No hash, no secret.
     fn list_tokens(&self, user: &UserId) -> Result<Vec<TokenListing>>;
+    /// The tokens of `user` that have **not expired** at `now`, newest first, at most [`TOKENS_MAX`] (the person's own page: an expired token
+    /// cannot be used and is not shown, and expired rows cannot crowd a live one out of the bound).
+    fn list_live_tokens(&self, user: &UserId, now: u64) -> Result<Vec<TokenListing>> {
+        Ok(self
+            .list_tokens(user)?
+            .into_iter()
+            .filter(|t| t.scope.expires_at.is_none_or(|e| e > now))
+            .collect())
+    }
     /// Revoke the token with this public `id` **that belongs to `user`**: a person's id never reaches another's token (`Ok(false)`, and
     /// nothing changes, when `user` has no such token). The record is removed; the account's event log is the history.
     fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool>;
@@ -248,6 +265,11 @@ impl InMemoryCredentialStore {
             .count();
         if live >= TOKENS_MAX {
             return Err(TokenError::TooMany);
+        }
+        if data.tokens.values().any(|t| {
+            t.user == new.user && t.name == new.name && t.scope.expires_at.is_none_or(|e| e > now)
+        }) {
+            return Err(TokenError::NameTaken);
         }
         let record = TokenRecord {
             hash: new.hash,

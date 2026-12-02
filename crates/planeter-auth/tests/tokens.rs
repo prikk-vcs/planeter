@@ -115,7 +115,8 @@ fn a_new_token_needs_a_name_of_1_to_60_safe_characters_and_an_expiry_within_365_
             ok("t5", "x", Some(NOW + 365 * DAY)).is_ok(),
             "365 days exactly"
         );
-        assert!(ok("t6", "x", Some(NOW + 1)).is_ok());
+        // (A name of its own: two tokens of one account that have not ended no longer share one; see the test below.)
+        assert!(ok("t6", "y", Some(NOW + 1)).is_ok());
         // Every refusal changed nothing: only the four that were made exist (t2, t3, t5, t6).
         assert_eq!(s.list_tokens(&alice()).unwrap().len(), 4);
         assert_eq!(TokenError::ExpiryRequired.reason(), "expiry_required");
@@ -475,5 +476,53 @@ fn a_token_that_expired_is_refused_and_an_older_token_without_an_id_works_and_is
             .map(|t| t.name)
             .collect();
         assert_eq!(names, ["new", LEGACY_TOKEN_NAME]);
+    });
+}
+
+#[test]
+fn a_name_is_unique_among_the_accounts_tokens_that_have_not_ended() {
+    each(|s| {
+        let make = |secret: &str, user: &str, name: &str, exp: u64, now: u64| {
+            s.make(new_token(secret, user, name, Some(exp)), now)
+        };
+        assert!(make("a1", "alice", "laptop", NOW + DAY, NOW).is_ok());
+        // The same name, the same account: refused, and nothing is made.
+        assert_eq!(
+            make("a2", "alice", "laptop", NOW + DAY, NOW).unwrap_err(),
+            TokenError::NameTaken
+        );
+        assert_eq!(TokenError::NameTaken.reason(), "name_taken");
+        assert_eq!(s.list_tokens(&alice()).unwrap().len(), 1);
+        // Another account may use it; so may the same account once the first has ended.
+        assert!(make("b1", "bob", "laptop", NOW + DAY, NOW).is_ok());
+        assert!(make("a3", "alice", "laptop", NOW + 3 * DAY, NOW + 2 * DAY).is_ok());
+        // A different name is fine; the name is compared exactly.
+        assert!(make("a4", "alice", "Laptop", NOW + 3 * DAY, NOW + 2 * DAY).is_ok());
+    });
+}
+
+#[test]
+fn the_live_listing_leaves_out_the_tokens_that_have_ended() {
+    each(|s| {
+        assert!(
+            s.make(new_token("l1", "alice", "short", Some(NOW + DAY)), NOW)
+                .is_ok()
+        );
+        assert!(
+            s.make(new_token("l2", "alice", "long", Some(NOW + 30 * DAY)), NOW)
+                .is_ok()
+        );
+        let names = |now: u64| -> Vec<String> {
+            s.list_live_tokens(&alice(), now)
+                .unwrap()
+                .into_iter()
+                .map(|t| t.name)
+                .collect()
+        };
+        assert_eq!(names(NOW + 1).len(), 2);
+        assert_eq!(names(NOW + 2 * DAY), vec!["long".to_owned()]);
+        assert!(names(NOW + 31 * DAY).is_empty());
+        // The ended one is still in the store's own listing (the operator's), and in no live listing.
+        assert_eq!(s.list_tokens(&alice()).unwrap().len(), 2);
     });
 }

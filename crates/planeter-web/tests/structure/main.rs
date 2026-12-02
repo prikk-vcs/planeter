@@ -513,6 +513,59 @@ async fn build_standin_states() -> Out {
             Some(&mine),
         )
         .await;
+        // The tokens page: the list with the form (a recent sign-in), without the form (an older one), after a refused form, and with the token shown.
+        visit(
+            &mut out,
+            &w.router,
+            "account-tokens",
+            "account-tokens",
+            "/account/tokens",
+            Some(&mine),
+        )
+        .await;
+        let old = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            planeter_auth::SessionStore::create(
+                &*w.sessions,
+                planeter_store::UserId::new("alice"),
+                account_world::NOW - 3600,
+                account_world::NOW + 3600
+            )
+            .unwrap()
+            .id
+            .0
+        );
+        visit(
+            &mut out,
+            &w.router,
+            "account-tokens-old-sign-in",
+            "account-tokens",
+            "/account/tokens",
+            Some(&old),
+        )
+        .await;
+        for (id, tag, body) in [
+            (
+                "account-tokens-refused",
+                "account-tokens",
+                format!("csrf={CSRF}&name=&scope=&days=x"),
+            ),
+            (
+                "account-tokens-made",
+                "account-tokens",
+                format!("csrf={CSRF}&name=structure&scope=full&days=30"),
+            ),
+        ] {
+            let resp = call(
+                &w.router,
+                "POST",
+                "/account/tokens",
+                Some(&mine),
+                Some(body),
+            )
+            .await;
+            out.take(id, tag, resp).await;
+        }
         let resp = w
             .router
             .clone()

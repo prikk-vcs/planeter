@@ -2751,4 +2751,93 @@ pub const CATALOG: &[Entry] = &[
     msg("account.state", "State"),
     msg("account.password", "Password"),
     msg("account.provider", "Sign-in provider linked"),
+    msg("account.nav.tokens", "Tokens"),
+    msg("tokens.title", "Tokens · {product}"),
+    msg("tokens.heading", "Tokens"),
+    msg(
+        "tokens.intro",
+        "A token reaches everything you can reach, narrowed by its scope.",
+    ),
+    msg("tokens.list.heading", "Your tokens"),
+    msg(
+        "tokens.list.none",
+        "You have no tokens that have not expired.",
+    ),
+    msg("tokens.col.name", "Name"),
+    msg("tokens.col.scope", "Scope"),
+    msg("tokens.col.created", "Created"),
+    msg("tokens.col.used", "Last used"),
+    msg("tokens.col.expires", "Expires"),
+    msg("tokens.col.action", "Action"),
+    msg("tokens.used", "about {time}"),
+    msg("tokens.never", "never"),
+    msg("tokens.revoke", "Revoke"),
+    msg("tokens.revoke_named", "Revoke the token {name}"),
+    msg("tokens.create.heading", "Make a token"),
+    msg("tokens.name", "Name"),
+    msg(
+        "tokens.name.hint",
+        "1 to {max} characters. You tell your tokens apart by it.",
+    ),
+    msg("tokens.scope", "Scope"),
+    msg(
+        "tokens.scope.full_deliver",
+        "A maintainer's planeter-client deliver needs a token of this scope.",
+    ),
+    msg("tokens.days", "Days until it ends"),
+    msg(
+        "tokens.days.hint",
+        "A whole number from {min} to {max}. A token always ends.",
+    ),
+    msg("tokens.create", "Make the token"),
+    msg("tokens.error.heading", "The token was not made"),
+    msg(
+        "tokens.error.name_empty",
+        "The name is empty. Type a name of 1 to {max} characters.",
+    ),
+    msg(
+        "tokens.error.name_long",
+        "The name is too long. Use at most {max} characters.",
+    ),
+    msg(
+        "tokens.error.name_unsafe",
+        "The name has a character that cannot be shown, such as a line break. Use plain characters.",
+    ),
+    msg(
+        "token.error.name_taken",
+        "A token with this name already exists. Choose another name.",
+    ),
+    msg(
+        "tokens.error.scope",
+        "Choose a scope: read-only, write or full.",
+    ),
+    msg(
+        "tokens.error.days",
+        "The days must be a whole number from {min} to {max}. Change the number.",
+    ),
+    msg(
+        "tokens.error.too_many",
+        "You already have {max} tokens that have not expired. Revoke one first.",
+    ),
+    plural_msg(
+        "tokens.error.rate",
+        "You have started making tokens {max} times in the last hour. Try again in {count} minute.",
+        "You have started making tokens {max} times in the last hour. Try again in {count} minutes.",
+    ),
+    msg("tokens.made.heading", "Your new token"),
+    msg("tokens.made.label", "The token (select it and copy it)"),
+    msg(
+        "tokens.made.once",
+        "It cannot be shown again; keep it somewhere private.",
+    ),
+    msg(
+        "tokens.made.summary",
+        "The token {name} was made. It ends on {date}.",
+    ),
+    msg(
+        "tokens.recent",
+        "To make a token, sign in again. It must be within the last {minutes} minutes of a sign-in.",
+    ),
+    msg("tokens.recent.link", "Sign in again"),
+    msg("tokens.kept", "What you typed:"),
 ];

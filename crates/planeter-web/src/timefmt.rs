@@ -22,6 +22,12 @@ pub fn date(unix: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// `2026-10-24 14:00 UTC` for a unix time in seconds, **to the hour** (what a time kept only to the hour can say).
+pub fn hour(unix: u64) -> String {
+    let secs = unix % 86_400;
+    format!("{} {:02}:00 UTC", date(unix), secs / 3600)
+}
+
 /// `2026-10-24 14:05 UTC` for a unix time in seconds.
 pub fn minute(unix: u64) -> String {
     let secs = unix % 86_400;

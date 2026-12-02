@@ -52,6 +52,8 @@ exact :: api.rs :: the read task did not complete :: an internal error value tha
 exact :: headers.rs :: no-store :: a Cache-Control value
 exact :: headers.rs :: no-referrer :: a Referrer-Policy value
 exact :: way_back.rs :: account-tokens :: the code of a way back in a sign-in link: a fixed word, not a message
+re :: account_pages.rs :: ^(read-only|write|full)$ :: the value of a form's `scope` field: the three scope words of the API and the operator's `--scope`, not text a person reads (the words they read are catalog messages)
+re :: account_pages.rs :: ^(time|name|date|minutes|max|min|count|t-name|t-scope|t-days)$ :: a placeholder name of a catalog message, or the id of a form field a link in the list of errors points to
 exact :: ui.rs :: return :: the query and form field name of the way back (a serde rename)
 exact :: headers.rs :: private, no-cache :: a Cache-Control value
 exact :: headers.rs :: Cookie :: a Vary token
@@ -144,6 +146,7 @@ exact :: proposals.rs :: bytes {first}-{}/{size} :: a Content-Range value
 exact :: proposals.rs :: {}-proposal-{}-r{}.prikk-sync :: the file name of a download: identifiers and a fixed extension
 exact :: proposals.rs :: attachment; filename="{filename}" :: a Content-Disposition value
 exact :: timefmt.rs :: {} {:02}:{:02} UTC :: an ISO time: digits and the zone's code, which is not translated
+exact :: timefmt.rs :: {} {:02}:00 UTC :: an ISO time to the hour: digits and the zone's code, which is not translated
 
 # --- the proposal pages (RFC 005 part 5, ui/proposal_pages.rs): placeholder names and query values, never shown as words
 re :: proposal_pages.rs :: ^(revisions|date|limit|repo|reason|ref)$ :: a placeholder name of a catalog message

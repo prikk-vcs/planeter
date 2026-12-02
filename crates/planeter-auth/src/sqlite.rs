@@ -318,6 +318,16 @@ pub(crate) fn insert_new_token(
     if usize::try_from(live).unwrap_or(usize::MAX) >= TOKENS_MAX {
         return Ok(Err(TokenError::TooMany));
     }
+    // The name is unique among the account's unexpired tokens, checked in this transaction (no index, no migration: tokens that already share a
+    // name stay as they are). It is what makes a request sent twice harmless: the second one finds the first one's token.
+    let same: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tokens WHERE user = ?1 AND name = ?2 AND (expires_at IS NULL OR expires_at > ?3)",
+        params![new.user.as_str(), new.name, now_i],
+        |r| r.get(0),
+    )?;
+    if same > 0 {
+        return Ok(Err(TokenError::NameTaken));
+    }
     for _ in 0..8 {
         let id = random_token_id();
         let done = conn.execute(
@@ -651,43 +661,11 @@ impl CredentialStore for SqliteCredentialStore {
     }
 
     fn list_tokens(&self, user: &UserId) -> Result<Vec<TokenListing>> {
-        let conn = self.db.lock().map_err(be)?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, access, repos, expires_at, created_at, last_used_at FROM tokens WHERE user = ?1 \
-                 ORDER BY COALESCE(created_at, 0) DESC, rowid DESC LIMIT ?2",
-            )
-            .map_err(be)?;
-        let rows = stmt
-            .query_map(
-                params![user.as_str(), i64::try_from(TOKENS_MAX).unwrap_or(200)],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, Option<i64>>(4)?,
-                        r.get::<_, Option<i64>>(5)?,
-                        r.get::<_, Option<i64>>(6)?,
-                    ))
-                },
-            )
-            .map_err(be)?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(be)?;
-        let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
-        rows.into_iter()
-            .map(|(id, name, access, repos, exp, created, used)| {
-                Ok(TokenListing {
-                    id: id.unwrap_or_default(),
-                    name: name.unwrap_or_default(),
-                    scope: scope_from(access, repos, exp)?,
-                    created_at: secs(created),
-                    last_used_at: secs(used),
-                })
-            })
-            .collect()
+        token_listing(&self.db, user, None)
+    }
+
+    fn list_live_tokens(&self, user: &UserId, now: u64) -> Result<Vec<TokenListing>> {
+        token_listing(&self.db, user, Some(i64::try_from(now).unwrap_or(i64::MAX)))
     }
 
     fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool> {
@@ -1342,4 +1320,51 @@ mod session_tests {
             0
         );
     }
+}
+
+/// The tokens of `user`, newest first, at most [`TOKENS_MAX`]; with `live_at`, only those that have not expired at that time (the bound then
+/// counts live tokens only). No hash, no secret.
+fn token_listing(db: &SqliteDb, user: &UserId, live_at: Option<i64>) -> Result<Vec<TokenListing>> {
+    let conn = db.lock().map_err(be)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name, access, repos, expires_at, created_at, last_used_at FROM tokens WHERE user = ?1 \
+             AND (?3 IS NULL OR expires_at IS NULL OR expires_at > ?3) \
+             ORDER BY COALESCE(created_at, 0) DESC, rowid DESC LIMIT ?2",
+        )
+        .map_err(be)?;
+    let rows = stmt
+        .query_map(
+            params![
+                user.as_str(),
+                i64::try_from(TOKENS_MAX).unwrap_or(200),
+                live_at
+            ],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            },
+        )
+        .map_err(be)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(be)?;
+    let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
+    rows.into_iter()
+        .map(|(id, name, access, repos, exp, created, used)| {
+            Ok(TokenListing {
+                id: id.unwrap_or_default(),
+                name: name.unwrap_or_default(),
+                scope: scope_from(access, repos, exp)?,
+                created_at: secs(created),
+                last_used_at: secs(used),
+            })
+        })
+        .collect()
 }

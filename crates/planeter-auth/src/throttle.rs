@@ -5,8 +5,9 @@
 //! trustworthy once the trusted-proxy header work lands (TLS is proxy-terminated); per-IP throttling is
 //! layered on then. In-memory: bounded, per process (documented residual RR-7).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// Default policy: 5 consecutive failures → 15 minutes locked.
 pub const DEFAULT_MAX_FAILURES: u32 = 5;
@@ -101,6 +102,57 @@ impl LoginThrottle {
         if let Ok(mut map) = self.state.lock() {
             map.remove(&Self::key(user));
         }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ a sliding window
+
+/// A sliding-window counter per key: at most `max` requests in any `window`. Bounded in memory: when many keys have
+/// been seen, the expired ones are dropped.
+pub struct RateLimiter {
+    max: u32,
+    window: Duration,
+    hits: Mutex<HashMap<String, VecDeque<u64>>>,
+}
+
+const MAX_KEYS: usize = 50_000;
+
+impl RateLimiter {
+    pub fn new(max: u32, window: Duration) -> Self {
+        RateLimiter {
+            max,
+            window,
+            hits: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Count one request of `key` at `now_unix` seconds. `Err(retry_after_secs)` when over the limit (the request is
+    /// not counted then).
+    pub fn check(&self, key: &str, now_unix: u64) -> Result<(), u64> {
+        let window = self.window.as_secs().max(1);
+        let mut hits = self
+            .hits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if hits.len() > MAX_KEYS {
+            hits.retain(|_, q| {
+                q.back()
+                    .is_some_and(|t| now_unix.saturating_sub(*t) < window)
+            });
+        }
+        let q = hits.entry(key.to_owned()).or_default();
+        while q
+            .front()
+            .is_some_and(|t| now_unix.saturating_sub(*t) >= window)
+        {
+            q.pop_front();
+        }
+        if q.len() >= self.max as usize {
+            let oldest = q.front().copied().unwrap_or(now_unix);
+            return Err((oldest + window).saturating_sub(now_unix).max(1));
+        }
+        q.push_back(now_unix);
+        Ok(())
     }
 }
 

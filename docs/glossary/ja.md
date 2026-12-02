@@ -76,6 +76,46 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `layout.sign_in` | "Sign in" | "ログイン" |
 | `layout.sign_out` | "Sign out" | "ログアウト" |
 | `layout.account` | "Your account" | "あなたのアカウント" |
+| `account.nav.tokens` | "Tokens" | "トークン" |
+| `tokens.title` | "Tokens · {product}" | "トークン · {product}" |
+| `tokens.heading` | "Tokens" | "トークン" |
+| `tokens.intro` | "A token reaches everything you can reach, narrowed by its scope." | "トークンが届くのは、あなたが届く範囲を、スコープで絞った範囲です。" |
+| `tokens.list.heading` | "Your tokens" | "あなたのトークン" |
+| `tokens.list.none` | "You have no tokens that have not expired." | "期限が切れていないトークンはありません。" |
+| `tokens.col.name` | "Name" | "名前" |
+| `tokens.col.scope` | "Scope" | "スコープ" |
+| `tokens.col.created` | "Created" | "作成日" |
+| `tokens.col.used` | "Last used" | "最後に使った日時" |
+| `tokens.col.expires` | "Expires" | "期限" |
+| `tokens.col.action` | "Action" | "操作" |
+| `tokens.used` | "about {time}" | "{time} ごろ" |
+| `tokens.never` | "never" | "使われていません" |
+| `tokens.revoke` | "Revoke" | "取り消す" |
+| `tokens.revoke_named` | "Revoke the token {name}" | "トークン {name} を取り消す" |
+| `tokens.create.heading` | "Make a token" | "トークンを作る" |
+| `tokens.name` | "Name" | "名前" |
+| `tokens.name.hint` | "1 to {max} characters. You tell your tokens apart by it." | "1〜{max} 文字。トークンを見分けるための名前です。" |
+| `tokens.scope` | "Scope" | "スコープ" |
+| `tokens.scope.full_deliver` | "A maintainer's planeter-client deliver needs a token of this scope." | "メンテナーが planeter-client deliver を使うには、このスコープのトークンが必要です。" |
+| `tokens.days` | "Days until it ends" | "期限までの日数" |
+| `tokens.days.hint` | "A whole number from {min} to {max}. A token always ends." | "{min}〜{max} の整数。トークンには必ず期限があります。" |
+| `tokens.create` | "Make the token" | "トークンを作る" |
+| `tokens.error.heading` | "The token was not made" | "トークンは作られませんでした" |
+| `tokens.error.name_empty` | "The name is empty. Type a name of 1 to {max} characters." | "名前が空です。1〜{max} 文字の名前を入力してください。" |
+| `tokens.error.name_long` | "The name is too long. Use at most {max} characters." | "名前が長すぎます。{max} 文字以内にしてください。" |
+| `tokens.error.name_unsafe` | "The name has a character that cannot be shown, such as a line break. Use plain characters." | "名前に、改行など、表示できない文字が含まれています。ふつうの文字だけにしてください。" |
+| `token.error.name_taken` | "A token with this name already exists. Choose another name." | "この名前のトークンはすでにあります。別の名前にしてください。" |
+| `tokens.error.scope` | "Choose a scope: read-only, write or full." | "スコープを選んでください: read-only、write、full のどれかです。" |
+| `tokens.error.days` | "The days must be a whole number from {min} to {max}. Change the number." | "日数は {min}〜{max} の整数にしてください。数を直してください。" |
+| `tokens.error.too_many` | "You already have {max} tokens that have not expired. Revoke one first." | "期限が切れていないトークンがすでに {max} 個あります。先に 1 つ取り消してください。" |
+| `tokens.made.heading` | "Your new token" | "新しいトークン" |
+| `tokens.made.label` | "The token (select it and copy it)" | "トークン（選択してコピーしてください）" |
+| `tokens.made.once` | "It cannot be shown again; keep it somewhere private." | "もう一度は表示できません。ほかの人に見えない場所に保管してください。" |
+| `tokens.made.summary` | "The token {name} was made. It ends on {date}." | "トークン {name} を作りました。期限は {date} です。" |
+| `tokens.recent` | "To make a token, sign in again. It must be within the last {minutes} minutes of a sign-in." | "トークンを作るには、もう一度ログインしてください。ログインから {minutes} 分以内である必要があります。" |
+| `tokens.recent.link` | "Sign in again" | "もう一度ログインする" |
+| `tokens.kept` | "What you typed:" | "入力した内容:" |
+| `tokens.error.rate` | "You have started making tokens {max} times in the last hour. Try again in {count} minute." / "You have started making tokens {max} times in the last hour. Try again in {count} minutes." | "この 1 時間にトークンを作ろうとした回数が {max} 回になりました。{count} 分後にもう一度お試しください。" |
 | `layout.language` | "Language" | "言語" |
 | `login.sso` | "Sign in with single sign-on" | "シングルサインオンでログイン" |
 | `login.user` | "Username" | "ユーザー名" |

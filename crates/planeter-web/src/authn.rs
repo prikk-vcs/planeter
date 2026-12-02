@@ -94,6 +94,23 @@ pub(crate) fn local_passwords(state: &AppState) -> bool {
     state.auth.local_passwords()
 }
 
+/// When the session this request carries was made (Unix seconds), or `None` when it carries none that is live. A person's own pages that need a
+/// **recent** sign-in (making a token) ask this at each request: the clock moves between a page and the form it sends.
+pub(crate) async fn session_created_at(headers: &HeaderMap, state: &AppState) -> Option<u64> {
+    let id = get_cookie(headers, SESSION_COOKIE)?;
+    let now = (state.now_unix)();
+    blocking(state, move |s| {
+        s.sessions
+            .get(&SessionId(id), now)
+            .ok()
+            .flatten()
+            .map(|session| session.created_at)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// The one place a request becomes a [`Principal`]: a bearer token (the API path), else a session cookie
 /// (the UI path), else anonymous. A request carrying neither costs nothing; otherwise the lookups run on
 /// the blocking pool, without a permit (token and session checks are cheap and take no Argon2id).
