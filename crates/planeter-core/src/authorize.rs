@@ -1009,6 +1009,31 @@ mod tests {
     }
 
     #[test]
+    fn the_rule_of_an_account_itself_refuses_a_token_without_the_scope_tables_help() {
+        // Two layers say no to a token (the scope's table and the account rule). Each is held on its own: this one calls the account rule
+        // directly, so a rule that let a token through would fail here even while the scope's table still refused it.
+        let mine = AccountResource {
+            user: UserId::new("alice"),
+            active: true,
+        };
+        for access in [ScopeAccess::ReadOnly, ScopeAccess::Write, ScopeAccess::Full] {
+            assert_ne!(
+                authorize_account(&token_of("alice", access), Action::ManageOwnAccount, &mine),
+                Decision::Allow,
+                "{access:?}"
+            );
+        }
+        assert_eq!(
+            authorize_account(
+                &Principal::User(UserId::new("alice")),
+                Action::ManageOwnAccount,
+                &mine
+            ),
+            Decision::Allow
+        );
+    }
+
+    #[test]
     fn nothing_but_manage_own_account_is_allowed_on_an_account_and_it_is_allowed_on_nothing_else() {
         let ctx = ctx_role(Some(Role::Admin));
         let alice = Principal::User(UserId::new("alice"));
