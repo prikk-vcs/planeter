@@ -37,6 +37,7 @@ use crate::cookies::{
 use crate::gate::GateError;
 use crate::principal::principal_from_request;
 use crate::sanitize::render_markdown;
+use crate::way_back::{self, WayBack};
 
 mod account_pages;
 mod changes_pages;
@@ -665,6 +666,9 @@ struct LoginTpl {
     sso: bool,
     /// Whether the password form is shown (`PLANETER_LOCAL_PASSWORDS`, RFC 014 D-5): off, the page offers the provider only and says why.
     passwords: bool,
+    /// The code of the way back (RFC 014 Amendment 2, D 5), **only when it names a member of the fixed list**: the password form carries it in a
+    /// hidden field and the provider link in its query. Nothing else the request said is ever put in the page.
+    back: Option<&'static str>,
 }
 #[derive(Template)]
 #[template(path = "notfound.html")]
@@ -976,6 +980,9 @@ struct LoginForm {
     csrf: String,
     username: String,
     password: String,
+    /// The way back's code (a hidden field of the password form); empty when the form had none.
+    #[serde(rename = "return", default)]
+    back: String,
 }
 #[derive(serde::Deserialize)]
 struct CsrfForm {
@@ -1055,8 +1062,28 @@ async fn stylesheet(State(state): State<AppState>) -> Response {
     })
 }
 
-async fn login_form(State(state): State<AppState>, headers: HeaderMap) -> Response {
+/// The way back of a sign-in, as the sign-in page and the provider's start receive it (`?return=…`): a code, kept **only** if it names a member of
+/// the fixed list. Anything else is nothing, and the sign-in ends on the home page.
+#[derive(serde::Deserialize, Default)]
+struct ReturnQuery {
+    #[serde(rename = "return", default)]
+    back: Option<String>,
+}
+
+fn known_way_back(code: Option<&str>) -> Option<WayBack> {
+    code.and_then(WayBack::from_code)
+}
+
+async fn login_form(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    q: Result<Query<ReturnQuery>, QueryRejection>,
+) -> Response {
     let c = ctx(&headers, &state).await;
+    let back = q
+        .ok()
+        .and_then(|Query(q)| known_way_back(q.back.as_deref()))
+        .map(WayBack::code);
     render(
         &state,
         StatusCode::OK,
@@ -1068,6 +1095,7 @@ async fn login_form(State(state): State<AppState>, headers: HeaderMap) -> Respon
             title: Key::TitleLogin,
             sso: state.oidc.is_some(),
             passwords: authn::local_passwords(&state),
+            back,
         },
         &c,
     )
@@ -1101,6 +1129,8 @@ async fn login_submit(
             vec![],
         );
     }
+    // The way back the form carried: kept only when it names a member of the fixed list (the hidden field is the request's, so it is never trusted).
+    let form_back = known_way_back(Some(&form.back)).map(WayBack::code);
     let now = (state.now_unix)();
     // C-2b: a locked account — or a locked client address — is refused before the password is checked.
     let ip_key =
@@ -1120,6 +1150,7 @@ async fn login_submit(
                 title: Key::TitleLoginLocked,
                 sso: state.oidc.is_some(),
                 passwords: authn::local_passwords(&state),
+                back: form_back,
             },
             &c,
         );
@@ -1162,7 +1193,7 @@ async fn login_submit(
             match created {
                 Ok(Ok(session)) => redirect(
                     &state,
-                    "/",
+                    way_back::destination(form_back),
                     vec![set_cookie(SESSION_COOKIE, &session.id.0, ttl)],
                 ),
                 _ => notice(
@@ -1191,6 +1222,7 @@ async fn login_submit(
                     title: Key::TitleLoginFailed,
                     sso: state.oidc.is_some(),
                     passwords: authn::local_passwords(&state),
+                    back: form_back,
                 },
                 &c,
             )
@@ -1291,8 +1323,17 @@ struct OidcCallbackQuery {
 }
 
 /// Start an SSO sign-in: 303 to the provider; the opaque `state` rides in a short-lived cookie.
-async fn oidc_begin(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn oidc_begin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    q: Result<Query<ReturnQuery>, QueryRejection>,
+) -> Response {
     let c = ctx(&headers, &state).await;
+    // The way back goes into the pending login the server keeps (not into a URL that outlives it): a member's code, or nothing.
+    let after = q
+        .ok()
+        .and_then(|Query(q)| known_way_back(q.back.as_deref()))
+        .map(|w| w.code().to_owned());
     if state.oidc.is_none() {
         return notice(
             &state,
@@ -1305,7 +1346,10 @@ async fn oidc_begin(State(state): State<AppState>, headers: HeaderMap) -> Respon
     }
     // Provider discovery may run a confined `curl`: off the async workers.
     let now = (state.now_unix)();
-    let begun = authn::blocking(&state, move |s| s.oidc.map(|o| o.begin_login(now))).await;
+    let begun = authn::blocking(&state, move |s| {
+        s.oidc.map(|o| o.begin_login_after(now, after))
+    })
+    .await;
     let begun = match begun {
         Ok(Some(r)) => r,
         _ => {
@@ -1342,7 +1386,8 @@ async fn oidc_begin(State(state): State<AppState>, headers: HeaderMap) -> Respon
 
 /// How a verified identity ended (RFC 014 D-6).
 enum OidcSignIn {
-    Session(planeter_auth::Session),
+    /// The new session, and the way back's code the pending login kept (a member's code or nothing).
+    Session(planeter_auth::Session, Option<String>),
     Unlinked,
     Disabled,
 }
@@ -1392,15 +1437,15 @@ async fn oidc_callback(
     // write are SQLite. All of it is blocking, so all of it runs off the async workers.
     let completed = authn::blocking(&state, move |s| {
         let oidc = s.oidc?;
-        let identity = match oidc.finish_login(&st, &code, now) {
-            Ok(id) => id,
+        let (identity, after) = match oidc.finish_login_after(&st, &code, now) {
+            Ok(done) => done,
             Err(e) => return Some(Err(e)),
         };
         Some(Ok(match s.auth.authenticate_oidc(&identity) {
             Ok(Principal::User(user)) => s
                 .sessions
                 .create(user, now, now + ttl)
-                .map(OidcSignIn::Session)
+                .map(|session| OidcSignIn::Session(session, after))
                 .map_err(|_| ()),
             // The provider proved who this is and the account is disabled: the person is told so (RFC 014 D-6).
             Err(AuthError::Disabled) => Ok(OidcSignIn::Disabled),
@@ -1425,9 +1470,9 @@ async fn oidc_callback(
             Next::SignIn,
             vec![],
         ),
-        Ok(Some(Ok(Ok(OidcSignIn::Session(session))))) => redirect(
+        Ok(Some(Ok(Ok(OidcSignIn::Session(session, after))))) => redirect(
             &state,
-            "/",
+            way_back::destination(after.as_deref()),
             vec![
                 set_cookie(SESSION_COOKIE, &session.id.0, ttl),
                 clear_cookie(OIDC_STATE_COOKIE),

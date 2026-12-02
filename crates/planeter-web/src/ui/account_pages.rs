@@ -19,6 +19,7 @@ use crate::account_words::{state_word, yes_no};
 use crate::api::AppState;
 use crate::authn;
 use crate::catalog::{Key, T};
+use crate::way_back::{self, WayBack};
 
 /// One link of the navigation of a person's own pages.
 pub(super) struct NavLink {
@@ -49,13 +50,14 @@ pub(super) fn nav(t: &T, current: Page) -> Vec<NavLink> {
 pub(super) async fn own(
     headers: &HeaderMap,
     state: &AppState,
+    back: Option<WayBack>,
 ) -> Result<(Ctx, UserId), Box<Response>> {
     let c = ctx(headers, state).await;
     let Some(user) = c.principal.user().cloned() else {
         // Anonymous (a disabled account's session is anonymous too): to the sign-in page. The redirect says nothing about the page.
         return Err(Box::new(redirect(
             state,
-            "/login",
+            &way_back::sign_in_address(back),
             c.set_csrf.iter().cloned().collect(),
         )));
     };
@@ -100,7 +102,7 @@ struct OverviewTpl {
 
 /// `GET /account`: the handle, the name, how the account signs in and its state.
 pub(super) async fn overview(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (c, user) = match own(&headers, &state).await {
+    let (c, user) = match own(&headers, &state, None).await {
         Ok(v) => v,
         Err(response) => return *response,
     };

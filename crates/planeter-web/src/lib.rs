@@ -39,6 +39,7 @@ pub mod security;
 pub mod timefmt;
 pub mod transport;
 pub mod ui;
+pub mod way_back;
 
 pub use api::AppState;
 pub use client_ip::{TrustedProxies, bind_allowed, client_ip};

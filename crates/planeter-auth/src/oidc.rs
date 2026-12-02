@@ -124,6 +124,9 @@ struct Pending {
     nonce: String,
     verifier: String,
     created_at: u64,
+    /// A short code the caller attached to this login and gets back when the login finishes (the page the person was on, as a code the caller
+    /// maps to a fixed list): kept here, with the state the server already keeps, and used once. This module does not read it.
+    after: Option<String>,
 }
 
 /// Pending-login lifetime.
@@ -265,6 +268,16 @@ impl OidcProvider {
 
     /// Start a login: mint state/nonce/PKCE, remember them, return the authorization URL.
     pub fn begin_login(&self, now_unix: u64) -> Result<BeginLogin, OidcError> {
+        self.begin_login_after(now_unix, None)
+    }
+
+    /// Like [`begin_login`](Self::begin_login), remembering `after` (a short code of the caller's) with the pending login: it is handed back by
+    /// [`finish_login_after`](Self::finish_login_after) once, and it is in **no URL**: the browser holds only the opaque state.
+    pub fn begin_login_after(
+        &self,
+        now_unix: u64,
+        after: Option<String>,
+    ) -> Result<BeginLogin, OidcError> {
         let d = self.discovery()?;
         let state = random_token();
         let nonce = random_token();
@@ -279,6 +292,7 @@ impl OidcProvider {
                 nonce: nonce.clone(),
                 verifier,
                 created_at: now_unix,
+                after,
             },
             now_unix,
         );
@@ -310,6 +324,18 @@ impl OidcProvider {
         code: &str,
         now_unix: u64,
     ) -> Result<VerifiedIdentity, OidcError> {
+        self.finish_login_after(state, code, now_unix)
+            .map(|(identity, _)| identity)
+    }
+
+    /// Like [`finish_login`](Self::finish_login), and the code that [`begin_login_after`](Self::begin_login_after) was given for this login
+    /// (once: the pending login is gone after this call, a refusal included).
+    pub fn finish_login_after(
+        &self,
+        state: &str,
+        code: &str,
+        now_unix: u64,
+    ) -> Result<(VerifiedIdentity, Option<String>), OidcError> {
         let pending = self.pending.take(state, now_unix).ok_or(OidcError::State)?;
         let d = self.discovery()?;
         let mut form = format!(
@@ -340,7 +366,8 @@ impl OidcProvider {
             authorization,
             no_cache: false,
         })?;
-        self.verify_id_token(&tok.id_token, Some(&pending.nonce))
+        let identity = self.verify_id_token(&tok.id_token, Some(&pending.nonce))?;
+        Ok((identity, pending.after))
     }
 
     /// Verify an ID token: signature by `kid` against the JWKS (one refresh on an unknown `kid`),
@@ -555,6 +582,39 @@ mod tests {
             p.finish_login(&b.state, "the-code", 1002).unwrap_err(),
             OidcError::State
         );
+    }
+
+    #[test]
+    fn the_code_given_at_the_start_comes_back_once_and_is_in_no_url() {
+        let (p, f) = provider(None);
+        let b = p
+            .begin_login_after(1000, Some("account-tokens".into()))
+            .unwrap();
+        assert!(
+            !b.authorization_url.contains("account-tokens") && !b.state.contains("account-tokens"),
+            "the code is kept by the server, not carried by the browser"
+        );
+        let (nonce, _) = p.peek_pending(&b.state).unwrap();
+        f.set(
+            "https://idp.example/token",
+            format!(r#"{{"id_token":"{}"}}"#, sign("k1", claims(&nonce))),
+        );
+        let (id, after) = p.finish_login_after(&b.state, "c", 1001).unwrap();
+        assert_eq!(id.subject, "user-42");
+        assert_eq!(after.as_deref(), Some("account-tokens"));
+        // Used once: the pending login is gone, and so is the code.
+        assert_eq!(
+            p.finish_login_after(&b.state, "c", 1002).unwrap_err(),
+            OidcError::State
+        );
+        // A login begun without one finishes with none, whatever another login had.
+        let plain = p.begin_login(1003).unwrap();
+        let (nonce, _) = p.peek_pending(&plain.state).unwrap();
+        f.set(
+            "https://idp.example/token",
+            format!(r#"{{"id_token":"{}"}}"#, sign("k1", claims(&nonce))),
+        );
+        assert_eq!(p.finish_login_after(&plain.state, "c", 1004).unwrap().1, None);
     }
 
     #[test]
