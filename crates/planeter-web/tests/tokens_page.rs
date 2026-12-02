@@ -107,6 +107,20 @@ async fn the_form_is_offered_to_a_recent_sign_in_and_the_way_to_sign_in_again_to
         r.body.contains("planeter-client deliver"),
         "what full is for"
     );
+    // Every form of the page carries the CSRF field (the create form and each Revoke): a form without it would be refused by its own page.
+    let field = format!("name=\"csrf\" value=\"{}\"", account_world::CSRF);
+    let ours: Vec<&str> = r
+        .body
+        .split("<form")
+        .filter(|f| f.contains("action=\"/account/tokens"))
+        .collect();
+    assert_eq!(ours.len(), 1 + listed_ids(&r.body).len());
+    for f in ours {
+        assert!(
+            f.contains(&field),
+            "a form of the page has no CSRF field: {f}"
+        );
+    }
     let old = Caller::Session(aged(&w, "alice", RECENT + 1));
     let r = send(&w, request("GET", "/account/tokens", &old, None, None)).await;
     assert_eq!(r.status, 200);
@@ -744,4 +758,42 @@ async fn the_page_and_the_operators_command_are_one_function() {
     let created = events(&w, "token_created");
     let by: Vec<&str> = created.iter().map(|e| e.1.as_str()).collect();
     assert_eq!(by, ["self", "operator"]);
+}
+
+#[test]
+fn nothing_that_handles_a_token_secret_prints_or_logs() {
+    // Decision 7: the secret is in no log line. The code that makes, shows and stores a token has no way to print: no `println!`, `eprintln!`,
+    // `dbg!`, `print!` or `tracing`/`log` macro in the page's handlers, the service that makes the token or the store that keeps its hash (the
+    // test modules of those files are left out). A line that prints the secret needs one of these, and fails here.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for rel in [
+        "crates/planeter-web/src/ui/account_pages.rs",
+        "crates/planeter-web/src/authn.rs",
+        "crates/planeter-auth/src/accounts.rs",
+        "crates/planeter-auth/src/credential.rs",
+        "crates/planeter-auth/src/hashing.rs",
+    ] {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap();
+        for bad in [
+            "println!",
+            "eprintln!",
+            "print!(",
+            "eprint!(",
+            "dbg!(",
+            "tracing::",
+            "log::",
+            "std::io::stderr",
+            "std::io::stdout",
+        ] {
+            // A macro or path of its own, not the tail of another name (`catalog::` ends in `log::`).
+            let found = code.match_indices(bad).any(|(at, _)| {
+                !code[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            });
+            assert!(!found, "{rel} prints or logs ({bad})");
+        }
+    }
 }
