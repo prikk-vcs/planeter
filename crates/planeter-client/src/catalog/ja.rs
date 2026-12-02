@@ -288,6 +288,46 @@ pub static CATALOG: &[Entry] = &[
         "サーバーは作業を調べましたが、受け付けませんでした：{reason}",
     ),
     msg(
+        "propose.reason.title_required",
+        "新しい提案にはタイトルが必要ですが、指定したタイトルは空か、表示できない文字を含んでいます。--title で、ふつうの文字のタイトルを付けてください。",
+    ),
+    msg(
+        "propose.reason.title_too_long",
+        "タイトルが、このサーバーが受け付ける長さを超えています。--title で、もっと短いタイトルを付けてください。",
+    ),
+    msg(
+        "propose.reason.description_too_long",
+        "説明が、このサーバーが受け付ける長さを超えています。--description-file で指定したファイルを短くしてください。",
+    ),
+    msg(
+        "propose.reason.target_ref_invalid",
+        "サーバーは「{ref}」を、提案先のブランチ名として受け付けませんでした。--ref には、ふつうのブランチ名を指定してください。",
+    ),
+    msg(
+        "propose.reason.proposal_id_invalid",
+        "--proposal で指定した ID は、このサーバーの提案の ID の形ではありません。提案のページから、ID をもう一度コピーしてください。",
+    ),
+    msg(
+        "propose.reason.fields_for_existing",
+        "リビジョンを追加するときは、追加先の提案のタイトル・説明・ブランチがそのまま使われますが、サーバーにはそれらが送られました。--title や --description-file を付けずに、もう一度実行してください。",
+    ),
+    msg(
+        "propose.reason.too_many_patches",
+        "新しいパッチが、このサーバーが一つの提案で受け取る数を超えています。このサーバーを運用している人に、上限の引き上げを依頼してください。",
+    ),
+    msg(
+        "propose.reason.not_understood",
+        "サーバーは、planeter-client が書いた提案を受け付けませんでした（サーバーが示した理由：{reason}）。このサーバーに合った planeter-client を使ってください。それでも続く場合は、このサーバーを運用している人に伝えてください。",
+    ),
+    msg(
+        "propose.reason.damaged",
+        "提案が、途中で切れたか変わった状態でサーバーに届きました（サーバーが示した理由：{reason}）。間にあるプロキシなどが原因かもしれません。もう一度お試しください。続く場合は、このサーバーを運用している人に伝えてください。",
+    ),
+    msg(
+        "propose.reason.unknown",
+        "サーバーは提案の要求を、「{reason}」という理由で拒否しました。この planeter-client はその理由を知りません。理由をこのサーバーを運用している人に伝えるか、新しい planeter-client を使ってください。",
+    ),
+    msg(
         "clone.step.download",
         "{server} からリポジトリをダウンロードしています…",
     ),

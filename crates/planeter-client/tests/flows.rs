@@ -1660,3 +1660,136 @@ fn after_a_fetch_that_landed_a_moved_branch_the_sentence_is_said_in_both_languag
         r.out
     );
 }
+
+// ------------------------------------------------------------------------------------------------ IS-61: the reason of a refused proposal
+
+/// One refusal `400 invalid_request` with `reason`, through the real client against the stand-in server: without `--verbose` the person reads
+/// one sentence of what is wrong and one of what to do (never the server's own hint, and no `(detail)`); with `--verbose` the raw reason is
+/// still there.
+fn a_reason_is_a_sentence(reason: &'static str, sentence: &str, says_the_word: bool) {
+    if !have_prikk() {
+        eprintln!("skipping: needs prikk on PATH");
+        return;
+    }
+    let (w, server, _, _) = setup_propose(
+        &format!("reason-{reason}"),
+        Box::new(move |_| {
+            json_error(
+                400,
+                "invalid_request",
+                "The request is malformed.",
+                "Fix the field named in the reason and send the proposal again.",
+                serde_json::json!({ "reason": reason }),
+            )
+        }),
+    );
+    w.commit(1, "work");
+    let (state, tok) = (w.dir.join("state"), token_file(&w.dir));
+    let run = |verbose: bool| {
+        let u = url(&server);
+        let mut a = vec![
+            "propose",
+            u.as_str(),
+            "--title",
+            "T",
+            "--token-file",
+            tok.to_str().unwrap(),
+        ];
+        if verbose {
+            a.push("--verbose");
+        }
+        client(&a, &w.maintainer, &w.keys, &state, "", false, &[])
+    };
+    let quiet = run(false);
+    assert_eq!(quiet.code, 1, "{}{}", quiet.out, quiet.err);
+    assert!(
+        quiet.err.contains(sentence),
+        "{reason}: {sentence:?} not in {}",
+        quiet.err
+    );
+    assert!(
+        !quiet.err.contains("Fix the field named") && !quiet.err.contains("(detail)"),
+        "{reason}: the server's own words are for --verbose: {}",
+        quiet.err
+    );
+    assert_eq!(
+        quiet.err.contains(reason),
+        says_the_word,
+        "{reason}: the word itself is said only where it helps: {}",
+        quiet.err
+    );
+    let loud = run(true);
+    assert!(
+        loud.err.contains(sentence) && loud.err.contains(&format!("[reason: {reason}]")),
+        "{reason}: {}",
+        loud.err
+    );
+}
+
+macro_rules! reason_tests {
+    ($($name:ident: $reason:literal, $word:literal => $sentence:literal;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                a_reason_is_a_sentence($reason, $sentence, $word == "word");
+            }
+        )*
+    };
+}
+
+reason_tests! {
+    reason_title_required: "title_required", "no" => "A new proposal needs a title, and the title you gave is empty";
+    reason_title_too_long: "title_too_long", "no" => "The title is longer than this server takes. Give a shorter title with --title.";
+    reason_description_too_long: "description_too_long", "no" => "The description is longer than this server takes.";
+    reason_target_ref_invalid: "target_ref_invalid", "no" => "as the name of a branch to propose to. Give a plain branch name with --ref.";
+    reason_proposal_id_invalid: "proposal_id_invalid", "no" => "is not written like the id of a proposal of this server.";
+    reason_fields_for_existing_proposal: "fields_for_existing_proposal", "no" => "A new revision keeps the title, the description and the branch of its proposal";
+    reason_too_many_patch_ids: "too_many_patch_ids", "no" => "more new patches than this server takes in one proposal.";
+    reason_base_invalid: "base_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: base_invalid)";
+    reason_patch_id_invalid: "patch_id_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: patch_id_invalid)";
+    reason_client_invalid: "client_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: client_invalid)";
+    reason_unknown_field: "unknown_field", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: unknown_field)";
+    reason_not_json: "not_json", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: not_json)";
+    reason_content_type: "content_type", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: content_type)";
+    reason_too_short: "too_short", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: too_short)";
+    reason_magic: "magic", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: magic)";
+    reason_no_artifact: "no_artifact", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: no_artifact)";
+    reason_truncated: "truncated", "word" => "reached the server cut short or changed (the reason it gave: truncated)";
+    reason_length: "length", "word" => "reached the server cut short or changed (the reason it gave: length)";
+    reason_a_newer_servers_word: "brand_new_reason", "word" => "gave the reason “brand_new_reason”, which this planeter-client does not know.";
+}
+
+#[test]
+fn a_reason_the_client_maps_to_a_sentence_is_never_the_unknown_one_and_a_stranger_is() {
+    use planeter_client::catalog::Key;
+    use planeter_client::commands::propose::reason_key;
+    for reason in [
+        "title_required",
+        "title_too_long",
+        "description_too_long",
+        "target_ref_invalid",
+        "proposal_id_invalid",
+        "fields_for_existing_proposal",
+        "too_many_patch_ids",
+        "base_invalid",
+        "patch_id_invalid",
+        "client_invalid",
+        "unknown_field",
+        "not_json",
+        "content_type",
+        "too_short",
+        "magic",
+        "no_artifact",
+        "truncated",
+        "length",
+    ] {
+        assert_ne!(reason_key(reason), Key::ProposeReasonUnknown, "{reason}");
+    }
+    for stranger in ["", "title", "TITLE_REQUIRED", "something_new"] {
+        assert_eq!(
+            reason_key(stranger),
+            Key::ProposeReasonUnknown,
+            "{stranger:?}"
+        );
+    }
+}

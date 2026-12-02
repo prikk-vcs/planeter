@@ -54,7 +54,7 @@ branch**: a revision keeps them, so the program sends none of the three with `--
 `--proposal`, which the server refuses beside a proposal id, so a revision could not be added at all; upgrade the client. The server did not change.)
 
 `--dry-run` builds and declares, says what would be sent, and sends nothing (it needs no token). A refusal is **one sentence for the
-reason and one for what to do**; the server's own words (`code`, `message`, `hint`, and the `reason` of a refused request) appear only under `--verbose`. If the server did
+reason and one for what to do**; the server's own words (`code`, `message`, `hint`, and the `reason` of a refused request) appear only under `--verbose`. **A refused request names its reason** (`400 invalid_request`): the program says in a sentence what is wrong (a title that is empty or too long, a description too long, a branch name the server does not take, a proposal id that is not one, more new patches than the server takes in one proposal) and what to do; a reason that means the program and the server do not agree on how a proposal is written, or that the proposal was cut short on the way, is said as that and **names the reason's word**, so that it can be said to the person who runs the server; and a reason this program does not know (a newer server's) says so and names it too. If the server did
 not finish taking the work in (`incomplete`), the same work is sent again only with `--retry`: the program never repeats a send by
 itself, and the record of an unfinished send is the only thing it keeps about a proposal.
 

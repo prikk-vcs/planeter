@@ -294,6 +294,46 @@ pub static CATALOG: &[Entry] = &[
         "propose.accept_refused",
         "The server looked at your work and did not accept it: {reason}",
     ),
+    msg(
+        "propose.reason.title_required",
+        "A new proposal needs a title, and the title you gave is empty or has a character that cannot be shown. Give a plain title with --title.",
+    ),
+    msg(
+        "propose.reason.title_too_long",
+        "The title is longer than this server takes. Give a shorter title with --title.",
+    ),
+    msg(
+        "propose.reason.description_too_long",
+        "The description is longer than this server takes. Make the file you gave with --description-file shorter.",
+    ),
+    msg(
+        "propose.reason.target_ref_invalid",
+        "The server does not take “{ref}” as the name of a branch to propose to. Give a plain branch name with --ref.",
+    ),
+    msg(
+        "propose.reason.proposal_id_invalid",
+        "The id you gave with --proposal is not written like the id of a proposal of this server. Copy it again from the proposal's page.",
+    ),
+    msg(
+        "propose.reason.fields_for_existing",
+        "A new revision keeps the title, the description and the branch of its proposal, and the server was sent them. Run the command again without --title and --description-file.",
+    ),
+    msg(
+        "propose.reason.too_many_patches",
+        "Your work has more new patches than this server takes in one proposal. Ask the person who runs the server to raise the limit.",
+    ),
+    msg(
+        "propose.reason.not_understood",
+        "The server did not take the proposal as planeter-client wrote it (the reason it gave: {reason}). Use the planeter-client that goes with this server, and tell the person who runs the server if that does not help.",
+    ),
+    msg(
+        "propose.reason.damaged",
+        "The proposal reached the server cut short or changed (the reason it gave: {reason}). Something between you and the server, such as a proxy, may be the cause; try again, and tell the person who runs the server if it happens again.",
+    ),
+    msg(
+        "propose.reason.unknown",
+        "The server refused the proposal's request and gave the reason “{reason}”, which this planeter-client does not know. Tell the reason to the person who runs the server, or use a newer planeter-client.",
+    ),
     // ---- clone
     msg(
         "clone.step.download",

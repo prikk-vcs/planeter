@@ -98,9 +98,43 @@ fn number(v: &serde_json::Value, k: &str) -> String {
     }
 }
 
+/// The sentences of the reasons of `400 invalid_request` on the propose route (the closed list: `planeter-transport`'s `MetaError::reason`,
+/// the two the JSON reading adds, and the framing reasons of the transport route). Reasons with one cause share one sentence, and a reason
+/// that is not on the list says so and gives its word.
+pub fn reason_key(reason: &str) -> Key {
+    match reason {
+        "title_required" => Key::ProposeReasonTitleRequired,
+        "title_too_long" => Key::ProposeReasonTitleTooLong,
+        "description_too_long" => Key::ProposeReasonDescriptionTooLong,
+        "target_ref_invalid" => Key::ProposeReasonTargetRefInvalid,
+        "proposal_id_invalid" => Key::ProposeReasonProposalIdInvalid,
+        "fields_for_existing_proposal" => Key::ProposeReasonFieldsForExisting,
+        "too_many_patch_ids" => Key::ProposeReasonTooManyPatches,
+        // this client and the server do not agree on how a proposal is written
+        "base_invalid" | "patch_id_invalid" | "client_invalid" | "unknown_field" | "not_json"
+        | "content_type" | "too_short" | "magic" | "no_artifact" => Key::ProposeReasonNotUnderstood,
+        // cut short or changed on the way
+        "truncated" | "length" => Key::ProposeReasonDamaged,
+        _ => Key::ProposeReasonUnknown,
+    }
+}
+
+fn reason_sentence(l: crate::catalog::Lang, reason: &str, git_ref: &str) -> String {
+    t(l, reason_key(reason))
+        .with("reason", reason)
+        .with("ref", git_ref)
+        .text()
+}
+
 /// The failure for a refusal of the propose route: one sentence for the reason, one for what to do; the server's own text only in
 /// the detail.
-fn refusal(ctx: &Ctx<'_>, http: &crate::http::Http, a: &Answer, retry_hint: bool) -> Failure {
+fn refusal(
+    ctx: &Ctx<'_>,
+    http: &crate::http::Http,
+    a: &Answer,
+    retry_hint: bool,
+    git_ref: &str,
+) -> Failure {
     let code = a.error.as_ref().map(|e| e.code.as_str()).unwrap_or("");
     let raw = a.error.as_ref().map(|e| &e.raw);
     let l = ctx.lang;
@@ -126,6 +160,13 @@ fn refusal(ctx: &Ctx<'_>, http: &crate::http::Http, a: &Answer, retry_hint: bool
                 t(l, Key::ProposeQuotaRemedy).text()
             ))
         }
+        // A request the server did not take as written: its reason is a closed word of the server, and the person is told in a sentence
+        // what is wrong and what to do (the word itself only for a reason this client does not know, or where the word helps the person
+        // who runs the server).
+        "invalid_request" => raw
+            .and_then(|r| r.get("reason"))
+            .and_then(|r| r.as_str())
+            .map(|reason| reason_sentence(l, reason, git_ref)),
         "needs_recovery" => Some(t(l, Key::ProposeNeedsRecovery).text()),
         "declaration_misses_added" | "declared_not_held" => {
             Some(t(l, Key::ProposeDeclaration).text())
@@ -440,7 +481,7 @@ pub fn run(ctx: &mut Ctx<'_>, args: &ProposeArgs) -> Result<(), Failure> {
                 record.unfinished = Some(work);
                 state::save(&state_dir, &record, ctx.lang)?;
             }
-            Err(refusal(ctx, &http, &a, true))
+            Err(refusal(ctx, &http, &a, true, git_ref))
         }
         Err(e) => Err(http.failure(&e)),
     }
