@@ -126,6 +126,6 @@ Step 1: real server and real prikk; every operator command with every refusal le
 - **The account API:** not built (B above).
 - **A periodic check of a person at the provider (open question 7):** not now, as recommended.
 - **A second factor, an email, a reset page:** never in planeter (D-1).
-- **Anything of prikk's** (`trust export`/`import`, `init --format`, the typed `repair`): **the prikk floor stays 0.60.0**; nothing in step 2 touches the repository boundary.
+- **Anything of prikk's** (`trust export`/`import`, `init --format`, the typed `repair`): **the prikk floor stays 0.60.0** *[superseded 2026-12-02, SCHEDULE D-162: prikk 0.62.0 was released with the answer we asked for, and the floor moves to 0.62.0 in 0.12.0 as its own package; step 2 itself still touches nothing of the repository boundary]*; nothing in step 2 touches the repository boundary.
 
 **What the review changed.** Two surfaces became one design (D 1, 2); one door nobody could use is not built (B); one request that the page could not honour is not offered (C); a live credential in the database becomes a hash, and the cost to people is one sign-in, stated (A).
