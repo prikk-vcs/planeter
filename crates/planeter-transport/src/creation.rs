@@ -52,7 +52,7 @@ use planeter_prikk::findings::{
     ArchiveFindings, FoundKey, FoundRef, RECEIVED_UNADOPTED_LISTED_MAX, REFS_LISTED_MAX,
 };
 use planeter_prikk::model::ArchiveImportReport;
-use planeter_prikk::{PrikkError, PrikkRepo, Sandbox};
+use planeter_prikk::{NEW_REPOSITORY_FORMAT, PrikkError, PrikkRepo, Sandbox};
 use planeter_store::{
     ClaimError, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
     Role, StageLimits, StageRecord, StageRefusal, StageState, StageStore, UserId, Visibility,
@@ -695,7 +695,10 @@ impl CreationService {
         let creation = self.begin(owner, name, visibility, proposals)?;
         let id = creation.record().repo_id.clone();
         let result = (|| {
-            creation.driver().init_configured().map_err(infra_call)?;
+            creation
+                .driver()
+                .init_configured(NEW_REPOSITORY_FORMAT)
+                .map_err(infra_call)?;
             self.membership
                 .grant_user(creator.clone(), id.clone(), Role::Admin)
                 .map_err(|e| log_unavailable("cannot make the creator the administrator", e))?;
@@ -829,7 +832,7 @@ impl CreationService {
         let import_ceiling = cost_model::import_ceiling(size);
 
         call(verify_ceiling)?
-            .init_configured()
+            .init_configured(NEW_REPOSITORY_FORMAT)
             .map_err(infra_call)?;
         let report = call(verify_ceiling)?
             .archive_verify(&archive)
@@ -1079,7 +1082,9 @@ impl CreationService {
             let driver = || -> Result<planeter_prikk::CliPrikkRepo, CreateError> {
                 Ok(creation.driver_sandboxed(self.sandbox_reading(&in_dir, &deadline)?, ceiling))
             };
-            driver()?.init_configured().map_err(infra_call)?;
+            driver()?
+                .init_configured(NEW_REPOSITORY_FORMAT)
+                .map_err(infra_call)?;
             // Exactly the keys the creator typed, and no others.
             for k in &adoption.adopted {
                 let public_key = summary

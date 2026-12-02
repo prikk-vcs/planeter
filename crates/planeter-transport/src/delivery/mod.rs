@@ -1097,7 +1097,7 @@ impl DeliveryService {
         let import_ceiling = cost_model::import_ceiling(size);
 
         call(verify_ceiling)?
-            .init_configured()
+            .init_configured(planeter_prikk::NEW_REPOSITORY_FORMAT)
             .map_err(|e| infra_call(id, e))?;
         // The stage trusts exactly what the live repository trusts. **Never** a key the archive carries.
         for k in &trusted {

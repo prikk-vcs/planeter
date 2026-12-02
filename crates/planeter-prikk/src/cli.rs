@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 
 use crate::error::{PrikkError, Result};
+use crate::format::RepositoryFormat;
 use crate::model;
 use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 
@@ -212,22 +213,32 @@ impl CliPrikkRepo {
         Ok(repo)
     }
 
-    /// Create a new prikk repository at `root` via `prikk init`, then bind to it with the version pin
+    /// Create a new prikk repository at `root` via `prikk init . --repository-format N`, then bind to it with the version pin
     /// (RFC 001 D-3). `root` must already exist; confinement binds it as the one writable location, so
     /// `prikk init` writes its `.prikk` there. A non-zero exit (e.g. an existing `.prikk`) is a typed
-    /// [`PrikkError::Command`].
-    pub fn init(root: impl Into<PathBuf>) -> Result<Self> {
-        let repo = Self::new(root);
-        repo.check_version()?;
-        repo.run(&["init", "."])?;
-        Ok(repo)
+    /// [`PrikkError::Command`]. **The format is always named** (never prikk's default, which moves with prikk): a new repository
+    /// takes [`crate::NEW_REPOSITORY_FORMAT`], a delivery's stage the live repository's own.
+    pub fn init(root: impl Into<PathBuf>, format: RepositoryFormat) -> Result<Self> {
+        Self::new(root).init_configured(format)
     }
 
-    /// Create with an explicit binary/sandbox already configured, then `prikk init` in place.
-    pub fn init_configured(self) -> Result<Self> {
+    /// Create with an explicit binary/sandbox already configured, then `prikk init . --repository-format N` in place.
+    pub fn init_configured(self, format: RepositoryFormat) -> Result<Self> {
         self.check_version()?;
-        self.run(&["init", "."])?;
+        let number = format.number().to_string();
+        self.run(&["init", ".", "--repository-format", &number])?;
         Ok(self)
+    }
+
+    /// The format of the repository at the root: the `format` of `prikk format show --format json` (schema `format-show-v1`; any other
+    /// `schema_version` is refused, and so is a document this reader cannot read). **Never read from `.prikk/FORMAT`.** The number is
+    /// returned as prikk gave it: [`RepositoryFormat::from_number`] says whether planeter makes anything at that format.
+    pub fn format_show(&self) -> Result<u64> {
+        let shown: crate::format::FormatShow = self.run_json(
+            &["format", "show", "--format", "json"],
+            crate::format::FORMAT_SHOW_SCHEMA,
+        )?;
+        Ok(shown.format)
     }
 
     /// Run the version pin (RFC 001 D-3) on an already-configured instance (binary/sandbox set) and

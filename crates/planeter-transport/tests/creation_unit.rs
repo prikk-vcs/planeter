@@ -149,7 +149,35 @@ fn fixture_with(name: &str, wrapper: Option<&str>, tweak: impl FnOnce(&mut Creat
         repos.clone() as Arc<dyn RepositoryStore>,
     )
     .with_sandbox(Sandbox::Unconfined);
-    if let Some(spec) = wrapper {
+    if wrapper == Some("default8") {
+        // A prikk whose own default format is **8** (what prikk 0.60.0 made): an `init .` that does not name the format makes an 8. Every call is
+        // logged (`wrapper.log`). A planeter that leaves the format to prikk would make 8s here; one that names it makes what it names.
+        let script = base.join("prikk-wrapper.sh");
+        let log = base.join("wrapper.log");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" != --version ]; then echo \"$*\" >> \"{l}\"; fi\nif [ \"$1\" = init ] && [ \"$3\" != --repository-format ]; then exec prikk init . --repository-format 8; fi\nexec prikk \"$@\"\n",
+                l = log.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for _ in 0..200 {
+            // a script just written can meet ETXTBSY while another test thread's fork holds the write handle
+            match std::process::Command::new(&script)
+                .arg("--version")
+                .output()
+            {
+                Err(e) if e.raw_os_error() == Some(26) => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                _ => break,
+            }
+        }
+        hosting = hosting.with_binary(script);
+    } else if let Some(spec) = wrapper {
         // A prikk that fails the calls whose first two words are `pattern` from the `n`-th such call on (`pattern@n`; plain
         // `pattern` is from the first), and is the real prikk otherwise. A counter file keeps the count across calls.
         // `flood:` before the pattern: the call prints 80 MB on stdout (and exits 0) instead of failing, IS-55.
@@ -1527,5 +1555,78 @@ fn a_store_that_cannot_record_does_not_fail_the_creation_and_the_failure_is_coun
             .key_events
             .get("key_events_creation_failed"),
         Some(&1)
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------- the format of a new repository
+
+/// The format of the repository at `path`, as `prikk format show --format json` says.
+fn format_of(fix: &Fix, path: &Path) -> u64 {
+    let out = run(path, &fix.base, &["format", "show", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["schema_version"], "format-show-v1", "{out}");
+    v["format"].as_u64().unwrap()
+}
+
+/// What every `init` the wrapper saw asked for.
+fn init_calls(fix: &Fix) -> Vec<String> {
+    std::fs::read_to_string(fix.base.join("wrapper.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("init"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// **A new repository is made at the format planeter names (9), never at prikk's default** (prikk's moves with prikk): here prikk's own default is 8,
+/// and an empty creation is 9 all the same, by `init . --repository-format 9`.
+#[test]
+fn an_empty_repository_is_format_9_whatever_prikks_default_is() {
+    need_prikk!();
+    let fix = fixture_with("format-empty", Some("default8"), |_| {});
+    let target = fix.svc.target(&alice_p(), "alice").unwrap();
+    let record = fix
+        .svc
+        .create_empty(
+            target,
+            "app".into(),
+            Visibility::Public,
+            ProposalPolicy::Members,
+            &alice(),
+        )
+        .unwrap();
+    assert_eq!(format_of(&fix, &record.path), 9);
+    assert_eq!(init_calls(&fix), vec!["init . --repository-format 9"]);
+}
+
+/// A creation from a maintainer's archive is a new repository too: the scratch stage and the repository itself are both made at the named format.
+#[test]
+fn a_repository_created_from_an_archive_is_format_9_whatever_prikks_default_is() {
+    need_prikk!();
+    let fix = fixture_with("format-archive", Some("default8"), |_| {});
+    let (archive, keys) = simple_archive(&fix.base, "maint", 4, 0);
+    let s = stage(&fix, &archive, "app").unwrap();
+    let request = AdoptionRequest {
+        adopt: vec![(
+            keys[0].key_id.clone(),
+            planeter_core::creation::group_fingerprint(&keys[0].public_key),
+        )],
+        ..AdoptionRequest::default()
+    };
+    let done = fix
+        .svc
+        .confirm(&alice_p(), &alice(), &s.stage_id, &request)
+        .unwrap();
+    assert!(done.verified);
+    assert_eq!(format_of(&fix, &done.record.path), 9);
+    let calls = init_calls(&fix);
+    assert_eq!(
+        calls.len(),
+        2,
+        "the scratch stage and the repository: {calls:?}"
+    );
+    assert!(
+        calls.iter().all(|c| c == "init . --repository-format 9"),
+        "{calls:?}"
     );
 }

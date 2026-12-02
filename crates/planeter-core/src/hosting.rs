@@ -150,7 +150,9 @@ impl HostingService {
     ) -> Result<RepositoryRecord> {
         let creation =
             self.begin_creation(owner, name.into(), visibility, ProposalPolicy::default())?;
-        creation.driver().init_configured()?;
+        creation
+            .driver()
+            .init_configured(planeter_prikk::NEW_REPOSITORY_FORMAT)?;
         creation.finish()
     }
 
