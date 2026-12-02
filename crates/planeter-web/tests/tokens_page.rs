@@ -620,7 +620,9 @@ async fn ten_uses_of_the_form_an_hour_and_then_a_refusal() {
     )
     .await;
     assert_eq!(r.status, 429);
-    assert!(r.header("retry-after").is_some());
+    // The clock stands still in these tests, so the whole hour is left: the header and the sentence say the same thing.
+    assert_eq!(r.header("retry-after"), Some("3600"));
+    assert!(r.body.contains("Try again in 60 minutes"), "{}", r.body);
     assert!(shown(&r.body).is_none());
     assert!(!token_names(&w, "alice").contains(&"eleventh".to_owned()));
     assert!(r.body.contains("eleventh"), "what was typed is kept");

@@ -259,6 +259,8 @@ struct View {
     made: Option<(String, String, u64, ScopeAccess)>,
     recent: bool,
     kept: bool,
+    /// Seconds until the form may be used again (a refusal for too many uses): the `Retry-After` header says the same as the sentence.
+    retry_after: Option<u64>,
 }
 
 /// The page, for the person's own list of tokens (read through the one function behind `planeter operator token list`).
@@ -348,6 +350,7 @@ async fn tokens_response(
             .map_or_else(String::new, |(_, a)| scope_word(&t, *a)),
         days: typed.days.clone(),
     });
+    let retry_after = view.retry_after;
     let tpl = TokensTpl {
         user: c.user.clone(),
         csrf: c.csrf.clone(),
@@ -373,11 +376,11 @@ async fn tokens_response(
         kept,
     };
     let mut resp = render(state, status, &tpl, c);
-    // A refusal says when to try again, in the header too, where the rate limit is the reason.
-    if status == StatusCode::TOO_MANY_REQUESTS {
+    // A refusal says when to try again in the header too, in the seconds the sentence rounds up to minutes.
+    if let Some(wait) = retry_after {
         resp.headers_mut().insert(
             axum::http::header::RETRY_AFTER,
-            "3600".parse().expect("a number"),
+            wait.max(1).to_string().parse().expect("a number"),
         );
     }
     resp
@@ -490,6 +493,7 @@ pub(super) async fn create_submit(
                             .with("count", minutes)
                             .text(),
                     ),
+                    retry_after: Some(wait),
                     recent: authn::session_created_at(&headers, &state)
                         .await
                         .is_some_and(|created| is_recent(created, now)),
@@ -700,8 +704,11 @@ pub(super) async fn revoke_submit(
             return Some(());
         }
         let service = s.auth.account_service()?;
-        let _ = service.revoke_token_of(&handle, &id, EventBy::SelfService, now);
-        Some(())
+        // A token that was revoked a moment ago by another request is answered as one that was revoked now; any other failure is the server's.
+        match service.revoke_token_of(&handle, &id, EventBy::SelfService, now) {
+            Ok(_) | Err(AccountError::NoSuchToken) => Some(()),
+            Err(_) => None,
+        }
     })
     .await;
     match done {
