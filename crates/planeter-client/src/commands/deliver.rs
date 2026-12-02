@@ -581,7 +581,7 @@ fn present_report(ctx: &mut Ctx<'_>, view: &View) {
         );
     }
     if let Some(n) = r.get("new_blocks").and_then(Value::as_u64) {
-        ctx.say(t(ctx.lang, Key::DeliverReportAdds).with("count", n).text());
+        ctx.say(t(ctx.lang, Key::DeliverReportAdds).n(n).text());
     }
     let refs: Vec<String> = r
         .get("refs_added")
@@ -602,12 +602,7 @@ fn present_report(ctx: &mut Ctx<'_>, view: &View) {
     ] {
         let (count, list) = proposal_list(r.get(field).unwrap_or(&Value::Null));
         if count > 0 {
-            ctx.say(
-                t(ctx.lang, key)
-                    .with("count", count)
-                    .with("list", list)
-                    .text(),
-            );
+            ctx.say(t(ctx.lang, key).n(count).with("list", list).text());
         }
     }
 }

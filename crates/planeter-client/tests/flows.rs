@@ -427,7 +427,7 @@ fn a_key_typed_whole_is_trusted_a_wrong_one_is_told_so_an_empty_line_skips_and_t
     );
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     assert!(
-        r.out.contains("Key 1 is skipped") && r.out.contains("0 of 1 keys are trusted"),
+        r.out.contains("Key 1 is skipped") && r.out.contains("0 of 1 key is trusted"),
         "{}",
         r.out
     );
@@ -444,7 +444,7 @@ fn a_key_typed_whole_is_trusted_a_wrong_one_is_told_so_an_empty_line_skips_and_t
         &[],
     );
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
-    assert!(r.out.contains("0 of 1 keys are trusted"), "{}", r.out);
+    assert!(r.out.contains("0 of 1 key is trusted"), "{}", r.out);
     // A key that is a prefix of the real one, or the short id, is not the key.
     let prefix = w.dir.join("clone-prefix");
     let r = client(
@@ -456,7 +456,7 @@ fn a_key_typed_whole_is_trusted_a_wrong_one_is_told_so_an_empty_line_skips_and_t
         true,
         &[],
     );
-    assert!(r.out.contains("0 of 1 keys are trusted"), "{}", r.out);
+    assert!(r.out.contains("0 of 1 key is trusted"), "{}", r.out);
 }
 
 /// How many times the stub was asked for an archive (a `fetch`).

@@ -23,7 +23,7 @@ You deliver with `planeter-client deliver https://host/owner/name`, run inside y
    The project's branch would go from 76914127b56e to 7dc412b26b08.
    Your delivery adds 5 changes to this repository's history.
    Open proposals that stay as they are: 2 (#c-5922edb59ef3b8e43d9bdce5 "P3"; #c-e28a2ef02ce25d1c6701aeb2 "P2").
-   Proposals whose work is already in your branch, so they will show as landed: 1 (#c-7b2a8d75ebebb715c22b567c "P1").
+   Proposal whose work is already in your branch, so it will show as landed: 1 (#c-7b2a8d75ebebb715c22b567c "P1").
    ```
 
 4. **Confirm.** The server checks the rule again under the repository's write lease (the branch may have moved since the report; then the delivery is `failed` with the reason `moved` and nothing is changed), records its intent, exchanges the staged repository for the live one, and makes the open proposals' pending work again from the artifacts it kept. It runs on the server, not in your request: if you stop the program it goes on, and the program prints the delivery's id and the address to look at before it starts waiting.

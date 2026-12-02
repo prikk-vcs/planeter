@@ -58,7 +58,16 @@ fn every_key_has_a_message_in_every_language_with_the_same_placeholders_and_no_s
     let want: Vec<&'static str> = Key::ALL.iter().map(|k| k.id()).collect();
     let catalogs: Vec<planeter_i18n::Catalog<'_>> = CATALOGS.iter().map(|d| d.catalog()).collect();
     assert_eq!(
-        planeter_i18n::audit_with(&catalogs, &want, &[], planeter_i18n::Options::PLAIN),
+        planeter_i18n::audit_with(
+            &catalogs,
+            &want,
+            &[],
+            // A counted message (`{count}`) has exactly the forms its language declares, and `{count}` in each; any other has `other` only.
+            planeter_i18n::Options {
+                forbid_markup: false,
+                plurals: true
+            }
+        ),
         vec![]
     );
     let set: BTreeSet<&str> = want.iter().copied().collect();
@@ -334,4 +343,160 @@ fn a_signed_off_language_has_the_messages_as_signed_and_the_program_counts_what_
         );
     }
     assert!(unreviewed_count("en").is_none());
+}
+
+/// Every message of the client that carries a count (found by its `{count}` placeholder, never listed by hand for the search), with
+/// its English singular and plural. A new counted message is a failure of this test until it is listed, with its forms.
+const COUNTED: [(&str, &str, &str); 10] = [
+    (
+        "propose.step.declare",
+        "{count} patch is new, on top of {base}.",
+        "{count} patches are new, on top of {base}.",
+    ),
+    (
+        "propose.dry_run",
+        "Dry run: nothing was sent. This would propose {count} patch ({size}) on top of {base} to {url}.",
+        "Dry run: nothing was sent. This would propose {count} patches ({size}) on top of {base} to {url}.",
+    ),
+    (
+        "propose.too_many_objects",
+        "Your work has {count} new patch, and this server takes at most {limit} at once. Send it in smaller pieces, or ask the person who runs the server to raise the limit.",
+        "Your work has {count} new patches, and this server takes at most {limit} at once. Send it in smaller pieces, or ask the person who runs the server to raise the limit.",
+    ),
+    (
+        "clone.keys.header",
+        "This repository carries {count} maintainer key. Only a key you type here is trusted; a key you skip trusts nobody.",
+        "This repository carries {count} maintainer keys. Only the keys you type here are trusted; a key you skip trusts nobody.",
+    ),
+    // No wording varies with the count: both forms are the same text.
+    (
+        "clone.key.show",
+        "Key {number} of {count}:\n  {key}",
+        "Key {number} of {count}:\n  {key}",
+    ),
+    (
+        "clone.done",
+        "Cloned {name} into {dir}. {trusted} of {count} key is trusted.",
+        "Cloned {name} into {dir}. {trusted} of {count} keys are trusted.",
+    ),
+    (
+        "deliver.report.adds",
+        "Your delivery adds {count} change to this repository's history.",
+        "Your delivery adds {count} changes to this repository's history.",
+    ),
+    (
+        "deliver.report.stay",
+        "Open proposal that stays as it is: {count} ({list}).",
+        "Open proposals that stay as they are: {count} ({list}).",
+    ),
+    (
+        "deliver.report.land",
+        "Proposal whose work is already in your branch, so it will show as landed: {count} ({list}).",
+        "Proposals whose work is already in your branch, so they will show as landed: {count} ({list}).",
+    ),
+    (
+        "deliver.report.cannot_keep",
+        "Proposal that cannot be kept, because its files were removed: {count} ({list}).",
+        "Proposals that cannot be kept, because their files were removed: {count} ({list}).",
+    ),
+];
+
+fn key_of(id: &str) -> Key {
+    *Key::ALL
+        .iter()
+        .find(|k| k.id() == id)
+        .unwrap_or_else(|| panic!("no key `{id}`"))
+}
+
+/// Fill every placeholder of a message with a plain word, so that the sentence can be compared whole.
+fn filled(lang: Lang, id: &str, n: usize) -> String {
+    let mut m = t(lang, key_of(id)).n(n);
+    for name in placeholders(raw(Lang::SOURCE, key_of(id)).unwrap()) {
+        if name != "count" {
+            m = m.with(
+                Box::leak(name.to_owned().into_boxed_str()),
+                format!("<{name}>"),
+            );
+        }
+    }
+    m.text()
+}
+
+#[test]
+fn the_counted_messages_are_exactly_the_ones_with_a_count_and_each_has_its_forms() {
+    let found: BTreeSet<&str> = Lang::SOURCE
+        .entries()
+        .iter()
+        .filter(|e| {
+            e.forms()
+                .any(|(_, text)| placeholders(text).contains(&"count"))
+        })
+        .map(|e| e.key)
+        .collect();
+    let listed: BTreeSet<&str> = COUNTED.iter().map(|(k, _, _)| *k).collect();
+    assert_eq!(
+        found, listed,
+        "the counted messages and this test's list differ"
+    );
+    for (id, one, other) in COUNTED {
+        let entry = Lang::SOURCE.entries().iter().find(|e| e.key == id).unwrap();
+        assert_eq!(
+            entry.form(planeter_i18n::plural::Category::One),
+            Some(one),
+            "{id}"
+        );
+        assert_eq!(entry.other(), other, "{id}");
+        // Japanese has one form for every count.
+        let ja = other_language_entry(id);
+        assert_eq!(ja.forms().count(), 1, "{id} in Japanese");
+    }
+}
+
+fn other_language_entry(id: &str) -> planeter_i18n::Entry {
+    *other().entries().iter().find(|e| e.key == id).unwrap()
+}
+
+#[test]
+fn a_counted_message_reads_right_at_0_1_2_and_a_large_number_in_english_and_at_1_and_2_in_japanese()
+{
+    for (id, one, other_form) in COUNTED {
+        let fill = |template: &str, n: usize| {
+            let mut s = template.replace("{count}", &n.to_string());
+            for name in placeholders(template) {
+                s = s.replace(&format!("{{{name}}}"), &format!("<{name}>"));
+            }
+            s
+        };
+        // English: one for exactly 1; every other count, 0 included, takes the other form.
+        assert_eq!(filled(Lang::SOURCE, id, 1), fill(one, 1), "{id} at 1");
+        for n in [0, 2, 7, 1_000_000] {
+            assert_eq!(
+                filled(Lang::SOURCE, id, n),
+                fill(other_form, n),
+                "{id} at {n}"
+            );
+        }
+        // Japanese: the one text, for 1 and for 2 alike, with the count filled in and nothing left over.
+        let ja_text = other_language_entry(id).other();
+        for n in [1, 2] {
+            let line = filled(other(), id, n);
+            let want = fill(ja_text, n);
+            assert_eq!(line, want, "{id} at {n} in Japanese");
+            assert!(!line.contains("{count}"), "{line}");
+        }
+    }
+}
+
+#[test]
+fn the_headline_of_a_delivery_of_one_change_says_one_change() {
+    let line = t(Lang::SOURCE, Key::DeliverReportAdds).n(1).text();
+    assert_eq!(
+        line,
+        "Your delivery adds 1 change to this repository's history."
+    );
+    let line = t(Lang::SOURCE, Key::DeliverReportAdds).n(5).text();
+    assert_eq!(
+        line,
+        "Your delivery adds 5 changes to this repository's history."
+    );
 }

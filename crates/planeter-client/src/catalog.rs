@@ -1,7 +1,7 @@
 //! The message catalog (RFC 004 part 9, T4): every sentence the program says, keyed by a stable identifier, one compiled-in table
 //! per language, whole sentences with **named placeholders** (`{name}`). The same shape as the server's (`planeter-web`'s
-//! `catalog`), smaller: no plural forms (a sentence with a count is written so that it reads right for one and for many) and no
-//! markup. A missing key is never a crash and never a silent English fallback: it renders as a visible marker, and the tests
+//! `catalog`), smaller: **plural forms** from the same facility (`planeter_i18n`: a message with `{count}` has the forms its language
+//! declares, chosen by the language's own rule: English has one and other, Japanese only other) and no markup. A missing key is never a crash and never a silent English fallback: it renders as a visible marker, and the tests
 //! fail first for every shipped language.
 //!
 //! The words are the project's plain words (`docs/glossary.md`): *proposal*, *revision*, *held*, *trust a key* — never *seal*,
@@ -10,7 +10,7 @@
 pub mod en;
 pub mod ja;
 
-pub use planeter_i18n::{Entry, LangDef, msg};
+pub use planeter_i18n::{Entry, LangDef, msg, plural_msg};
 
 /// This program's catalog of every language in the registry (`planeter_i18n::languages::LANGUAGES`), in the registry's order. A test
 /// fails if a registered language has no catalog here or the other way round. Whether a language is shipped, a draft or signed off is
@@ -317,6 +317,8 @@ pub struct Msg {
     lang: Lang,
     key: Key,
     args: Vec<(&'static str, String)>,
+    /// The count that picks the plural form, if the message has one.
+    count: Option<u64>,
 }
 
 /// Start a message.
@@ -325,6 +327,7 @@ pub fn t(lang: Lang, key: Key) -> Msg {
         lang,
         key,
         args: Vec::new(),
+        count: None,
     }
 }
 
@@ -335,9 +338,30 @@ impl Msg {
         self
     }
 
+    /// A count: picks the plural form of the message by the language's rule and fills `{count}`.
+    pub fn n(mut self, n: impl TryInto<u64>) -> Msg {
+        let n = n.try_into().unwrap_or(u64::MAX);
+        self.count = Some(n);
+        self.args.push(("count", n.to_string()));
+        self
+    }
+
+    /// The template: the form the count picks (the `other` form when the message has no count).
+    fn template(&self) -> Option<&'static str> {
+        let entry = self
+            .lang
+            .entries()
+            .iter()
+            .find(|e| e.key == self.key.id())?;
+        Some(match self.count {
+            Some(n) => entry.text_for((self.lang.def().plural)(n)),
+            None => entry.other(),
+        })
+    }
+
     /// The sentence. A missing key is a visible marker, never a silent fallback.
     pub fn text(&self) -> String {
-        let Some(template) = raw(self.lang, self.key) else {
+        let Some(template) = self.template() else {
             return format!("⟦{}⟧", self.key.id());
         };
         let mut out = String::with_capacity(template.len() + 16);

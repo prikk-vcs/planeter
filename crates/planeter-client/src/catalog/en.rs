@@ -1,7 +1,7 @@
 //! English: the messages of `planeter-client`. Plain words (`docs/glossary.md`); one sentence for the reason and one for what to
 //! do. Placeholders are `{name}`.
 
-use super::{Entry, msg};
+use super::{Entry, msg, plural_msg};
 
 /// The program's messages for this language.
 pub static DEF: super::LangDef = super::LangDef::new(&planeter_i18n::languages::en::EN, CATALOG);
@@ -185,8 +185,9 @@ pub static CATALOG: &[Entry] = &[
         "propose.step.build",
         "Building your work against it with your own prikk…",
     ),
-    msg(
+    plural_msg(
         "propose.step.declare",
+        "{count} patch is new, on top of {base}.",
         "{count} patches are new, on top of {base}.",
     ),
     msg("propose.step.send", "Sending {size}…"),
@@ -206,8 +207,9 @@ pub static CATALOG: &[Entry] = &[
         "propose.nothing_new",
         "The server already holds everything you have on {ref}, so there is nothing to propose.",
     ),
-    msg(
+    plural_msg(
         "propose.dry_run",
+        "Dry run: nothing was sent. This would propose {count} patch ({size}) on top of {base} to {url}.",
         "Dry run: nothing was sent. This would propose {count} patches ({size}) on top of {base} to {url}.",
     ),
     msg("propose.dry_run_details", "The patches are: {patches}."),
@@ -227,8 +229,9 @@ pub static CATALOG: &[Entry] = &[
         "propose.over_bound",
         "Your work is {size}, and this server takes at most {limit} at once. Send it in smaller pieces, or ask the person who runs the server to raise the limit.",
     ),
-    msg(
+    plural_msg(
         "propose.too_many_objects",
+        "Your work has {count} new patch, and this server takes at most {limit} at once. Send it in smaller pieces, or ask the person who runs the server to raise the limit.",
         "Your work has {count} new patches, and this server takes at most {limit} at once. Send it in smaller pieces, or ask the person who runs the server to raise the limit.",
     ),
     msg(
@@ -298,15 +301,21 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg("clone.step.verify", "Checking it with your own prikk…"),
     msg("clone.step.import", "Landing it in {dir}…"),
-    msg(
+    plural_msg(
         "clone.keys.header",
+        "This repository carries {count} maintainer key. Only a key you type here is trusted; a key you skip trusts nobody.",
         "This repository carries {count} maintainer keys. Only the keys you type here are trusted; a key you skip trusts nobody.",
     ),
     msg(
         "clone.keys.none",
         "This repository carries no maintainer key, so there is nothing to trust.",
     ),
-    msg("clone.key.show", "Key {number} of {count}:\n  {key}"),
+    // No wording varies with the count here ("Key 1 of 1", "Key 2 of 3"): both forms are the same text.
+    plural_msg(
+        "clone.key.show",
+        "Key {number} of {count}:\n  {key}",
+        "Key {number} of {count}:\n  {key}",
+    ),
     msg(
         "clone.key.ask",
         "To trust key {number}, type the whole key (the groups above, with or without the spaces). To skip it, press Enter:",
@@ -332,8 +341,9 @@ pub static CATALOG: &[Entry] = &[
         "clone.no_adopt",
         "Everything was kept as received copies. Nothing is verified or trusted.",
     ),
-    msg(
+    plural_msg(
         "clone.done",
+        "Cloned {name} into {dir}. {trusted} of {count} key is trusted.",
         "Cloned {name} into {dir}. {trusted} of {count} keys are trusted.",
     ),
     msg(
@@ -437,21 +447,25 @@ pub static CATALOG: &[Entry] = &[
         "deliver.report.moves",
         "The project's branch would go from {old} to {new}.",
     ),
-    msg(
+    plural_msg(
         "deliver.report.adds",
+        "Your delivery adds {count} change to this repository's history.",
         "Your delivery adds {count} changes to this repository's history.",
     ),
     msg("deliver.report.refs_added", "Branches it adds: {refs}."),
-    msg(
+    plural_msg(
         "deliver.report.stay",
+        "Open proposal that stays as it is: {count} ({list}).",
         "Open proposals that stay as they are: {count} ({list}).",
     ),
-    msg(
+    plural_msg(
         "deliver.report.land",
+        "Proposal whose work is already in your branch, so it will show as landed: {count} ({list}).",
         "Proposals whose work is already in your branch, so they will show as landed: {count} ({list}).",
     ),
-    msg(
+    plural_msg(
         "deliver.report.cannot_keep",
+        "Proposal that cannot be kept, because its files were removed: {count} ({list}).",
         "Proposals that cannot be kept, because their files were removed: {count} ({list}).",
     ),
     msg(

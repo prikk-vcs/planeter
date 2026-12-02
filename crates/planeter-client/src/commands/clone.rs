@@ -31,7 +31,7 @@ fn ask_keys(ctx: &mut Ctx<'_>, keys: &[Key_]) -> Result<Vec<usize>, Failure> {
         let n = i + 1;
         let shown = t(ctx.lang, Key::CloneKeyShow)
             .with("number", n)
-            .with("count", keys.len())
+            .n(keys.len())
             .with("key", group(&k.public_key))
             .text();
         ctx.say(shown);
@@ -186,11 +186,7 @@ pub fn run(ctx: &mut Ctx<'_>, args: &CloneArgs) -> Result<(), Failure> {
         } else if keys.is_empty() {
             ctx.say(t(ctx.lang, Key::CloneKeysNone).text());
         } else {
-            ctx.say(
-                t(ctx.lang, Key::CloneKeysHeader)
-                    .with("count", keys.len())
-                    .text(),
-            );
+            ctx.say(t(ctx.lang, Key::CloneKeysHeader).n(keys.len()).text());
             trusted = ask_keys(ctx, &keys)?;
         }
     }
@@ -229,7 +225,7 @@ pub fn run(ctx: &mut Ctx<'_>, args: &CloneArgs) -> Result<(), Failure> {
         .with("name", &url.name)
         .with("dir", dir.display())
         .with("trusted", trusted.len())
-        .with("count", keys.len())
+        .n(keys.len())
         .text();
     ctx.say(done);
     ctx.say(

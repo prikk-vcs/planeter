@@ -273,7 +273,7 @@ pub fn run(ctx: &mut Ctx<'_>, args: &ProposeArgs) -> Result<(), Failure> {
         return Err(Failure::new(
             REFUSED,
             t(ctx.lang, Key::ProposeTooManyObjects)
-                .with("count", new_patches.len())
+                .n(new_patches.len())
                 .with("limit", max_objects)
                 .text(),
         ));
@@ -308,14 +308,14 @@ pub fn run(ctx: &mut Ctx<'_>, args: &ProposeArgs) -> Result<(), Failure> {
     let base_text = base.clone().unwrap_or_else(|| "(nothing)".to_owned());
     ctx.say(
         t(ctx.lang, Key::ProposeStepDeclare)
-            .with("count", new_patches.len())
+            .n(new_patches.len())
             .with("base", short(&base_text))
             .text(),
     );
 
     if args.dry_run {
         let line = t(ctx.lang, Key::ProposeDryRun)
-            .with("count", new_patches.len())
+            .n(new_patches.len())
             .with("size", show_size(artifact_len))
             .with("base", short(&base_text))
             .with("url", url.display())

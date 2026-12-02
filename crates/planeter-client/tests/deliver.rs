@@ -321,7 +321,7 @@ fn the_whole_road_upload_report_prompt_confirm_done_in_both_languages() {
                 "The project's branch would go from 394b77d5f0fe to 8d94466fe6b3.",
                 "Your delivery adds 4 changes to this repository's history.",
                 "Open proposals that stay as they are: 2 (#c-14f3338b03b15378e8dfcc19 \"P3\"; #c-a118818b652f08441c45519f \"P2\").",
-                "Proposals whose work is already in your branch, so they will show as landed: 1 (#c-e39b1caa9076e39129f770d0 \"P1\").",
+                "Proposal whose work is already in your branch, so it will show as landed: 1 (#c-e39b1caa9076e39129f770d0 \"P1\").",
                 "Deliver it? [y/N] ",
                 "Delivering…",
                 "The delivery is dl-af48b13ccc5afd1b4a3fb169. If you stop here, it goes on without you.",
