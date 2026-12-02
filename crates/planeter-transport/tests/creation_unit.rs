@@ -305,15 +305,15 @@ fn trusted(fix: &Fix, record: &RepositoryRecord) -> Vec<String> {
         &fix.base,
         &["trust", "maintainer", "list", "--format", "json"],
     );
-    let mut ids = Vec::new();
-    let mut rest = out.as_str();
-    while let Some(i) = rest.find("\"key_id\"") {
-        rest = &rest[i + 8..];
-        let s = rest.find('"').unwrap() + 1;
-        let e = s + rest[s..].find('"').unwrap();
-        ids.push(rest[s..e].to_owned());
-    }
-    ids
+    // the `keys[]` of the document, and nothing else: prikk 0.62.0's `trust-list-v1` also names every key in `chain[]` (PK-98), so a scan for
+    // `"key_id"` anywhere in the text counts a key once for each place it is named
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    doc["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["key_id"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn branches(fix: &Fix, record: &RepositoryRecord) -> String {
