@@ -246,6 +246,15 @@ tar xzf planeter-x86_64-unknown-linux-gnu.tar.gz && ./planeter --version
 docker run --rm ghcr.io/prikk-vcs/planeter:X.Y.Z --version
 ```
 
+## A hosted repository's format (prikk 0.61.0 and 0.62.0; the floor of 0.12.0)
+
+A prikk repository has a **format** (a number), and prikk 0.61.0 made **9** the format of a new one. What planeter does with it, in one place:
+
+* **A new repository is made at format 9**, by `init --repository-format 9`, whatever prikk's own default is (the constant `NEW_REPOSITORY_FORMAT`; it changes only when a planeter release says so). **A delivery leaves a repository in the format it has** (the stage is made in it and checked before it is installed: [`docs/deliveries.md`](deliveries.md)). Both 8 and 9 are hosted: reads, proposals, deliveries and verification work on either.
+* **planeter never runs `prikk format upgrade`.** A hosted repository moves to format 9 **only** when the operator runs it, on a **stopped server**, on that repository (`prikk format upgrade <path>`; it verifies first, writes the marker and the verified cache and nothing else; there is no way back). Until then it stays at 8, and prikk 0.60.0 can still open it.
+* **The rollback fact of prikk: a prikk 0.60.0 cannot open a format-9 repository.** A host that goes back to planeter 0.11.0 and prikk 0.60.0 must not have a repository at 9 under it: restore the repositories from a backup taken before, or do not go back. planeter 0.11.0 was tried with prikk 0.60.0 only.
+* **The floor is 0.62.0** (`MIN_PRIKK_VERSION`; `init --repository-format` and `prikk format show` are in it). A host that upgrades prikk to 0.61.0 under planeter 0.11.0 is outside what was tried: its stages are format 9 (the hazard this release closes).
+
 ## Deploying
 
 > **The shape of a 0.5.0 deployment (one page; the details are in the bullets below and in `planeter --help`, the single list of settings).**
