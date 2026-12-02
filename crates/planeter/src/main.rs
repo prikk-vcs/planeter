@@ -948,6 +948,12 @@ async fn main() {
     for line in provider_env::lines(&provider_settings, &provider_t) {
         eprintln!("planeter: {line}");
     }
+    // RFC 014 Amendment 2 (A): the sign-ins of the old table, which kept the cookies' own values, ended at this start. A count; nothing else.
+    // Said once: the next start finds no old table.
+    if let Some(line) = provider_env::old_sessions_line(migration.old_sessions_removed, &provider_t)
+    {
+        eprintln!("planeter: {line}");
+    }
     // `PLANETER_LOCAL_PASSWORDS=off` (RFC 014 D-5): the one setting of the authenticator; no stored hash is touched by it.
     let auth = Arc::new(authenticator.with_local_passwords(provider_settings.local_passwords));
     let sessions = match SqliteSessionStore::new(db) {

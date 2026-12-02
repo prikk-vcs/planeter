@@ -2710,6 +2710,11 @@ pub const CATALOG: &[Entry] = &[
         "Sign-ins last {count} hour.",
         "Sign-ins last {count} hours.",
     ),
+    plural_msg(
+        "sessions.line.old_ended",
+        "{count} sign-in from before this version ended: a sign-in is now kept in a form that cannot be used from the file.",
+        "{count} sign-ins from before this version ended: a sign-in is now kept in a form that cannot be used from the file.",
+    ),
     msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS must be on or off, and it is {value}. Set it to on or off, or remove it.",

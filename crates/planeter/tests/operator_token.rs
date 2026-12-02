@@ -1167,7 +1167,7 @@ fn the_commands_work_on_a_database_as_0_9_0_left_it_and_list_shows_the_old_token
     {
         let db = w.db();
         let c = db.lock().unwrap();
-        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE sessions;").unwrap();
+        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions;").unwrap();
         c.execute_batch(
             "CREATE TABLE accounts (user TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT, password_hash TEXT);
              CREATE TABLE tokens (hash TEXT PRIMARY KEY, user TEXT NOT NULL, access TEXT NOT NULL, repos TEXT, expires_at INTEGER);

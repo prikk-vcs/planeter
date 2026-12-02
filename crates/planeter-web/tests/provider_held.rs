@@ -269,7 +269,7 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
     let dump: String = {
         let conn = db.lock().unwrap();
         let mut rows = Vec::new();
-        for t in ["accounts", "oidc_links", "sessions", "account_events"] {
+        for t in ["accounts", "oidc_links", "login_sessions", "account_events"] {
             let Ok(mut st) = conn.prepare(&format!("SELECT * FROM {t}")) else {
                 continue;
             };

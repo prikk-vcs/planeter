@@ -1244,6 +1244,7 @@ keys! {
     ProviderErrorSessionHours => "provider.error.session_hours",
     ProviderLineAllowPrivate => "provider.line.allow_private",
     ProviderLineSessionHours => "provider.line.session_hours",
+    SessionsLineOldEnded => "sessions.line.old_ended",
     ProviderLineLocalPasswordsOff => "provider.line.local_passwords_off",
     ProviderErrorLocalPasswordsValue => "provider.error.local_passwords_value",
     ProviderErrorLocalPasswordsNoProvider => "provider.error.local_passwords_no_provider",

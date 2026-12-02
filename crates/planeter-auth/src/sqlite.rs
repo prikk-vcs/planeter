@@ -18,7 +18,10 @@ use crate::credential::{
 use crate::events::EVENTS_SCHEMA;
 use crate::hashing::{PasswordHash, TokenHash};
 use crate::identity::{Account, AccountStore, AuthError, DisabledState, Result};
-use crate::session::{Session, SessionId, SessionStore, random_token};
+use crate::session::{
+    SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionStore,
+    random_handle, random_token, tokens_match,
+};
 
 const AUTH_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -47,12 +50,19 @@ CREATE TABLE IF NOT EXISTS oidc_links (
     user    TEXT NOT NULL,
     PRIMARY KEY (issuer, subject)
 );
-CREATE TABLE IF NOT EXISTS sessions (
-    id         TEXT PRIMARY KEY,
-    user       TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+-- Browser sessions (RFC 014 Amendment 2, A). The cookie's value is never stored: `id_hash` is sha256_hex of it. `handle` is public (it names the
+-- session on a person's pages) and is not derived from the id. The table of 0.11.0 and before, `sessions`, held the cookie values themselves
+-- and is dropped at the first start (see `prepare`); this one has another name so that a plain id can never be taken for a hash.
+CREATE TABLE IF NOT EXISTS login_sessions (
+    id_hash      TEXT PRIMARY KEY,
+    handle       TEXT NOT NULL UNIQUE,
+    user         TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS login_sessions_user ON login_sessions (user, created_at);
+CREATE INDEX IF NOT EXISTS login_sessions_expires ON login_sessions (expires_at);
 CREATE TABLE IF NOT EXISTS deploy_keys (
     fingerprint TEXT PRIMARY KEY,
     registrant  TEXT NOT NULL,
@@ -76,6 +86,9 @@ pub struct AccountsMigration {
     /// Nobody is renamed and the start does not fail: these accounts are left out of the unique index, and `planeter operator account
     /// list --check` (a later handoff) reports them.
     pub colliding_accounts: usize,
+    /// Rows of the old `sessions` table (the cookies' own values) that were removed with it at this start (0 on every start after the
+    /// first). **A count only**: no id, no handle, no name.
+    pub old_sessions_removed: usize,
 }
 
 /// Run `work` on the shared connection inside one `BEGIN IMMEDIATE` transaction: it commits when `work` returns `Ok` and **rolls back
@@ -111,6 +124,8 @@ pub(crate) fn random_token_id() -> String {
 /// Apply the auth schema and migrate an older database to it, **idempotently** (a second call does nothing and changes nothing):
 /// the new columns, the public id and name of every older token, the case-insensitive key of every handle and the unique indexes that
 /// hold both rules in the database. Nothing existing is renamed, removed or rewritten; a token's hash and secret are untouched.
+/// **The one exception is the old `sessions` table** (the cookies' own values in plain text): it is dropped, in this transaction, and the
+/// sessions are in `login_sessions` from now on. Everybody signs in once more; the count of rows removed is reported, never an id.
 pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
     db.apply_schema(AUTH_SCHEMA).map_err(be)?;
     db.apply_schema(EVENTS_SCHEMA).map_err(be)?;
@@ -170,10 +185,24 @@ pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
             params![LEGACY_TOKEN_NAME],
         )?;
         conn.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS tokens_id ON tokens (id)")?;
+        // The clean cut of the sessions: the table that held plain ids goes, with its rows; a second start finds none.
+        let old_exists: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
+            [],
+            |r| r.get(0),
+        )?;
+        let old_sessions_removed = if old_exists > 0 {
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
+            conn.execute_batch("DROP TABLE sessions")?;
+            usize::try_from(n).unwrap_or(0)
+        } else {
+            0
+        };
         Ok(AccountsMigration {
             handles_keyed,
             tokens_identified,
             colliding_accounts,
+            old_sessions_removed,
         })
     })
 }
@@ -363,7 +392,7 @@ impl AccountStore for SqliteAccountStore {
             if changed > 0 {
                 // The same transaction: there is no moment at which the account is disabled and a session of it still lives.
                 conn.execute(
-                    "DELETE FROM sessions WHERE user = ?1",
+                    "DELETE FROM login_sessions WHERE user = ?1",
                     params![user.as_str()],
                 )?;
             }
@@ -873,51 +902,119 @@ impl SqliteSessionStore {
 
 impl SessionStore for SqliteSessionStore {
     fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session> {
-        let s = Session {
-            id: SessionId(random_token()),
+        let id = SessionId(random_token());
+        let hash = id.hash();
+        let now = i64::try_from(now_unix).unwrap_or(i64::MAX);
+        let exp = i64::try_from(expires_at).unwrap_or(i64::MAX);
+        let handle = immediate(&self.db, |conn| {
+            // The tidying, in this transaction: a bounded number of the rows that expired (an index on `expires_at` finds them).
+            conn.execute(
+                "DELETE FROM login_sessions WHERE rowid IN \
+                   (SELECT rowid FROM login_sessions WHERE expires_at <= ?1 LIMIT ?2)",
+                params![now, SESSIONS_PURGE_BATCH as i64],
+            )?;
+            // The bound, in the same transaction: with this one the account would have more than the most, so the oldest live ones end.
+            let live: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM login_sessions WHERE user = ?1 AND expires_at > ?2",
+                params![user.as_str(), now],
+                |r| r.get(0),
+            )?;
+            let most = SESSIONS_PER_ACCOUNT_MAX as i64;
+            if live >= most {
+                conn.execute(
+                    "DELETE FROM login_sessions WHERE rowid IN \
+                       (SELECT rowid FROM login_sessions WHERE user = ?1 AND expires_at > ?2 \
+                        ORDER BY created_at ASC, rowid ASC LIMIT ?3)",
+                    params![user.as_str(), now, live + 1 - most],
+                )?;
+            }
+            // A handle that clashes with another (it would take a collision of 128 random bits) only draws again.
+            for _ in 0..8 {
+                let handle = random_handle();
+                let done = conn.execute(
+                    "INSERT OR IGNORE INTO login_sessions (id_hash, handle, user, created_at, expires_at, last_used_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?4)",
+                    params![hash, handle, user.as_str(), now, exp],
+                )?;
+                if done == 1 {
+                    return Ok(Some(handle));
+                }
+            }
+            Ok(None)
+        })?;
+        let handle = handle.ok_or_else(|| be("no free session handle"))?;
+        Ok(Session {
+            id,
+            handle,
             user,
             created_at: now_unix,
             expires_at,
-        };
-        self.db
-            .lock()
-            .map_err(be)?
-            .execute(
-                "INSERT INTO sessions (id, user, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    s.id.0,
-                    s.user.as_str(),
-                    i64::try_from(s.created_at).unwrap_or(i64::MAX),
-                    i64::try_from(s.expires_at).unwrap_or(i64::MAX)
-                ],
-            )
-            .map_err(be)?;
-        Ok(s)
+            last_used_at: now_unix,
+        })
     }
 
     fn get(&self, id: &SessionId, now_unix: u64) -> Result<Option<Session>> {
+        // The row is found by the hash of what the cookie carried: what the file holds cannot be presented. The stored hash is then compared
+        // with the computed one in constant time, as a token's is (the index lookup is on a hash of the caller's own value, so it says
+        // nothing about any other row; the comparison is belt-and-braces).
+        let hash = id.hash();
         let conn = self.db.lock().map_err(be)?;
-        conn.query_row(
-            "SELECT id, user, created_at, expires_at FROM sessions WHERE id = ?1 AND expires_at > ?2",
-            params![id.0, i64::try_from(now_unix).unwrap_or(i64::MAX)],
-            |r| {
-                Ok(Session {
-                    id: SessionId(r.get(0)?),
-                    user: UserId::new(r.get::<_, String>(1)?),
-                    created_at: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
-                    expires_at: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
-                })
-            },
-        )
-        .optional()
-        .map_err(be)
+        let row = conn
+            .query_row(
+                "SELECT id_hash, handle, user, created_at, expires_at, last_used_at FROM login_sessions \
+                 WHERE id_hash = ?1 AND expires_at > ?2",
+                params![hash, i64::try_from(now_unix).unwrap_or(i64::MAX)],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(be)?;
+        let Some((stored, handle, user, created, expires, last)) = row else {
+            return Ok(None);
+        };
+        if !tokens_match(&stored, &hash) {
+            return Ok(None);
+        }
+        let to_u = |n: i64| u64::try_from(n).unwrap_or(0);
+        let mut last_used_at = to_u(last);
+        // Compare before writing: a read is not a write on every request. Once an hour at most, and a failure to write is not a failed
+        // request (the session is valid; only its time is a little old).
+        if touch_due(Some(last_used_at), now_unix)
+            && conn
+                .execute(
+                    "UPDATE login_sessions SET last_used_at = ?2 WHERE id_hash = ?1",
+                    params![hash, i64::try_from(now_unix).unwrap_or(i64::MAX)],
+                )
+                .is_ok()
+        {
+            last_used_at = now_unix;
+        }
+        Ok(Some(Session {
+            id: id.clone(),
+            handle,
+            user: UserId::new(user),
+            created_at: to_u(created),
+            expires_at: to_u(expires),
+            last_used_at,
+        }))
     }
 
     fn delete(&self, id: &SessionId) -> Result<()> {
         self.db
             .lock()
             .map_err(be)?
-            .execute("DELETE FROM sessions WHERE id = ?1", params![id.0])
+            .execute(
+                "DELETE FROM login_sessions WHERE id_hash = ?1",
+                params![id.hash()],
+            )
             .map_err(be)?;
         Ok(())
     }
@@ -942,5 +1039,199 @@ mod session_tests {
         assert!(s.get(&sess.id, 20).unwrap().is_none());
         s.delete(&sess.id).unwrap();
         assert!(s.get(&sess.id, 15).unwrap().is_none());
+    }
+
+    fn store() -> (SqliteSessionStore, SqliteDb) {
+        let db = SqliteDb::open_in_memory().unwrap();
+        (SqliteSessionStore::new(db.clone()).unwrap(), db)
+    }
+
+    fn count(db: &SqliteDb, sql: &str) -> i64 {
+        db.lock().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn the_sqlite_store_has_the_behaviour_of_every_store() {
+        use crate::session::behaviour as b;
+        b::round_trip_expiry_and_handle(&store().0);
+        b::a_handle_and_a_stored_hash_cannot_sign_in(&store().0);
+        b::the_51st_ends_the_oldest(&store().0);
+        b::expired_sessions_do_not_count_against_the_bound(&store().0);
+        b::last_used_is_written_at_most_once_an_hour(&store().0);
+    }
+
+    #[test]
+    fn the_table_holds_the_hash_of_the_cookie_and_the_cookie_is_nowhere_in_it() {
+        let (s, db) = store();
+        let a = s.create(UserId::new("alice"), 100, 1_000_000).unwrap();
+        let conn = db.lock().unwrap();
+        let (hash, handle): (String, String) = conn
+            .query_row("SELECT id_hash, handle FROM login_sessions", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(hash, crate::hashing::sha256_hex(a.id.0.as_bytes()));
+        assert_ne!(hash, a.id.0);
+        assert_eq!(handle, a.handle);
+        // No value of any column, read as text, contains the id: nothing a cookie could carry is in the file.
+        let all: String = conn
+            .query_row(
+                "SELECT id_hash || '|' || handle || '|' || user || '|' || created_at || '|' || expires_at || '|' || last_used_at \
+                 FROM login_sessions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!all.contains(&a.id.0), "{all}");
+        // And the old table's name is not there to be mistaken for this one.
+        let old: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old, 0);
+    }
+
+    #[test]
+    fn a_read_inside_the_hour_is_not_a_write() {
+        let (s, db) = store();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE writes (n INTEGER); \
+                 CREATE TRIGGER count_writes AFTER UPDATE ON login_sessions BEGIN INSERT INTO writes VALUES (1); END;",
+            )
+            .unwrap();
+        let a = s.create(UserId::new("alice"), 10_000, 1_000_000).unwrap();
+        for t in [10_001, 10_500, 13_000, 13_599] {
+            s.get(&a.id, t).unwrap().unwrap();
+        }
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM writes"), 0);
+        s.get(&a.id, 13_600).unwrap().unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM writes"), 1);
+        s.get(&a.id, 13_601).unwrap().unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM writes"), 1);
+    }
+
+    #[test]
+    fn creating_removes_a_bounded_number_of_expired_rows_and_never_a_live_one() {
+        let (s, db) = store();
+        {
+            let conn = db.lock().unwrap();
+            for i in 0..150 {
+                conn.execute(
+                    "INSERT INTO login_sessions VALUES (?1, ?2, 'carol', 1, 50, 1)",
+                    params![format!("h{i}"), format!("handle{i}")],
+                )
+                .unwrap();
+            }
+        }
+        let live = s.create(UserId::new("bob"), 10, 1_000_000).unwrap();
+        // Dropped 100 of the 150 that expired (at 50) when a sign-in at 100 comes: not before.
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM login_sessions WHERE expires_at <= 50"
+            ),
+            150
+        );
+        let next = s.create(UserId::new("bob"), 100, 1_000_000).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM login_sessions WHERE expires_at <= 50"
+            ),
+            50
+        );
+        let third = s.create(UserId::new("bob"), 101, 1_000_000).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM login_sessions WHERE expires_at <= 50"
+            ),
+            0
+        );
+        for x in [&live, &next, &third] {
+            assert!(s.get(&x.id, 102).unwrap().is_some());
+        }
+    }
+
+    #[test]
+    fn the_bound_holds_in_the_table_after_many_sign_ins() {
+        let (s, db) = store();
+        for i in 0..(SESSIONS_PER_ACCOUNT_MAX as u64 * 2 + 3) {
+            s.create(UserId::new("alice"), 100 + i, 1_000_000).unwrap();
+            s.create(UserId::new("bob"), 100 + i, 1_000_000).unwrap();
+        }
+        for who in ["alice", "bob"] {
+            let n: i64 = db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM login_sessions WHERE user = ?1",
+                    params![who],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, SESSIONS_PER_ACCOUNT_MAX as i64, "{who}");
+        }
+    }
+
+    #[test]
+    fn the_old_table_is_dropped_once_with_its_rows_counted_and_a_second_start_does_nothing() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
+                 INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 4000000000), ('plain-id-2', 'alice', 11, 4000000000), ('plain-id-3', 'bob', 12, 5);",
+            )
+            .unwrap();
+        let first = SqliteAccountStore::new(db.clone()).unwrap();
+        assert_eq!(first.migration().old_sessions_removed, 3);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'login_sessions'"
+            ),
+            1
+        );
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM login_sessions"), 0);
+        // The same file opened again, by every store: nothing to do and nothing to say.
+        assert_eq!(
+            SqliteAccountStore::new(db.clone())
+                .unwrap()
+                .migration()
+                .old_sessions_removed,
+            0
+        );
+        let s = SqliteSessionStore::new(db.clone()).unwrap();
+        // The old ids are not sessions, in whatever form.
+        for id in ["plain-id-1", "plain-id-2", "plain-id-3"] {
+            assert!(s.get(&SessionId(id.into()), 20).unwrap().is_none());
+        }
+        let a = s.create(UserId::new("alice"), 30, 1_000).unwrap();
+        assert!(s.get(&a.id, 31).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_database_that_never_had_the_old_table_says_nothing_to_remove() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        assert_eq!(
+            SqliteAccountStore::new(db)
+                .unwrap()
+                .migration()
+                .old_sessions_removed,
+            0
+        );
     }
 }

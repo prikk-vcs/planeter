@@ -240,7 +240,10 @@ impl AccountService {
             if changed == 0 {
                 return Ok(Some(AccountError::NoSuchAccount));
             }
-            let ended = conn.execute("DELETE FROM sessions WHERE user = ?1", params![handle])?;
+            let ended = conn.execute(
+                "DELETE FROM login_sessions WHERE user = ?1",
+                params![handle],
+            )?;
             insert_event(
                 conn,
                 &AccountEvent::typed(
@@ -371,7 +374,7 @@ impl AccountService {
             if changed == 0 {
                 return Ok(None);
             }
-            conn.execute("DELETE FROM sessions WHERE user = ?1", params![handle])?;
+            conn.execute("DELETE FROM login_sessions WHERE user = ?1", params![handle])?;
             insert_event(
                 conn,
                 &AccountEvent::typed(

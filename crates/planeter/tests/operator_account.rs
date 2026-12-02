@@ -1333,7 +1333,7 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
     {
         let db = w.db();
         let c = db.lock().unwrap();
-        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE sessions;").unwrap();
+        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions;").unwrap();
         c.execute_batch(
             "CREATE TABLE accounts (user TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT, password_hash TEXT);
              CREATE TABLE tokens (hash TEXT PRIMARY KEY, user TEXT NOT NULL, access TEXT NOT NULL, repos TEXT, expires_at INTEGER);
@@ -1355,9 +1355,21 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
         let o = w.op(&args, None);
         assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
     }
-    // The old token and the old session are what they were (the session ended by the disable, as asked).
+    // The old token is what it was. The old session is not: the table that held its id in plain text is gone (RFC 014 Amendment 2, A),
+    // whatever the command was, and the disable ended every session of the account in the table that replaced it.
     let db = w.db();
     let c = db.lock().unwrap();
+    let old_table: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        old_table, 0,
+        "the table of plain ids is dropped at the first start"
+    );
     let tokens: i64 = c.query_row("SELECT COUNT(*) FROM tokens WHERE hash = 'h1' AND id IS NOT NULL AND name = '(created before 0.10.0)'", [], |r| r.get(0)).unwrap();
     assert_eq!(
         tokens, 1,

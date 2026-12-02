@@ -300,7 +300,7 @@ fn disabling_ends_the_accounts_sessions_in_the_same_transaction_and_a_failure_ch
     db.lock()
         .unwrap()
         .execute_batch(
-            "CREATE TRIGGER refuse_session_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            "CREATE TRIGGER refuse_session_delete BEFORE DELETE ON login_sessions BEGIN SELECT RAISE(ABORT, 'refused'); END;",
         )
         .unwrap();
     assert!(accounts.disable(&alice(), "x", 1).is_err());

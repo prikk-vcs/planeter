@@ -110,6 +110,16 @@ pub fn lines(s: &ProviderSettings, t: &T) -> Vec<String> {
     out
 }
 
+/// The start-up line that says the sign-ins of the old table ended (RFC 014 Amendment 2, A): **a count**, and nothing that names a person or
+/// a cookie. `None` when there were none (a new file, or a second start): the line is said once.
+pub fn old_sessions_line(removed: usize, t: &T) -> Option<String> {
+    (removed > 0).then(|| {
+        t.msg(Key::SessionsLineOldEnded)
+            .n(u64::try_from(removed).unwrap_or(u64::MAX))
+            .text()
+    })
+}
+
 /// Whether `PLANETER_LOCAL_PASSWORDS` says `off`: what the account commands read, to say that a password they set cannot be used to sign in
 /// on this server. (The server judges the whole setting at start-up and refuses a wrong one; a command only asks whether it is `off`.)
 pub fn passwords_are_off(env: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -132,6 +142,27 @@ mod tests {
 
     fn en() -> T {
         T::new(EN)
+    }
+
+    #[test]
+    fn the_line_about_the_old_sign_ins_is_a_count_in_both_languages_and_is_said_once() {
+        assert_eq!(
+            old_sessions_line(0, &en()),
+            None,
+            "nothing ended: nothing said"
+        );
+        let one = old_sessions_line(1, &en()).unwrap();
+        let many = old_sessions_line(42, &en()).unwrap();
+        assert_eq!(
+            one,
+            "1 sign-in from before this version ended: a sign-in is now kept in a form that cannot be used from the file."
+        );
+        assert!(
+            many.starts_with("42 sign-ins from before this version ended"),
+            "{many}"
+        );
+        let ja = old_sessions_line(42, &ja()).unwrap();
+        assert!(ja.contains("42") && ja.contains("ログイン"), "{ja}");
     }
 
     fn ja() -> T {

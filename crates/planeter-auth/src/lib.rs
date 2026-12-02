@@ -54,8 +54,8 @@ pub use oidc::{
 };
 pub use session::{
     InMemorySessionStore, SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN,
-    SESSION_TTL_SECS, Session, SessionId, SessionStore, random_token, session_hours_from,
-    tokens_match,
+    SESSION_TTL_SECS, SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId,
+    SessionStore, random_handle, random_token, session_hours_from, tokens_match,
 };
 pub use sqlite::{
     AccountsMigration, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,

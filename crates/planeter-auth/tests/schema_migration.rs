@@ -221,9 +221,15 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
             .map(|r| r[..5].to_vec())
             .collect::<Vec<_>>()
     );
-    // Sessions and links are byte for byte what they were.
-    assert_eq!(dump(&path, "sessions", "id"), before_sessions);
+    // Links are byte for byte what they were. **Sessions are the one thing that is not kept** (RFC 014 Amendment 2, A): the table that held
+    // the cookies' own values in plain text is gone, with its rows, which the report counts; the table that replaced it is empty; so
+    // nobody's old cookie is a session, and no plain id is left in the file.
     assert_eq!(dump(&path, "oidc_links", "subject"), before_links);
+    assert_eq!(report.old_sessions_removed, before_sessions.len());
+    assert_eq!(before_sessions.len(), 1);
+    assert!(!tables(&path).contains(&"sessions".to_owned()));
+    assert!(tables(&path).contains(&"login_sessions".to_owned()));
+    assert!(dump(&path, "login_sessions", "rowid").is_empty());
 
     // Existing tokens still authenticate (the live one) and an expired one is still refused; existing passwords still verify.
     let auth = Authenticator::new(
@@ -274,7 +280,7 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
     let all = [
         "accounts",
         "tokens",
-        "sessions",
+        "login_sessions",
         "oidc_links",
         "ssh_keys",
         "account_events",

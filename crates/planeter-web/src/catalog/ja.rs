@@ -2743,6 +2743,10 @@ pub const CATALOG: &[Entry] = &[
         "ログイン中の状態は {count} 時間続きます。",
     ),
     msg(
+        "sessions.line.old_ended",
+        "このバージョンより前のログイン {count} 件を終了しました。ログインは、ファイルからは使えない形で保存されるようになりました。",
+    ),
+    msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS は on か off にしてください。今の値は {value} です。on か off にするか、設定を外してください。",
     ),
