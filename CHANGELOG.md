@@ -3,7 +3,20 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [Unreleased] — sign-ins are kept as hashes, and everybody signs in once more
+## [Unreleased] — a person's own pages begin with their tokens, and sign-ins are kept as hashes
+
+**A person can make and revoke their own tokens, on their own page.** Signed in with a browser, open **Your account** (a new link in the header) and **Tokens** (`/account/tokens`). The page lists the tokens you have that have not ended (name, scope, when it was made, about when it was last used, when it ends) with **Revoke**, and has a form to make one: a **name** (1 to 60 characters), a **scope** (`read-only`, `write`, `full`, in the words the operator's command uses) and a number of **days** (1 to 365, 90 offered; a token always ends). The token reaches everything you can reach, narrowed by its scope; **a token limited to chosen repositories is not built yet.** The token is **shown once**, in the answer to the form, never again; only its hash is kept.
+
+- **Making a token needs a sign-in of the last 15 minutes.** With an older one the page shows no form and a link, **Sign in again**, which brings you back to the page (the place to come back to is one of a fixed list the program names, never a value of the request). What this proves, said exactly: that you signed in to planeter in the last 15 minutes, which defeats a stolen old sign-in; it does **not** prove that your provider asked for your password again. Revoking and the list need no new sign-in.
+- **No token of any scope can open these pages** (and so no token can make or revoke a token): the pages answer a person with a browser and nothing else. Every response under `/account` carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- **Ten uses of the form an hour, per account.** A refused attempt counts; the eleventh says when to try again.
+- **`planeter operator token create` now refuses a name an unexpired token of the account already has** ("A token with this name already exists. Choose another name.", exit 1), and so does the page: a form sent twice makes one token. Tokens that already share a name are not touched, and the name of a token that has ended can be used again. If a script of yours made two tokens of one name, the second now fails.
+- **`account` is a word of the server's.** A handle `account` is refused from now on, as the other words of the server's pages are. An account that already has that handle is **not renamed**: `planeter operator account list --check` reports it.
+- **Each act is in the account's log**, as made by the person themselves (`by: self`), never with the token.
+- **Not in this release's pages:** a password page, a page of your sign-ins and a page of your log (the next package); no JSON interface for any of it (these pages answer a browser's session only).
+- **Japanese:** the new messages (about forty, all on the tokens page and its link) are **not yet read by a reviewer**.
+
+### Sign-ins are kept as hashes, and everybody signs in once more
 
 **One sign-in for everybody at the first start.** Every person who is signed in when the server is upgraded signs in once more: the server used to keep each sign-in's cookie value itself in its database, in plain text, and now keeps only a hash of it (SHA-256) in a new table, `login_sessions`, so that a copy of the database file (a backup, a stolen disk) cannot be used to sign in as anyone. The old table is dropped at the first start with its rows, the database file is rewritten once (`VACUUM`) so that none of the old values stays in it, and the start-up line says how many sign-ins ended ("{count} sign-ins from before this version ended: …"), once.
 
