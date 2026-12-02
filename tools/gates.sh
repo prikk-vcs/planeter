@@ -18,7 +18,7 @@
 #   commit   a developer before pushing, **where the developer is** (no worktree, incremental builds on; it prints the versions of the tools it can see
 #            and refuses nothing): fmt, floor-check, pin-check, clippy,
 #            and `cargo test -p …` for the crates the diff touches (the whole workspace when `Cargo.toml`, `Cargo.lock`, `tools/`, `.github/`
-#            or the `Dockerfile` changed). The crates' dependents are not run here: CI runs the whole workspace on the pushed commit.
+#            or the `Dockerfile` changed; **except `tools/i18n-sheet/`, which is its own package, `planeter-i18n-sheet`, and nothing wider**: IS-82). The crates' dependents are not run here: CI runs the whole workspace on the pushed commit.
 #   review   the architect, or a team member, on someone else's commit: **reads CI for that exact commit first** (`gh`) and refuses to go on
 #            unless it is complete and green (`--no-ci` says so loudly), then runs what CI cannot: the workspace tests **with prikk** once
 #            (`--runs N` for more), cargo-deny and cargo-audit on a **freshly fetched** advisory database (the tools pinned as the workflows
@@ -297,6 +297,9 @@ case "$tier" in
       # file in the diff adds it (it failed CI once on an intermediate commit that the tier had passed).
       case "$f" in crates/*/src/catalog/*.rs | crates/*/locales/*) reads_catalogs=1 ;; esac
       case "$f" in
+        # IS-82: the sheet tool's own directory (its data, its source, its tests) is the package `planeter-i18n-sheet` and nothing wider: a
+        # message's context line (`data/contexts.tsv`) is touched by every package that adds a message, and only that package's tests read it.
+        tools/i18n-sheet/*) case " $pkgs " in *" -p planeter-i18n-sheet "*) ;; *) pkgs="$pkgs -p planeter-i18n-sheet" ;; esac ;;
         Cargo.toml | Cargo.lock | tools/* | .github/* | Dockerfile | rust-toolchain*) whole=1 ;;
         crates/*/*)
           c=${f#crates/}; c=${c%%/*}

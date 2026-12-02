@@ -103,6 +103,20 @@ if rustup toolchain list 2> /dev/null | grep -q "^$pin-"; then
   out=$(gates --tier commit --plan)
   contains "commit plan (IS-80): a locale file adds it too" "-p planeter-i18n-sheet" "$out"
   rm -rf "$r/crates/webx"
+  # IS-82: the sheet tool's own directory is its own package and nothing wider; any other path under tools/ is still the whole workspace
+  mkdir -p "$r/tools/i18n-sheet/data"
+  echo "x" > "$r/tools/i18n-sheet/data/contexts.tsv"
+  out=$(gates --tier commit --plan)
+  contains "commit plan (IS-82): a context line is the sheet tool's tests" "cargo test --locked --no-fail-fast -p planeter-i18n-sheet" "$out"
+  absent "commit plan (IS-82): ...and not the workspace" "--workspace --locked --no-fail-fast" "$out"
+  rm "$r/tools/i18n-sheet/data/contexts.tsv"
+  echo "# a comment" >> "$r/tools/gates.sh"
+  out=$(gates --tier commit --plan)
+  contains "commit plan (IS-82): a change of the gate script is still the whole workspace" "cargo test --workspace --locked --no-fail-fast" "$out"
+  echo "x" > "$r/tools/i18n-sheet/data/contexts.tsv"
+  out=$(gates --tier commit --plan)
+  contains "commit plan (IS-82): the sheet's data with the gate script is the whole workspace" "cargo test --workspace --locked --no-fail-fast" "$out"
+  git -C "$r" checkout -q -- tools/gates.sh; rm -rf "$r/tools/i18n-sheet"
   # --- the docs tier (RFC 010 Amendment 2, principle 7): only for a diff of documents, on the evidence of a commit; a fourth tier that is not a release
   (cd "$r" && mkdir -p rfcs && echo r > rfcs/x.md && echo c > CHANGELOG.md && echo m > README.md && echo o > ROADMAP.md && git add -A && git commit -qm docs-more)
   docs_more=$(git -C "$r" rev-parse HEAD)
