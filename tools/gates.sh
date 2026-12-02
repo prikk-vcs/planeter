@@ -15,13 +15,16 @@
 # exit status and wall time (and CPU-seconds, read from the scope's `cpu.stat` as a difference around each step, and the scope's `memory.peak`
 # so far, when cgroup v2 allows). Its exit status is the first failing step's, after the cleanup.
 #
-#   commit   a developer before pushing, **where the developer is** (no worktree, incremental builds on): fmt, floor-check, pin-check, clippy,
+#   commit   a developer before pushing, **where the developer is** (no worktree, incremental builds on; it prints the versions of the tools it can see
+#            and refuses nothing): fmt, floor-check, pin-check, clippy,
 #            and `cargo test -p …` for the crates the diff touches (the whole workspace when `Cargo.toml`, `Cargo.lock`, `tools/`, `.github/`
 #            or the `Dockerfile` changed). The crates' dependents are not run here: CI runs the whole workspace on the pushed commit.
 #   review   the architect, or a team member, on someone else's commit: **reads CI for that exact commit first** (`gh`) and refuses to go on
 #            unless it is complete and green (`--no-ci` says so loudly), then runs what CI cannot: the workspace tests **with prikk** once
 #            (`--runs N` for more), cargo-deny and cargo-audit on a **freshly fetched** advisory database (the tools pinned as the workflows
-#            pin them, installed once per machine into `.git-exclude/tmp/gate-tools/`), the sheet step (**it needs no file**: it generates a Japanese
+#            pin them, installed once per machine into `.git-exclude/tmp/gate-tools/`; **every tool the evidence relies on is named in the log with its
+#            version and the path it resolved to, compared WHOLE with the pin of the gated commit, and a tool that is not the pin, or a prikk below the
+#            floor of the gated commit, or none, stops the tier with one sentence**: IS-79), the sheet step (**it needs no file**: it generates a Japanese
 #            sheet from the worktree's live catalogs into the run's scratch and checks it; `--sheet FILE` ADDS a check of that file, reported as "the
 #            supplied sheet does not match the catalogs" and never as a failing step of the commit), and what the change touches (the diff of
 #            `--base`, default `REV^`, to `REV`): `doc` when documents, public items or a `Cargo.toml` changed; the 1.89.0 check and the publish
@@ -55,7 +58,9 @@
 # steps run the commit's own files in the worktree this run made.
 #
 # `GATES_SELF_TEST_STEPS=FILE` replaces the tier's step list with the lines `name<TAB>command` of FILE (and skips the compiler check and the tools):
-# it is how this script's own tests (`tools/tests/gates.sh`) show the cleanup without building anything.
+# it is how this script's own tests (`tools/tests/gates.sh`) show the cleanup without building anything. `GATES_SELF_TEST_TOOLS=1` brings the tools back
+# in that mode, with `GATES_TOOLS_ROOT` for where the pins are installed and `GATES_ADVISORY_DB_URL` for the database: the tests of the tool checks use
+# stand-in tools, a stand-in `cargo install` and a local repository, so that nothing is installed and nothing goes over the network.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -176,6 +181,22 @@ check_prikk() {
   else
     say "tool: prikk $pv ($pp) is above the floor $floor and below CI's ${ci_v:-(unreadable)}: the run is evidence for this version only"
   fi
+}
+# The commit tier looks and refuses nothing: it does not run the supply-chain tools and stays light.
+look_at_tools() {
+  check_prikk look
+  for spec in $(tool_pins); do
+    t=${spec%%=*} v=${spec#*=}
+    # (where the review and release tiers find them: the directory they install the pins into comes first)
+    tp=$(PATH="${GATES_TOOLS_ROOT:-$repo/.git-exclude/tmp/gate-tools}/bin:$PATH" command -v "$t" 2> /dev/null) || tp=""
+    if [ -z "$tp" ]; then
+      say "tool: $t: not installed here (the commit tier does not run it; the pin is $v)"
+      continue
+    fi
+    tv=$(tool_version "$tp")
+    if version_is "$tv" "$v"; then say "tool: $t $tv ($tp), the pin"; else say "tool: $t ${tv:-unreadable} ($tp), not the pin $v (the commit tier does not run it; the review and release tiers refuse it)"; fi
+    note_tool "$t ${tv:-unreadable}"
+  done
 }
 
 say "running from a snapshot of tools/gates.sh ($(sha256sum "$0" | cut -d' ' -f1))"
@@ -364,6 +385,7 @@ print_header() {
 }
 print_header
 if [ "$plan_only" = 1 ]; then rm -f "$PLAN"; exit 0; fi
+if [ "$tier" = commit ]; then look_at_tools; fi
 
 work="$repo"
 FRESH=0
@@ -582,6 +604,7 @@ if [ "$tier" != commit ] && { [ -z "$selftest" ] || [ -n "${GATES_SELF_TEST_TOOL
       version_is "$found" "$v" || die "refused: $t is ${found:-not found}${tp:+ ($tp)} and the pin of the workflows is $v; the gate installed the pin into $tools_root/bin and the tool first on PATH is still not it: remove the wrong one, or install the pin by hand with cargo install $t --version $v --locked --root $tools_root, and run the tier again. Nothing was started."
     fi
     say "tool: $t $found ($tp), the pin"
+    note_tool "$t $found"
   done
   check_prikk strict
   git clone -q --depth 1 "${GATES_ADVISORY_DB_URL:-https://github.com/RustSec/advisory-db.git}" "$GATES_ADVDB" || die "cannot fetch the advisory database"
@@ -637,7 +660,7 @@ while IFS="$(printf '\t')" read -r name cmd; do
 done < "$PLAN"
 
 echo
-say "result: tier $tier_name, commit $short, compiler ${pinned:-none}"
+say "result: tier $tier_name, commit $short, compiler ${pinned:-none}${TOOLS_SEEN:+; tools: $TOOLS_SEEN}"
 printf '%-24s %6s %8s %9s %12s\n' step exit "wall s" "CPU s" "peak MiB*"
 awk -F'\t' '{printf "%-24s %6s %8s %9s %12s\n", $1, $2, $3, $4, $5; w+=$3; if ($4 != "-") c+=$4} END {printf "%-24s %6s %8d %9d\n", "total", "", w, c}' "$RESULTS"
 say "* peak MiB is the scope's memory.peak so far (it includes page cache); CPU s is the scope's cpu.stat difference around the step"

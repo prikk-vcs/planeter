@@ -525,6 +525,7 @@ contains "...it names cargo-audit the same way" "tool: cargo-audit 0.23.0 ($troo
 contains "...it names the prikk first on PATH, with its path, and says it is the floor" "tool: prikk 0.60.0 ($stub/prikk), the floor; CI runs 0.60.0" "$out"
 absent "...and it installs nothing" "installing" "$out"
 check "...(nothing was installed)" "0" "$(installs)"
+contains "...and the result line carries the versions" "tools: cargo-audit 0.23.0, cargo-deny 0.20.2, prikk 0.60.0" "$out"
 check "...and it cleaned up" "$start" "$(state)"
 
 # older, and newer, are not accepted: the pin is installed once and the tool is checked again
@@ -595,6 +596,7 @@ check "...and it cleaned up" "$start" "$(state)"
 out=$(T_PRIKK=0.61.0 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
 check "prikk: above the floor (0.61.0): allowed" "0" "$rc"
 contains "...and said, with CI's version" "prikk 0.61.0 ($stub/prikk) is above the floor 0.60.0 and above CI's 0.60.0: the run is evidence for this version only" "$out"
+contains "...and the result line says the version" "prikk 0.61.0" "$out"
 out=$(T_PRIKK=banana tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
 check "prikk: a version that is not N.N.N: refused" "2" "$rc"
 contains "...saying so" "not a version N.N.N" "$out"
@@ -608,6 +610,16 @@ else
 fi
 out=$(T_PRIKK=0.59.0 tgates "$stub" --tier release --commit "$tools_commit" --sheet "$osheet" --no-ci); rc=$?
 check "prikk: the release tier refuses a prikk below the floor too" "2" "$rc"
+
+# the commit tier looks and refuses nothing (it does not run the supply-chain tools, and installs nothing)
+: > "$tmp/install.log"; put_tool cargo-audit "cargo-audit-audit 0.22.2"
+out=$(T_PRIKK=0.59.0 tgates "$stub" --tier commit); rc=$?
+check "commit tier: a prikk below the floor and a tool that is not the pin do not stop it" "0" "$rc"
+contains "...it names the prikk and says it is below the floor" "tool: prikk 0.59.0 ($stub/prikk) is BELOW the floor 0.60.0" "$out"
+contains "...it names a tool that is not the pin, and says what that means" "tool: cargo-audit 0.22.2 ($troot/bin/cargo-audit), not the pin 0.23.0 (the commit tier does not run it" "$out"
+absent "...it installs nothing" "installing" "$out"
+check "...(nothing was installed)" "0" "$(installs)"
+contains "...and the result line carries the versions it saw" "tools: prikk 0.59.0" "$out"
 
 # --- the commit tier makes no worktree
 use_steps 'one\techo in place\n'
