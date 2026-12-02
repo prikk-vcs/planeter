@@ -668,3 +668,80 @@ async fn the_page_is_in_both_languages() {
     .await;
     assert!(r.body.contains("整数"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_page_and_the_operators_command_are_one_function() {
+    // The pairs the handoff names (decision 8 and Amendment 2, D 1): the page makes a token through `AccountService::create_token_for`, the
+    // function `planeter operator token create` calls, so a name the page took is a name the command is refused, and the other way round; and a
+    // token the command made is listed on the page in the words of the command's own `token list` (`account_words::scope_word`).
+    let w = world("tokens_one_function_pairs");
+    let s = Caller::Session(sign_in(&w, "alice"));
+    let body = form(&[("name", "from-page"), ("scope", "write"), ("days", "30")]);
+    assert_eq!(
+        send(
+            &w,
+            request("POST", "/account/tokens", &s, Some(&body), None)
+        )
+        .await
+        .status,
+        200
+    );
+    let again = w.service.create_token_for(
+        TokenSpec {
+            handle: "alice",
+            hash: planeter_auth::TokenHash("operator-1".to_owned()),
+            name: "from-page",
+            access: ScopeAccess::Write,
+            repos: &[],
+            expires_at: NOW + 1000,
+        },
+        planeter_auth::EventBy::Operator,
+        NOW,
+    );
+    assert!(
+        matches!(
+            again,
+            Err(planeter_auth::AccountError::Token(
+                planeter_auth::TokenError::NameTaken
+            ))
+        ),
+        "{again:?}"
+    );
+    w.service
+        .create_token_for(
+            TokenSpec {
+                handle: "alice",
+                hash: planeter_auth::TokenHash("operator-2".to_owned()),
+                name: "from-command",
+                access: ScopeAccess::Full,
+                repos: &[],
+                expires_at: NOW + 40 * 86_400,
+            },
+            planeter_auth::EventBy::Operator,
+            NOW,
+        )
+        .unwrap();
+    let page = send(&w, request("GET", "/account/tokens", &s, None, None)).await;
+    assert!(page.body.contains("from-command"));
+    let name_taken_by_command = form(&[
+        ("name", "from-command"),
+        ("scope", "read-only"),
+        ("days", "5"),
+    ]);
+    let r = send(
+        &w,
+        request(
+            "POST",
+            "/account/tokens",
+            &s,
+            Some(&name_taken_by_command),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 422, "the command's name is taken on the page");
+    // The two events differ only in who did it.
+    let created = events(&w, "token_created");
+    let by: Vec<&str> = created.iter().map(|e| e.1.as_str()).collect();
+    assert_eq!(by, ["self", "operator"]);
+}
