@@ -100,6 +100,15 @@ pub struct Session {
     pub last_used_at: u64,
 }
 
+/// One live session as a list shows it: **no id, only the handle** (a store has no id to give).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionListing {
+    pub handle: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub last_used_at: u64,
+}
+
 /// Persistence of sessions (in-memory now; SQLite in [`crate::sqlite`]).
 pub trait SessionStore: Send + Sync {
     /// Create a session for `user` valid until `expires_at`.
@@ -108,6 +117,13 @@ pub trait SessionStore: Send + Sync {
     fn get(&self, id: &SessionId, now_unix: u64) -> Result<Option<Session>>;
     /// Destroy a session (logout).
     fn delete(&self, id: &SessionId) -> Result<()>;
+    /// The live sessions of `user` at `now`, **newest first** (by `created_at`), at most [`SESSIONS_PER_ACCOUNT_MAX`].
+    fn list(&self, user: &UserId, now_unix: u64) -> Result<Vec<SessionListing>>;
+    /// End the session of `user` named by `handle`. **Scoped to the user**: another account's handle ends nothing, and the answer is the
+    /// same as for a handle that does not exist (`Ok(false)`); `Ok(true)` only when a session of `user` was ended.
+    fn delete_by_handle(&self, user: &UserId, handle: &str) -> Result<bool>;
+    /// End every session of `user` except the one whose [`SessionId::hash`] is `keep_id_hash`; returns how many ended.
+    fn delete_others(&self, user: &UserId, keep_id_hash: &str) -> Result<usize>;
     /// **The lifetime a new session is given, in seconds: the one value, from the one place** (RFC 014 D-13). Both sign-in paths use it for
     /// the session's expiry and for the cookie's `Max-Age`, so they cannot differ. A session that exists keeps the lifetime it was created
     /// with (its `expires_at` is stored).
@@ -243,6 +259,44 @@ impl SessionStore for InMemorySessionStore {
         Ok(())
     }
 
+    fn list(&self, user: &UserId, now_unix: u64) -> Result<Vec<SessionListing>> {
+        let rows = self.sessions.read().map_err(poisoned)?;
+        let mut mine: Vec<&Stored> = rows
+            .by_hash
+            .values()
+            .filter(|s| &s.user == user && s.expires_at > now_unix)
+            .collect();
+        mine.sort_by_key(|s| std::cmp::Reverse((s.created_at, s.seq)));
+        Ok(mine
+            .into_iter()
+            .take(SESSIONS_PER_ACCOUNT_MAX)
+            .map(|s| SessionListing {
+                handle: s.handle.clone(),
+                created_at: s.created_at,
+                expires_at: s.expires_at,
+                last_used_at: s.last_used_at,
+            })
+            .collect())
+    }
+
+    fn delete_by_handle(&self, user: &UserId, handle: &str) -> Result<bool> {
+        let mut rows = self.sessions.write().map_err(poisoned)?;
+        let found = rows
+            .by_hash
+            .iter()
+            .find(|(_, s)| &s.user == user && tokens_match(&s.handle, handle))
+            .map(|(h, _)| h.clone());
+        Ok(found.is_some_and(|h| rows.by_hash.remove(&h).is_some()))
+    }
+
+    fn delete_others(&self, user: &UserId, keep_id_hash: &str) -> Result<usize> {
+        let mut rows = self.sessions.write().map_err(poisoned)?;
+        let before = rows.by_hash.len();
+        rows.by_hash
+            .retain(|h, s| &s.user != user || h == keep_id_hash);
+        Ok(before - rows.by_hash.len())
+    }
+
     fn ttl_secs(&self) -> u64 {
         self.ttl.unwrap_or(SESSION_TTL_SECS)
     }
@@ -353,6 +407,109 @@ pub(crate) mod behaviour {
         assert!(old.iter().all(|o| s.get(&o.id, 1_002).unwrap().is_none()));
     }
 
+    /// `list` shows the account's live sessions, newest first, with their handles and times, and nobody else's, and not an expired one.
+    pub(crate) fn list_is_the_accounts_live_sessions_newest_first(s: &dyn SessionStore) {
+        let alice = UserId::new("alice");
+        let first = s.create(alice.clone(), 100, 10_000).unwrap();
+        let second = s.create(alice.clone(), 200, 10_000).unwrap();
+        let third = s.create(alice.clone(), 300, 10_000).unwrap();
+        let short = s.create(alice.clone(), 150, 400).unwrap();
+        let _bobs = s.create(UserId::new("bob"), 250, 10_000).unwrap();
+        let handles = |now: u64| {
+            s.list(&alice, now)
+                .unwrap()
+                .into_iter()
+                .map(|l| l.handle)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            handles(350),
+            vec![
+                third.handle.clone(),
+                second.handle.clone(),
+                short.handle.clone(),
+                first.handle.clone()
+            ],
+            "newest first, only alice's"
+        );
+        assert_eq!(
+            handles(400),
+            vec![
+                third.handle.clone(),
+                second.handle.clone(),
+                first.handle.clone()
+            ],
+            "an expired one is not listed"
+        );
+        let one = &s.list(&alice, 400).unwrap()[2];
+        assert_eq!(
+            (one.created_at, one.expires_at, one.last_used_at),
+            (100, 10_000, 100)
+        );
+        assert!(s.list(&UserId::new("nobody"), 400).unwrap().is_empty());
+        // At most fifty are listed: the bound keeps it so, and the list does not show more.
+        let carol = UserId::new("carol");
+        for i in 0..(SESSIONS_PER_ACCOUNT_MAX as u64 + 5) {
+            s.create(carol.clone(), 1_000 + i, 100_000).unwrap();
+        }
+        let listed = s.list(&carol, 2_000).unwrap();
+        assert_eq!(listed.len(), SESSIONS_PER_ACCOUNT_MAX);
+        assert!(
+            listed
+                .windows(2)
+                .all(|w| w[0].created_at >= w[1].created_at)
+        );
+    }
+
+    /// `delete_by_handle` ends the account's own session by its handle, and **another account's handle ends nothing**, answering as an
+    /// unknown handle does.
+    pub(crate) fn a_handle_ends_only_the_holders_own_session(s: &dyn SessionStore) {
+        let alice = UserId::new("alice");
+        let bob = UserId::new("bob");
+        let a = s.create(alice.clone(), 100, 10_000).unwrap();
+        let a2 = s.create(alice.clone(), 101, 10_000).unwrap();
+        let b = s.create(bob.clone(), 102, 10_000).unwrap();
+        // Alice names Bob's handle: nothing ends, and the answer is the one for a handle that does not exist.
+        let foreign = s.delete_by_handle(&alice, &b.handle).unwrap();
+        let unknown = s
+            .delete_by_handle(&alice, "no-such-handle-0123456")
+            .unwrap();
+        assert!(!foreign && !unknown);
+        assert_eq!(foreign, unknown, "the same answer");
+        assert!(s.get(&b.id, 200).unwrap().is_some(), "bob's session lives");
+        assert_eq!(s.list(&bob, 200).unwrap().len(), 1);
+        // The cookie's value is not a handle, and a handle is not a cookie's value.
+        assert!(!s.delete_by_handle(&alice, &a.id.0).unwrap());
+        assert!(s.get(&a.id, 200).unwrap().is_some());
+        // Her own handle ends her own session, and only that one.
+        assert!(s.delete_by_handle(&alice, &a.handle).unwrap());
+        assert!(s.get(&a.id, 200).unwrap().is_none());
+        assert!(s.get(&a2.id, 200).unwrap().is_some());
+        assert!(!s.delete_by_handle(&alice, &a.handle).unwrap(), "once");
+        assert!(s.get(&b.id, 200).unwrap().is_some());
+    }
+
+    /// `delete_others` ends every session of the account but the one named by its hash, and no other account's.
+    pub(crate) fn others_end_and_the_kept_one_and_other_accounts_stay(s: &dyn SessionStore) {
+        let alice = UserId::new("alice");
+        let mine: Vec<Session> = (0..4)
+            .map(|i| s.create(alice.clone(), 100 + i, 10_000).unwrap())
+            .collect();
+        let bob = s.create(UserId::new("bob"), 110, 10_000).unwrap();
+        let ended = s.delete_others(&alice, &mine[2].id.hash()).unwrap();
+        assert_eq!(ended, 3);
+        assert!(s.get(&mine[2].id, 200).unwrap().is_some(), "the kept one");
+        for gone in [0, 1, 3] {
+            assert!(s.get(&mine[gone].id, 200).unwrap().is_none(), "{gone}");
+        }
+        assert!(s.get(&bob.id, 200).unwrap().is_some(), "another account's");
+        assert_eq!(s.list(&alice, 200).unwrap().len(), 1);
+        // Naming a hash that is none of hers ends all of hers and still not Bob's.
+        assert_eq!(s.delete_others(&alice, "not-a-hash").unwrap(), 1);
+        assert!(s.get(&bob.id, 200).unwrap().is_some());
+        assert_eq!(s.delete_others(&alice, "not-a-hash").unwrap(), 0);
+    }
+
     /// `last_used_at` is written at most once an hour: not at a read inside the hour, at the first read after it.
     pub(crate) fn last_used_is_written_at_most_once_an_hour(s: &dyn SessionStore) {
         let a = s.create(UserId::new("alice"), 10_000, 1_000_000).unwrap();
@@ -366,18 +523,66 @@ pub(crate) mod behaviour {
     }
 }
 
+/// One `#[test]` per behaviour of [`behaviour`], in a module of its own for the store that `$make` makes (each test its own store), so that
+/// a failure names the behaviour **and** the store.
+#[cfg(test)]
+macro_rules! store_behaviour_tests {
+    ($module:ident, $make:expr) => {
+        mod $module {
+            use super::*;
+
+            #[test]
+            fn round_trip_expiry_and_handle() {
+                $crate::session::behaviour::round_trip_expiry_and_handle(&$make);
+            }
+
+            #[test]
+            fn a_handle_and_a_stored_hash_cannot_sign_in() {
+                $crate::session::behaviour::a_handle_and_a_stored_hash_cannot_sign_in(&$make);
+            }
+
+            #[test]
+            fn the_51st_ends_the_oldest() {
+                $crate::session::behaviour::the_51st_ends_the_oldest(&$make);
+            }
+
+            #[test]
+            fn expired_sessions_do_not_count_against_the_bound() {
+                $crate::session::behaviour::expired_sessions_do_not_count_against_the_bound(&$make);
+            }
+
+            #[test]
+            fn last_used_is_written_at_most_once_an_hour() {
+                $crate::session::behaviour::last_used_is_written_at_most_once_an_hour(&$make);
+            }
+
+            #[test]
+            fn list_is_the_accounts_live_sessions_newest_first() {
+                $crate::session::behaviour::list_is_the_accounts_live_sessions_newest_first(&$make);
+            }
+
+            #[test]
+            fn a_handle_ends_only_the_holders_own_session() {
+                $crate::session::behaviour::a_handle_ends_only_the_holders_own_session(&$make);
+            }
+
+            #[test]
+            fn others_end_and_the_kept_one_and_other_accounts_stay() {
+                $crate::session::behaviour::others_end_and_the_kept_one_and_other_accounts_stay(
+                    &$make,
+                );
+            }
+        }
+    };
+}
+#[cfg(test)]
+pub(crate) use store_behaviour_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_in_memory_store_has_the_behaviour_of_every_store() {
-        behaviour::round_trip_expiry_and_handle(&InMemorySessionStore::new());
-        behaviour::a_handle_and_a_stored_hash_cannot_sign_in(&InMemorySessionStore::new());
-        behaviour::the_51st_ends_the_oldest(&InMemorySessionStore::new());
-        behaviour::expired_sessions_do_not_count_against_the_bound(&InMemorySessionStore::new());
-        behaviour::last_used_is_written_at_most_once_an_hour(&InMemorySessionStore::new());
-    }
+    store_behaviour_tests!(in_memory, InMemorySessionStore::new());
 
     #[test]
     fn the_hash_is_sha256_hex_of_the_id_and_the_handle_is_random() {

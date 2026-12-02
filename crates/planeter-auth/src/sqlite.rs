@@ -19,8 +19,8 @@ use crate::events::EVENTS_SCHEMA;
 use crate::hashing::{PasswordHash, TokenHash};
 use crate::identity::{Account, AccountStore, AuthError, DisabledState, Result};
 use crate::session::{
-    SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionStore,
-    random_handle, random_token, tokens_match,
+    SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionListing,
+    SessionStore, random_handle, random_token, tokens_match,
 };
 
 const AUTH_SCHEMA: &str = "
@@ -1019,6 +1019,60 @@ impl SessionStore for SqliteSessionStore {
         Ok(())
     }
 
+    fn list(&self, user: &UserId, now_unix: u64) -> Result<Vec<SessionListing>> {
+        let conn = self.db.lock().map_err(be)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT handle, created_at, expires_at, last_used_at FROM login_sessions \
+                 WHERE user = ?1 AND expires_at > ?2 ORDER BY created_at DESC, rowid DESC LIMIT ?3",
+            )
+            .map_err(be)?;
+        let to_u = |n: i64| u64::try_from(n).unwrap_or(0);
+        stmt.query_map(
+            params![
+                user.as_str(),
+                i64::try_from(now_unix).unwrap_or(i64::MAX),
+                SESSIONS_PER_ACCOUNT_MAX as i64
+            ],
+            |r| {
+                Ok(SessionListing {
+                    handle: r.get(0)?,
+                    created_at: to_u(r.get(1)?),
+                    expires_at: to_u(r.get(2)?),
+                    last_used_at: to_u(r.get(3)?),
+                })
+            },
+        )
+        .map_err(be)?
+        .collect::<std::result::Result<_, _>>()
+        .map_err(be)
+    }
+
+    fn delete_by_handle(&self, user: &UserId, handle: &str) -> Result<bool> {
+        // Scoped to the user in the statement itself: another account's handle matches no row, as an unknown one does.
+        let n = self
+            .db
+            .lock()
+            .map_err(be)?
+            .execute(
+                "DELETE FROM login_sessions WHERE user = ?1 AND handle = ?2",
+                params![user.as_str(), handle],
+            )
+            .map_err(be)?;
+        Ok(n > 0)
+    }
+
+    fn delete_others(&self, user: &UserId, keep_id_hash: &str) -> Result<usize> {
+        self.db
+            .lock()
+            .map_err(be)?
+            .execute(
+                "DELETE FROM login_sessions WHERE user = ?1 AND id_hash <> ?2",
+                params![user.as_str(), keep_id_hash],
+            )
+            .map_err(be)
+    }
+
     fn ttl_secs(&self) -> u64 {
         self.ttl.unwrap_or(crate::session::SESSION_TTL_SECS)
     }
@@ -1050,15 +1104,7 @@ mod session_tests {
         db.lock().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
-    #[test]
-    fn the_sqlite_store_has_the_behaviour_of_every_store() {
-        use crate::session::behaviour as b;
-        b::round_trip_expiry_and_handle(&store().0);
-        b::a_handle_and_a_stored_hash_cannot_sign_in(&store().0);
-        b::the_51st_ends_the_oldest(&store().0);
-        b::expired_sessions_do_not_count_against_the_bound(&store().0);
-        b::last_used_is_written_at_most_once_an_hour(&store().0);
-    }
+    crate::session::store_behaviour_tests!(behaviour, store().0);
 
     #[test]
     fn the_table_holds_the_hash_of_the_cookie_and_the_cookie_is_nowhere_in_it() {
