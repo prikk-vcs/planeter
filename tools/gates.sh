@@ -125,9 +125,58 @@ die() { echo "gates: $*" >&2; exit 2; }
 # "cargo-audit-audit 0.23.0", "prikk 0.60.0"); it is compared WHOLE with the pin: `0.20.20` is not `0.20.2`, and a text that merely contains the pin is not it.
 tool_version() { "$1" --version 2> /dev/null | sed -n '1s/.*[[:space:]]//p'; }
 version_is() { [ -n "$1" ] && [ "$1" = "$2" ]; }
+is_triple() { printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; }
+# version_lt A B: A is below B (both N.N.N)
+version_lt() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
 # ---------------------------------------------------------------------------------------------------- the tools, read from the gated commit
-# What the commit being gated says (not the working tree): the pins of the gate tools (`ci.yml`).
+# What the commit being gated says (not the working tree): the pins of the gate tools (`ci.yml`), the floor of prikk (`MIN_PRIKK_VERSION`, as
+# planeter-floor-check reads it) and the prikk CI runs (`PRIKK_VERSION` of `ci.yml`).
 tool_pins() { git show "$sha:.github/workflows/ci.yml" 2> /dev/null | sed -n 's/.*cargo install \(cargo-[a-z]*\) --version \([0-9.]*\) .*/\1=\2/p' | sort -u; }
+read_floor() { git show "$sha:crates/planeter-prikk/src/cli.rs" 2> /dev/null | sed -n 's/^pub const MIN_PRIKK_VERSION[^=]*= *(\([0-9]*\), *\([0-9]*\), *\([0-9]*\)).*/\1.\2.\3/p' | head -1; }
+read_ci_prikk() { git show "$sha:.github/workflows/ci.yml" 2> /dev/null | sed -n 's/^ *PRIKK_VERSION: *"\([0-9][0-9.]*\)".*/\1/p' | head -1; }
+TOOLS_SEEN=""
+note_tool() { TOOLS_SEEN="${TOOLS_SEEN:+$TOOLS_SEEN, }$1"; }
+# The prikk first on PATH, which the tests that need it run with. strict (review, release): below the floor, or none, or unreadable is refused; above the
+# floor is allowed and said. look (commit): says what it sees and refuses nothing.
+check_prikk() {
+  mode=$1
+  floor=$(read_floor)
+  ci_v=$(read_ci_prikk)
+  pp=$(command -v prikk 2> /dev/null) || pp=""
+  if [ -z "$pp" ]; then
+    [ "$mode" = strict ] && die "refused: there is no prikk on PATH, and this tier runs the real tests with prikk ${floor:-(floor unreadable)} or later first on PATH; put it there and run the tier again. Nothing was started."
+    say "tool: prikk: none on PATH (the tests that need it skip)"
+    note_tool "prikk none"
+    return 0
+  fi
+  pv=$(tool_version "$pp")
+  if ! is_triple "$pv"; then
+    [ "$mode" = strict ] && die "refused: the prikk first on PATH ($pp) says '${pv:-nothing}' for --version, which is not a version N.N.N; put a real prikk first on PATH and run the tier again. Nothing was started."
+    say "tool: prikk '${pv:-nothing}' ($pp): not a version N.N.N"
+    note_tool "prikk unreadable"
+    return 0
+  fi
+  note_tool "prikk $pv"
+  if ! is_triple "$floor"; then
+    [ "$mode" = strict ] && die "refused: could not read MIN_PRIKK_VERSION from crates/planeter-prikk/src/cli.rs of $short, so the prikk $pv ($pp) cannot be compared with the floor. Nothing was started."
+    say "tool: prikk $pv ($pp); the floor of this commit could not be read"
+    return 0
+  fi
+  if version_lt "$pv" "$floor"; then
+    [ "$mode" = strict ] && die "refused: the prikk first on PATH is $pv ($pp), below the floor $floor of $short; put a prikk of $floor or later first on PATH and run the tier again. Nothing was started."
+    say "tool: prikk $pv ($pp) is BELOW the floor $floor of this commit (the review and release tiers refuse it; the tests that need prikk will refuse it too)"
+    return 0
+  fi
+  if [ "$pv" = "$floor" ]; then
+    say "tool: prikk $pv ($pp), the floor${ci_v:+; CI runs $ci_v}"
+  elif is_triple "$ci_v" && [ "$pv" = "$ci_v" ]; then
+    say "tool: prikk $pv ($pp) is above the floor $floor and is the prikk CI runs"
+  elif is_triple "$ci_v" && version_lt "$ci_v" "$pv"; then
+    say "tool: prikk $pv ($pp) is above the floor $floor and above CI's $ci_v: the run is evidence for this version only"
+  else
+    say "tool: prikk $pv ($pp) is above the floor $floor and below CI's ${ci_v:-(unreadable)}: the run is evidence for this version only"
+  fi
+}
 
 say "running from a snapshot of tools/gates.sh ($(sha256sum "$0" | cut -d' ' -f1))"
 
@@ -534,6 +583,7 @@ if [ "$tier" != commit ] && { [ -z "$selftest" ] || [ -n "${GATES_SELF_TEST_TOOL
     fi
     say "tool: $t $found ($tp), the pin"
   done
+  check_prikk strict
   git clone -q --depth 1 "${GATES_ADVISORY_DB_URL:-https://github.com/RustSec/advisory-db.git}" "$GATES_ADVDB" || die "cannot fetch the advisory database"
   say "advisory database: $(git -C "$GATES_ADVDB" log -1 --format='%H %cs')"
 fi

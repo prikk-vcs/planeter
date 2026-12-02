@@ -522,6 +522,7 @@ out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
 check "tools: at the pins and prikk at the floor, the tier goes on" "0" "$rc"
 contains "...it names cargo-deny, its version and the path it resolved to" "tool: cargo-deny 0.20.2 ($troot/bin/cargo-deny), the pin" "$out"
 contains "...it names cargo-audit the same way" "tool: cargo-audit 0.23.0 ($troot/bin/cargo-audit), the pin" "$out"
+contains "...it names the prikk first on PATH, with its path, and says it is the floor" "tool: prikk 0.60.0 ($stub/prikk), the floor; CI runs 0.60.0" "$out"
 absent "...and it installs nothing" "installing" "$out"
 check "...(nothing was installed)" "0" "$(installs)"
 check "...and it cleaned up" "$start" "$(state)"
@@ -584,6 +585,29 @@ out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
 check "tools: the pin is read from the gated commit, not the working tree (an edited ci.yml changes nothing)" "0" "$rc"
 check "...so nothing was installed" "0" "$(installs)"
 (cd "$r" && git checkout -q .github/workflows/ci.yml)
+
+# prikk: below the floor refused, at the floor and above it said, none or unreadable refused
+out=$(T_PRIKK=0.59.0 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "prikk: below the floor (0.59.0): refused, exit 2" "2" "$rc"
+contains "...saying the version, its path and the floor" "the prikk first on PATH is 0.59.0 ($stub/prikk), below the floor 0.60.0" "$out"
+absent "...and no step ran" "=== step: one" "$out"
+check "...and it cleaned up" "$start" "$(state)"
+out=$(T_PRIKK=0.61.0 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "prikk: above the floor (0.61.0): allowed" "0" "$rc"
+contains "...and said, with CI's version" "prikk 0.61.0 ($stub/prikk) is above the floor 0.60.0 and above CI's 0.60.0: the run is evidence for this version only" "$out"
+out=$(T_PRIKK=banana tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "prikk: a version that is not N.N.N: refused" "2" "$rc"
+contains "...saying so" "not a version N.N.N" "$out"
+if PATH="/usr/bin:/bin" command -v prikk > /dev/null 2>&1; then
+  echo "skip: no prikk on PATH: this machine has a prikk in /usr/bin or /bin"
+else
+  out=$(tgates "$stubnp" --tier release --commit "$tools_commit" --sheet "$osheet" --no-ci); rc=$?
+  check "prikk: none on PATH: the release tier refuses, exit 2" "2" "$rc"
+  contains "...saying there is no prikk" "there is no prikk on PATH" "$out"
+  check "...and it cleaned up" "$start" "$(state)"
+fi
+out=$(T_PRIKK=0.59.0 tgates "$stub" --tier release --commit "$tools_commit" --sheet "$osheet" --no-ci); rc=$?
+check "prikk: the release tier refuses a prikk below the floor too" "2" "$rc"
 
 # --- the commit tier makes no worktree
 use_steps 'one\techo in place\n'
