@@ -121,6 +121,17 @@ impl Authenticator {
         (!name.is_empty()).then(|| name.to_owned())
     }
 
+    /// Whether the account has a local password stored (a hash), **whether or not local passwords are on** (that is [`Authenticator::local_passwords`]).
+    /// `false` for an account with none, an unknown account and a store that cannot answer. It reveals nothing a signed-in person does not know
+    /// about themself: their own page uses it to say whether there is a password to change.
+    pub fn has_password(&self, user: &UserId) -> bool {
+        self.accounts
+            .get(user)
+            .ok()
+            .flatten()
+            .is_some_and(|a| a.password.is_some())
+    }
+
     /// The unauthenticated principal.
     pub fn anonymous(&self) -> Principal {
         Principal::Anonymous

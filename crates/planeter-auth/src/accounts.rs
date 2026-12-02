@@ -155,10 +155,16 @@ pub struct AccountService {
     reserved: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     /// The tokens a person may start making in an hour (the page's form; the operator's command is not counted).
     token_creations: Arc<crate::throttle::RateLimiter>,
+    /// The uses of the form that changes a password a person may start in an hour (its own count: not the tokens form's, and **not the
+    /// sign-in's throttle**, see [`AccountService::allow_password_form`]).
+    password_forms: Arc<crate::throttle::RateLimiter>,
 }
 
 /// How many times a person may use the form that makes a token in an hour, a failed attempt included.
 pub const TOKEN_CREATIONS_PER_HOUR: u32 = 10;
+/// How many times a person may use the form that changes their password in an hour, **a refused attempt included** (a wrong current password
+/// is an attempt). It is its own number, counted on its own, though it is the same ten as [`TOKEN_CREATIONS_PER_HOUR`]: two forms, two limits.
+pub const PASSWORD_FORM_USES_PER_HOUR: u32 = 10;
 
 impl AccountService {
     /// `hasher` makes the stored hash of a password (Argon2id in the server); `reserved` says whether a word belongs to the server (a path
@@ -177,6 +183,10 @@ impl AccountService {
                 TOKEN_CREATIONS_PER_HOUR,
                 std::time::Duration::from_secs(3600),
             )),
+            password_forms: Arc::new(crate::throttle::RateLimiter::new(
+                PASSWORD_FORM_USES_PER_HOUR,
+                std::time::Duration::from_secs(3600),
+            )),
         })
     }
 
@@ -185,6 +195,16 @@ impl AccountService {
     pub fn allow_token_creation(&self, handle: &str, now: u64) -> Result<(), u64> {
         self.token_creations
             .check(&handle.to_ascii_lowercase(), now)
+    }
+
+    /// Count one use of the form that changes the password of `handle` at `now`: `Err(seconds)` when the account has used it
+    /// [`PASSWORD_FORM_USES_PER_HOUR`] times in the last hour (the attempt is not counted then).
+    ///
+    /// **This is not the sign-in's throttle** (`LoginThrottle`, which locks an account's *sign-in* after consecutive failures). The form is
+    /// reached only by a person who is already signed in, and a wrong current password on it must not lock the real person out of signing in
+    /// (a thief of a session could otherwise do exactly that): the ten uses an hour bound the guessing, and nothing else is fed.
+    pub fn allow_password_form(&self, handle: &str, now: u64) -> Result<(), u64> {
+        self.password_forms.check(&handle.to_ascii_lowercase(), now)
     }
 
     /// Run `work` in one immediate transaction; `Ok(Some(e))` means the work **refused** before writing anything (the empty transaction
@@ -241,6 +261,20 @@ impl AccountService {
         by: EventBy,
         now: u64,
     ) -> Result<(), AccountError> {
+        self.set_password_keeping(handle, password, by, now, None)
+    }
+
+    /// [`AccountService::set_password`], **keeping one sign-in**: with `keep` (the [`crate::SessionId::hash`] of the session that makes the
+    /// change) every session of the account **but that one** ends, in the same transaction; the person is not signed out of the page they are
+    /// on. The event carries how many ended (the kept one is not among them). With `None` it is the operator's: all end.
+    pub fn set_password_keeping(
+        &self,
+        handle: &str,
+        password: &NormalizedPassword,
+        by: EventBy,
+        now: u64,
+        keep: Option<&str>,
+    ) -> Result<(), AccountError> {
         let hash = self.hasher.hash(password.as_str()).0;
         let at = i64::try_from(now).unwrap_or(i64::MAX);
         let kind = if by == EventBy::SelfService {
@@ -256,10 +290,16 @@ impl AccountService {
             if changed == 0 {
                 return Ok(Some(AccountError::NoSuchAccount));
             }
-            let ended = conn.execute(
-                "DELETE FROM login_sessions WHERE user = ?1",
-                params![handle],
-            )?;
+            let ended = match keep {
+                None => conn.execute(
+                    "DELETE FROM login_sessions WHERE user = ?1",
+                    params![handle],
+                )?,
+                Some(kept) => conn.execute(
+                    "DELETE FROM login_sessions WHERE user = ?1 AND id_hash <> ?2",
+                    params![handle, kept],
+                )?,
+            };
             insert_event(
                 conn,
                 &AccountEvent::typed(
@@ -272,6 +312,77 @@ impl AccountService {
             )?;
             Ok(None)
         })
+    }
+
+    /// End **one** other sign-in of `handle`, named by its public handle (`session_handle`), in one transaction with its event
+    /// (`session_ended`, one). **Scoped to the account in the statement itself**: a handle of another account, of a sign-in that has ended and one
+    /// that never was all match no row and answer `Ok(false)`, alike, with no event. `keep` (the [`crate::SessionId::hash`] of the sign-in
+    /// that asks) is never ended here: ending one's own sign-in is signing out, which is not this.
+    pub fn end_session(
+        &self,
+        handle: &str,
+        session_handle: &str,
+        keep: &str,
+        by: EventBy,
+        now: u64,
+    ) -> Result<bool, AccountError> {
+        let done = std::cell::Cell::new(false);
+        self.txn(|conn| {
+            let ended = conn.execute(
+                "DELETE FROM login_sessions WHERE user = ?1 AND handle = ?2 AND id_hash <> ?3",
+                params![handle, session_handle, keep],
+            )?;
+            if ended == 0 {
+                return Ok(None);
+            }
+            insert_event(
+                conn,
+                &AccountEvent::typed(
+                    handle,
+                    AccountEventKind::SessionEnded,
+                    by,
+                    &EventDetail::SignInsEnded(1),
+                    now,
+                ),
+            )?;
+            done.set(true);
+            Ok(None)
+        })?;
+        Ok(done.get())
+    }
+
+    /// End every sign-in of `handle` **but the one** whose [`crate::SessionId::hash`] is `keep`, with one event that says how many (none when
+    /// none ended). Returns that number.
+    pub fn end_other_sessions(
+        &self,
+        handle: &str,
+        keep: &str,
+        by: EventBy,
+        now: u64,
+    ) -> Result<usize, AccountError> {
+        let count = std::cell::Cell::new(0usize);
+        self.txn(|conn| {
+            let ended = conn.execute(
+                "DELETE FROM login_sessions WHERE user = ?1 AND id_hash <> ?2",
+                params![handle, keep],
+            )?;
+            if ended == 0 {
+                return Ok(None);
+            }
+            insert_event(
+                conn,
+                &AccountEvent::typed(
+                    handle,
+                    AccountEventKind::SessionEnded,
+                    by,
+                    &EventDetail::SignInsEnded(u32::try_from(ended).unwrap_or(u32::MAX)),
+                    now,
+                ),
+            )?;
+            count.set(ended);
+            Ok(None)
+        })?;
+        Ok(count.get())
     }
 
     /// Link an identity `(issuer, subject)` to an account. `Ok(true)` when the link was made, `Ok(false)` when it already was this

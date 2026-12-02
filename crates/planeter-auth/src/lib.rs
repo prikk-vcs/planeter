@@ -30,8 +30,8 @@ pub mod throttle;
 
 pub use accounts::{
     AccountDetail, AccountError, AccountList, AccountRow, AccountService, DISPLAY_NAME_MAX,
-    DisplayNameError, Granted, MadeToken, RepoRole, Revoked, SoleAdministrator,
-    TOKEN_CREATIONS_PER_HOUR, TokenSpec, check_display_name,
+    DisplayNameError, Granted, MadeToken, PASSWORD_FORM_USES_PER_HOUR, RepoRole, Revoked,
+    SoleAdministrator, TOKEN_CREATIONS_PER_HOUR, TokenSpec, check_display_name,
 };
 pub use authenticator::Authenticator;
 pub use credential::{
