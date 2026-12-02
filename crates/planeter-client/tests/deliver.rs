@@ -47,7 +47,7 @@ fn world(name: &str) -> World {
         format!(
             r#"#!/bin/sh
 case "$1" in
-  --version) echo 'prikk 0.60.0' ;;
+  --version) echo 'prikk 0.62.0' ;;
   log)
     if [ -f "{dir}/no-main" ]; then echo "error: ref heads/main does not exist" >&2; exit 1; fi
     echo '{{"schema_version":"log-report-v1","blocks":[{{"block_id":"b1","patch_messages":[]}}]}}' ;;

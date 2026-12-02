@@ -890,10 +890,9 @@ fn a_repository_that_trusts_the_most_keys_refuses_one_more_with_the_bound_senten
     need_all!();
     let fx = fixtures();
     let f = fix("bound", &[&fx.m1]);
-    // 63 more keys, made directly with prikk (it takes any well-formed pair), so that the repository trusts 64
+    // 63 more keys, made directly with prikk (valid keys: prikk 0.61.0 and later refuse bytes that are no point on the curve), so that the repository trusts 64
     let home = f.dir.join("forge-keys");
-    for i in 0..63u8 {
-        let pk = format!("{:02x}{:02x}", i, 0xa5).repeat(16);
+    for pk in archives::valid_public_keys(&f.dir.join("valid-keys"), 63) {
         let id = planeter_prikk::keys::key_id_of(&pk).unwrap();
         archives::run(
             &f.live,

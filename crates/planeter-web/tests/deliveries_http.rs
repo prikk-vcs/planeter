@@ -1493,8 +1493,7 @@ async fn a_repository_with_sixty_four_keys_lists_them_all_wrapping_and_passes_th
     need_prikk!();
     let fx = fixtures();
     let s = site_adopting("keys-64", &[&fx.m1, &fx.m2], None, None, |_| {});
-    for i in 0..62u8 {
-        let pk = format!("{:02x}{:02x}", i, 0xa5).repeat(16);
+    for pk in archives::valid_public_keys(&s.svc.base.join("valid-keys"), 62) {
         let id = planeter_prikk::keys::key_id_of(&pk).unwrap();
         trust_directly(&s, &id, &pk);
     }

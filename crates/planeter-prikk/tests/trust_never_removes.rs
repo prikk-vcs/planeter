@@ -162,7 +162,7 @@ fn recording_standin(name: &str) -> (PathBuf, PathBuf, PathBuf) {
         &bin,
         format!(
             r#"#!/bin/sh
-if [ "$1" = --version ]; then echo 'prikk 0.60.0'; exit 0; fi
+if [ "$1" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi
 echo "$*" >> {log}
 case "$1 $2 $3" in
   "trust maintainer list") echo '{{"schema_version":"trust-list-v1","keys":[]}}' ;;

@@ -53,7 +53,7 @@ fn stand_in(base: &Path, body: &str) -> PathBuf {
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.60.0'; exit 0; fi\necho \"$*\" >> {log}\n{body}\n",
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi\necho \"$*\" >> {log}\n{body}\n",
             log = base.join("argv.log").display()
         ),
     )

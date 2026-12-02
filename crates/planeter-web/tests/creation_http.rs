@@ -1789,12 +1789,11 @@ async fn the_slots_sentence_reads_right_for_one_two_and_sixty_four_carried_keys_
         ("visibility", "private"),
         ("proposals", "members"),
     ];
-    // three archives: one key; two keys; 64 keys (a maintainer who trusts 63 more keys, which prikk takes as any well-formed pair)
+    // three archives: one key; two keys; 64 keys (a maintainer who trusts 63 more keys, real keys: prikk 0.61.0 and later refuse bytes that are no point on the curve)
     let (one, keys_one) = simple_archive(&w.base, "slots-one", 1, 0);
     let (two, keys_two) = two_key_archive(&w.base, "slots-two");
     let many = archives::Maintainer::new(&w.base, "slots-many");
-    for i in 0..63u8 {
-        let pk = format!("{:02x}{:02x}", i, 0xa5).repeat(16);
+    for pk in archives::valid_public_keys(&w.base.join("slots-valid-keys"), 63) {
         let id = format!("ed25519-{}", &pk[..16]);
         archives::run(
             &many.work,

@@ -159,7 +159,7 @@ uploaded artifact is kept in the store; the retry sends it again and resumes the
 | `PLANETER_DECISIONS_PER_HOUR` | 10 | most review decisions one person may record on one proposal in an hour |
 | `PLANETER_PRIKK_MEMORY_BUDGET_MB` | see `--help` | the budget an accept draws from, like a read, always from the **heavy** pool |
 
-**At start** the server asks the `prikk` on its `PATH` for its version once and applies the floor: a prikk below 0.60.0 refuses to start with `unsupported prikk version X; planeter requires >= 0.60.0` (it used to start and answer every read "temporarily unavailable"). A missing prikk is reported when a repository is first opened, as before; one that runs but prints something unreadable is warned of once and left to the same pin at each open.
+**At start** the server asks the `prikk` on its `PATH` for its version once and applies the floor: a prikk below 0.62.0 refuses to start with `unsupported prikk version X; planeter requires >= 0.62.0` (it used to start and answer every read "temporarily unavailable"). A missing prikk is reported when a repository is first opened, as before; one that runs but prints something unreadable is warned of once and left to the same pin at each open.
 
 An accept of an artifact of *A* bytes under an object bound of *N* is admitted at **10 MiB + 4.5 × *A* + 1.5 KiB × *N*** and given a
 data-segment ceiling (`RLIMIT_DATA`) of 1.5 times that. The constants are in one place, `cost_model` in

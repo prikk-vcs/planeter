@@ -16,6 +16,38 @@ pub fn prikk_available() -> bool {
         .unwrap_or(false)
 }
 
+/// `n` distinct **valid** Ed25519 public keys (hex), each made by prikk from a seed of its own under `dir`. prikk 0.61.0 and later refuse `trust
+/// maintainer add` of bytes that decode to no point on the curve (`01a501a5…` was taken by 0.60.0 and earlier as any well-formed pair), so a test that
+/// needs many keys in a repository makes real ones.
+pub fn valid_public_keys(dir: &Path, n: usize) -> Vec<String> {
+    std::fs::create_dir_all(dir).unwrap();
+    (0..n)
+        .map(|i| {
+            let seed = dir.join(format!("valid-{i}.seed"));
+            let _ = std::fs::remove_file(&seed);
+            let seed = seed.to_string_lossy().into_owned();
+            run(
+                dir,
+                dir,
+                &["key", "generate", "--out", &seed, "--role", "maintainer"],
+            );
+            let out = run(
+                dir,
+                dir,
+                &[
+                    "key",
+                    "public",
+                    "--seed-file",
+                    &seed,
+                    "--role",
+                    "maintainer",
+                ],
+            );
+            out.trim().rsplit(' ').next().unwrap().to_owned()
+        })
+        .collect()
+}
+
 /// One carried key as the archive reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyInfo {
