@@ -20,6 +20,8 @@
 
 use std::collections::BTreeSet;
 
+use planeter_prikk::RepositoryFormat;
+
 use crate::proposals::FOLLOWED_REF;
 
 /// One published ref as the readers show it: the chain of blocks `log` lists, **tip first** (so `blocks[0]` is the tip).
@@ -82,6 +84,10 @@ pub enum Refusal {
     BranchMissing,
     NothingToDeliver,
     DamagedArchive,
+    /// The live repository is in a format this version of planeter does not make a stage for (anything but 8 or 9, or a format that cannot be read).
+    UnknownFormat,
+    /// The stage came out in another format than the live repository: a delivery never changes a repository's format, so nothing is installed.
+    FormatDiffers,
 }
 
 impl Refusal {
@@ -96,6 +102,8 @@ impl Refusal {
             Refusal::BranchMissing => "branch_missing",
             Refusal::NothingToDeliver => "nothing_to_deliver",
             Refusal::DamagedArchive => "damaged_archive",
+            Refusal::UnknownFormat => "unknown_format",
+            Refusal::FormatDiffers => "format_differs",
         }
     }
 
@@ -103,7 +111,7 @@ impl Refusal {
         Refusal::ALL.into_iter().find(|r| r.code() == code)
     }
 
-    pub const ALL: [Refusal; 8] = [
+    pub const ALL: [Refusal; 10] = [
         Refusal::NoMain,
         Refusal::UnadoptedKey,
         Refusal::NotASuccessor,
@@ -112,7 +120,21 @@ impl Refusal {
         Refusal::BranchMissing,
         Refusal::NothingToDeliver,
         Refusal::DamagedArchive,
+        Refusal::UnknownFormat,
+        Refusal::FormatDiffers,
     ];
+}
+
+/// **A delivery never changes a repository's format** (RFC 013 addendum; ledger PK-98, PK-99). The stage is made at the live repository's own
+/// format, and this is the check, made on what prikk says of each (`prikk format show`), before anything is installed: a live format planeter does
+/// not make a stage for is [`Refusal::UnknownFormat`] (`live` is `None` when the number is not one planeter knows or could not be read), and a stage
+/// that is not in the live format is [`Refusal::FormatDiffers`]. Pure.
+pub fn check_format(live: Option<u64>, staged: u64) -> Result<(), Refusal> {
+    match live.and_then(RepositoryFormat::from_number) {
+        None => Err(Refusal::UnknownFormat),
+        Some(f) if f.number() == staged => Ok(()),
+        Some(_) => Err(Refusal::FormatDiffers),
+    }
 }
 
 /// What an acceptable delivery would do.

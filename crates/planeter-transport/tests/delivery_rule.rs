@@ -393,7 +393,10 @@ fn the_reasons_are_a_closed_list_of_words() {
             "unrelated",
             "branch_missing",
             "nothing_to_deliver",
-            "damaged_archive"
+            "damaged_archive",
+            // PK-98, PK-99: a delivery never changes a repository's format
+            "unknown_format",
+            "format_differs"
         ]
     );
     for r in Refusal::ALL {
@@ -494,4 +497,45 @@ fn a_delivery_is_nothing_to_deliver_only_when_no_ref_changes_and_none_is_added()
         M1,
     );
     assert_eq!(decide(&live_main, &two).unwrap().new_blocks, 1);
+}
+
+// ------------------------------------------------------------------------------------------------ the format of the stage (PK-98, PK-99)
+
+/// **A delivery never changes a repository's format**: the stage must be in the live repository's format (8 or 9), and a live format that is not
+/// one planeter makes a stage for is refused, never guessed.
+#[test]
+fn the_stage_must_be_in_the_live_repositorys_format_and_an_unknown_live_format_is_refused() {
+    use planeter_transport::delivery::rule::check_format;
+    assert_eq!(check_format(Some(8), 8), Ok(()));
+    assert_eq!(check_format(Some(9), 9), Ok(()));
+    // a stage that differs, either way
+    assert_eq!(check_format(Some(8), 9), Err(Refusal::FormatDiffers));
+    assert_eq!(check_format(Some(9), 8), Err(Refusal::FormatDiffers));
+    assert_eq!(check_format(Some(8), 0), Err(Refusal::FormatDiffers));
+    // a live format planeter does not make a stage for: refused, even when the stage "matches" (a plan of prikk's, 10, is not guessed at)
+    for live in [0, 6, 7, 10, 11, 99] {
+        assert_eq!(
+            check_format(Some(live), live),
+            Err(Refusal::UnknownFormat),
+            "{live}"
+        );
+        assert_eq!(
+            check_format(Some(live), 9),
+            Err(Refusal::UnknownFormat),
+            "{live}"
+        );
+    }
+    // a live format that could not be read
+    assert_eq!(check_format(None, 9), Err(Refusal::UnknownFormat));
+    assert_eq!(check_format(None, 8), Err(Refusal::UnknownFormat));
+}
+
+#[test]
+fn the_two_format_refusals_have_their_words_and_are_in_the_closed_list() {
+    assert_eq!(Refusal::UnknownFormat.code(), "unknown_format");
+    assert_eq!(Refusal::FormatDiffers.code(), "format_differs");
+    for r in [Refusal::UnknownFormat, Refusal::FormatDiffers] {
+        assert!(Refusal::ALL.contains(&r));
+        assert_eq!(Refusal::parse(r.code()), Some(r));
+    }
 }

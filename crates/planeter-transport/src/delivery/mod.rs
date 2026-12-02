@@ -53,7 +53,7 @@ use planeter_core::{
 };
 use planeter_prikk::model::TrustedKey;
 use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
-use planeter_prikk::{CliPrikkRepo, PrikkError, PrikkRepo, Sandbox};
+use planeter_prikk::{CliPrikkRepo, PrikkError, PrikkRepo, RepositoryFormat, Sandbox};
 use planeter_store::{
     ChangeState, ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId,
     RepositoryRecord, StageLimits, StartRefusal, TransitionError, UserId,
@@ -68,7 +68,9 @@ use crate::proposals::FOLLOWED_REF;
 use crate::propose::{ProposeConfig, SlotGuard, Slots};
 use crate::recovery::RecoveryService;
 
-pub use rule::{Acceptable, LiveFacts, RefFacts, Refusal, StagedFacts, decide, offending_ref};
+pub use rule::{
+    Acceptable, LiveFacts, RefFacts, Refusal, StagedFacts, check_format, decide, offending_ref,
+};
 
 const MIB: u64 = 1 << 20;
 
@@ -976,12 +978,14 @@ impl DeliveryService {
         }
     }
 
-    /// The live repository as the readers show it: the adopted keys and every published ref with its whole chain.
+    /// The live repository as the readers show it: the adopted keys, every published ref with its whole chain, and **its format** as
+    /// `prikk format show` says it (`None` when prikk's answer is a refusal or something this code cannot read: the delivery is then refused,
+    /// not guessed; any other failure, such as a ceiling or the clock, is the same unavailable as for every read).
     fn read_live(
         &self,
         record: &RepositoryRecord,
         bytes: u64,
-    ) -> Result<(LiveFacts, Vec<TrustedKey>), DeliveryError> {
+    ) -> Result<(LiveFacts, Vec<TrustedKey>, Option<u64>), DeliveryError> {
         let driver = self
             .hosting
             .open_record_with(
@@ -998,7 +1002,21 @@ impl DeliveryService {
             eprintln!("planeter: delivery: a live history is longer than this server reads");
             return Err(DeliveryError::Unavailable);
         };
-        Ok((LiveFacts { refs }, trust.keys))
+        let format = Self::format_of(&driver, "the live repository")?;
+        Ok((LiveFacts { refs }, trust.keys, format))
+    }
+
+    /// The format `prikk format show` reports for the repository `driver` is bound to: `Ok(None)` for a refusal of prikk's or a document that
+    /// is not `format-show-v1` (the caller refuses the delivery), `Err` for a failure that says nothing about the format.
+    fn format_of(driver: &CliPrikkRepo, what: &str) -> Result<Option<u64>, DeliveryError> {
+        match driver.format_show() {
+            Ok(n) => Ok(Some(n)),
+            Err(e @ (PrikkError::Parse(_) | PrikkError::Command { code: Some(1), .. })) => {
+                eprintln!("planeter: delivery: cannot read the format of {what}: {e}");
+                Ok(None)
+            }
+            Err(e) => Err(unavailable("cannot read the format", e)),
+        }
     }
 
     fn key_views(keys: &[TrustedKey]) -> Vec<KeyView> {
@@ -1077,11 +1095,15 @@ impl DeliveryService {
         let archive = in_dir.join(ARCHIVE_FILE);
         let scratch = dir.join(STAGE_DIR);
         let deadline = Deadline::after(self.config.deadline);
-        let (live, trusted) = self
+        let (live, trusted, live_format) = self
             .read_live(record, size)
             .map_err(|_| StageFail::Unavailable)?;
         let keys = Self::key_views(&trusted);
         let adopted: Vec<String> = trusted.iter().map(|k| k.key_id.clone()).collect();
+        // A live format planeter does not make a stage for is refused **before a stage is made**.
+        let Some(stage_format) = live_format.and_then(RepositoryFormat::from_number) else {
+            return Ok((Report::refused(Refusal::UnknownFormat, keys, size), None));
+        };
         private_dir(&scratch).map_err(|e| {
             eprintln!("planeter: delivery {id}: cannot make the scratch repository: {e}");
             StageFail::Unavailable
@@ -1096,8 +1118,9 @@ impl DeliveryService {
         let verify_ceiling = cost_model::verify_ceiling(size);
         let import_ceiling = cost_model::import_ceiling(size);
 
+        // The stage is made **at the live repository's own format**, never at prikk's default: the exchange makes the stage the repository.
         call(verify_ceiling)?
-            .init_configured(planeter_prikk::NEW_REPOSITORY_FORMAT)
+            .init_configured(stage_format)
             .map_err(|e| infra_call(id, e))?;
         // The stage trusts exactly what the live repository trusts. **Never** a key the archive carries.
         for k in &trusted {
@@ -1123,6 +1146,12 @@ impl DeliveryService {
                 StageFail::Damaged => return Ok(refused(Refusal::DamagedArchive)),
                 other => return Err(other),
             },
+        }
+        // **Before anything is installed**: the stage must be in the live repository's format, as prikk says of each.
+        let staged_format = Self::format_of(&call(import_ceiling)?, "the stage")
+            .map_err(|_| StageFail::Unavailable)?;
+        if let Err(reason) = check_format(live_format, staged_format.unwrap_or(0)) {
+            return Ok(refused(reason));
         }
         let staged = self.read_staged(id, &call(import_ceiling)?, &adopted)?;
         match decide(&live, &staged) {
@@ -1353,7 +1382,7 @@ impl DeliveryService {
             if digest != row.archive_digest {
                 return Err("unavailable".to_owned());
             }
-            let (live, trusted) = self
+            let (live, trusted, live_format) = self
                 .read_live(record, row.archive_bytes)
                 .map_err(|_| "unavailable".to_owned())?;
             let live_tip = live
@@ -1370,6 +1399,11 @@ impl DeliveryService {
                 self.hosting.sandbox().clone(),
                 CallLimits::data_ceiling(cost_model::import_ceiling(row.archive_bytes)),
             );
+            // The same check, once more under the lease and before the stage becomes the repository.
+            let staged_format =
+                Self::format_of(&driver, "the stage").map_err(|_| "unavailable".to_owned())?;
+            check_format(live_format, staged_format.unwrap_or(0))
+                .map_err(|r| r.code().to_owned())?;
             let staged = self
                 .read_staged(delivery_id, &driver, &adopted)
                 .map_err(|f| f.word().to_owned())?;

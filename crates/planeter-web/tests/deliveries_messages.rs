@@ -30,7 +30,7 @@ fn feature_keys() -> Vec<Key> {
         .collect()
 }
 
-const REASONS: [&str; 16] = [
+const REASONS: [&str; 18] = [
     "no_main",
     "unadopted_key",
     "not_a_successor",
@@ -39,6 +39,8 @@ const REASONS: [&str; 16] = [
     "branch_missing",
     "nothing_to_deliver",
     "damaged_archive",
+    "unknown_format",
+    "format_differs",
     "moved",
     "exchange_failed",
     "verify_failed",

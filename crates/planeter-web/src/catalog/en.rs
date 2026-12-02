@@ -2016,6 +2016,22 @@ pub const CATALOG: &[Entry] = &[
         "Make the archive again with prikk, and send it again.",
     ),
     msg(
+        "delivery.reason.unknown_format.message",
+        "This repository is in a format this version of planeter does not deliver to.",
+    ),
+    msg(
+        "delivery.reason.unknown_format.hint",
+        "Nothing was changed. Tell the person who runs this server.",
+    ),
+    msg(
+        "delivery.reason.format_differs.message",
+        "The copy of this repository made for your delivery came out in a different format, so nothing was installed.",
+    ),
+    msg(
+        "delivery.reason.format_differs.hint",
+        "Nothing was changed. This is not a fault of your archive. Tell the person who runs this server.",
+    ),
+    msg(
         "delivery.reason.moved.message",
         "This repository changed while your delivery was waiting.",
     ),

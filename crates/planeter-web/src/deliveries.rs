@@ -124,6 +124,14 @@ fn reason_keys(reason: &str) -> Option<(Key, Key)> {
             Key::DeliveryReasonDamagedArchiveMessage,
             Key::DeliveryReasonDamagedArchiveHint,
         ),
+        "unknown_format" => (
+            Key::DeliveryReasonUnknownFormatMessage,
+            Key::DeliveryReasonUnknownFormatHint,
+        ),
+        "format_differs" => (
+            Key::DeliveryReasonFormatDiffersMessage,
+            Key::DeliveryReasonFormatDiffersHint,
+        ),
         "moved" => (
             Key::DeliveryReasonMovedMessage,
             Key::DeliveryReasonMovedHint,

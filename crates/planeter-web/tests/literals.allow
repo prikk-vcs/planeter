@@ -179,7 +179,7 @@ exact :: edge.rs :: text/plain :: a media-type prefix compared with the framewor
 
 # --- the delivery routes (RFC 008)
 exact :: api.rs :: DELETE :: an HTTP method name in the route table
-re :: deliveries.rs :: ^(no_main|unadopted_key|not_a_successor|older_or_diverged|unrelated|branch_missing|nothing_to_deliver|damaged_archive|moved|exchange_failed|verify_failed|publication_trust|timed_out|ceiling|unavailable|repository_gone|acceptable|refused)$ :: a stable machine-readable word of the delivery's report or failure (the words a person reads are catalog messages)
+re :: deliveries.rs :: ^(no_main|unadopted_key|not_a_successor|older_or_diverged|unrelated|branch_missing|nothing_to_deliver|damaged_archive|unknown_format|format_differs|moved|exchange_failed|verify_failed|publication_trust|timed_out|ceiling|unavailable|repository_gone|acceptable|refused)$ :: a stable machine-readable word of the delivery's report or failure (the words a person reads are catalog messages)
 exact :: deliveries.rs :: ref :: the name of a catalog placeholder
 re :: deliveries.rs :: ^(limit|limit_bytes|forbidden|content_type|too_short|magic|metadata_too_long|no_archive|truncated|length|metadata|delivery-stage|delivery-confirm)$ :: a JSON field name, a stable machine-readable framing reason, or the label of a gated job (a log word); never shown as text
 exact :: deliveries.rs :: application/octet-stream :: a media type

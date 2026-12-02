@@ -2028,6 +2028,22 @@ pub const CATALOG: &[Entry] = &[
         "prikk でアーカイブを作り直して、もう一度送信してください。",
     ),
     msg(
+        "delivery.reason.unknown_format.message",
+        "このリポジトリは、この版の planeter では引き渡しの準備ができない形式です。",
+    ),
+    msg(
+        "delivery.reason.unknown_format.hint",
+        "何も変わっていません。このサーバーを運用している人に伝えてください。",
+    ),
+    msg(
+        "delivery.reason.format_differs.message",
+        "引き渡しのために作ったリポジトリの形式が、このリポジトリと異なっていたため、何も置き換えていません。",
+    ),
+    msg(
+        "delivery.reason.format_differs.hint",
+        "何も変わっていません。アーカイブの問題ではありません。このサーバーを運用している人に伝えてください。",
+    ),
+    msg(
         "delivery.reason.moved.message",
         "引き渡しを待っている間に、このリポジトリが変わりました。",
     ),

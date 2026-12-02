@@ -915,7 +915,7 @@ fn delivery_schemas() -> Value {
         "DeliveryKey": obj(&["key_id", "fingerprint"], json!({"key_id": string_prop(), "fingerprint": string_prop()})),
         "DeliveryReport": obj(&["verdict", "reason", "reason_ref", "old_tip", "new_tip", "new_blocks", "refs_added", "proposals_stay", "proposals_land", "proposals_cannot_be_kept", "trusted_keys", "archive_bytes"], json!({
             "verdict": {"type": "string", "enum": ["acceptable", "refused"]},
-            "reason": {"type": "string", "nullable": true, "enum": ["no_main", "unadopted_key", "not_a_successor", "older_or_diverged", "unrelated", "branch_missing", "nothing_to_deliver", "damaged_archive", null], "description": "Why the delivery is refused; null when it is acceptable."},
+            "reason": {"type": "string", "nullable": true, "enum": ["no_main", "unadopted_key", "not_a_successor", "older_or_diverged", "unrelated", "branch_missing", "nothing_to_deliver", "damaged_archive", "unknown_format", "format_differs", null], "description": "Why the delivery is refused; null when it is acceptable."},
             "reason_ref": {"type": "string", "nullable": true, "description": "The branch a `branch_missing` or `not_a_successor` refusal is about."},
             "old_tip": {"type": "string", "nullable": true, "description": "The block at the end of the project's branch now."},
             "new_tip": {"type": "string", "nullable": true, "description": "The block at the end of the project's branch in the delivery."},
@@ -927,7 +927,7 @@ fn delivery_schemas() -> Value {
             "trusted_keys": array_of("DeliveryKey"),
             "archive_bytes": {"type": "integer", "minimum": 0}
         })),
-        "DeliveryFailure": obj(&["reason"], json!({"reason": {"type": "string", "enum": ["no_main", "unadopted_key", "not_a_successor", "older_or_diverged", "unrelated", "branch_missing", "nothing_to_deliver", "damaged_archive", "moved", "exchange_failed", "verify_failed", "publication_trust", "timed_out", "ceiling", "unavailable", "repository_gone"]}})),
+        "DeliveryFailure": obj(&["reason"], json!({"reason": {"type": "string", "enum": ["no_main", "unadopted_key", "not_a_successor", "older_or_diverged", "unrelated", "branch_missing", "nothing_to_deliver", "damaged_archive", "unknown_format", "format_differs", "moved", "exchange_failed", "verify_failed", "publication_trust", "timed_out", "ceiling", "unavailable", "repository_gone"]}})),
         "DeliveryView": obj(&["id", "state", "started_at", "updated_at", "report", "failure", "needs_recovery", "message", "hint"], json!({
             "id": string_prop(),
             "state": {"type": "string", "enum": ["staged", "reported", "confirmed", "exchanged", "reaccepting", "done", "failed", "abandoned", "expired"], "description": "`reported` is a delivery that was checked and is acceptable, waiting for its confirmation; a refused one is `failed`."},

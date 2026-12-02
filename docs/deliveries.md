@@ -43,6 +43,8 @@ The rule has five conditions and the first failure is the answer. In order: **(1
 | `branch_missing` | This repository has a branch your delivery does not have. | A delivery may add branches but never remove one. |
 | `nothing_to_deliver` | Your archive changes nothing in this repository. | There is nothing new. (Exit 0, not an error.) |
 | `damaged_archive` | The archive could not be read, or it does not check out. | Make the archive again with prikk, and send it again. |
+| `unknown_format` | This repository is in a format this version of planeter does not deliver to. | Nothing was changed. Tell the person who runs this server. |
+| `format_differs` | The copy of this repository made for your delivery came out in a different format, so nothing was installed. | Nothing was changed. This is not a fault of your archive. Tell the person who runs this server. |
 
 Also possible, as errors of the call or of the install: `too_large` / the `413` (the archive is over the server's bound: the hint says the limit in MiB), `stage_limit`, `busy` (another delivery or another write is in progress: wait, then try again; a busy confirmation cancels your check), a delivery that waited more than a day (`410`, removed), `moved` (see above), and — only after the exchange, flagged for an administrator — `verify_failed` and `publication_trust`. The sentences of each, in both languages, are in the catalog (`delivery.*`).
 
