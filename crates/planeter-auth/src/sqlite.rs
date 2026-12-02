@@ -127,6 +127,27 @@ pub(crate) fn random_token_id() -> String {
 /// **The one exception is the old `sessions` table** (the cookies' own values in plain text): it is dropped, in this transaction, and the
 /// sessions are in `login_sessions` from now on. Everybody signs in once more; the count of rows removed is reported, never an id.
 pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
+    let (report, dropped_old_table) = prepare_in_one_transaction(db)?;
+    if dropped_old_table {
+        erase_the_old_session_ids(db)?;
+    }
+    Ok(report)
+}
+
+/// **The old table's ids must not be left in the file.** `DROP TABLE` frees the pages of `sessions` but does not erase them (nor the pages of
+/// rows a logout deleted earlier, which are on the free list with their text), and in WAL mode the log still holds earlier versions of
+/// pages. `VACUUM` rewrites the database without the free pages, and a truncating checkpoint empties the log: after both, no cookie value of
+/// the old scheme is in any file. Once (it runs only at the start that dropped the table), outside the transaction (`VACUUM` cannot run in
+/// one), at start-up before anything is served; its time grows with the size of the database. A checkpoint that cannot complete because
+/// another process is reading is not an error: the log is emptied at the next checkpoint.
+fn erase_the_old_session_ids(db: &SqliteDb) -> Result<()> {
+    let conn = db.lock().map_err(be)?;
+    conn.execute_batch("VACUUM").map_err(be)?;
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    Ok(())
+}
+
+fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)> {
     db.apply_schema(AUTH_SCHEMA).map_err(be)?;
     db.apply_schema(EVENTS_SCHEMA).map_err(be)?;
     for (table, column, declaration) in [
@@ -191,19 +212,23 @@ pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
             [],
             |r| r.get(0),
         )?;
-        let old_sessions_removed = if old_exists > 0 {
+        let old_table_existed = old_exists > 0;
+        let old_sessions_removed = if old_table_existed {
             let n: i64 = conn.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
             conn.execute_batch("DROP TABLE sessions")?;
             usize::try_from(n).unwrap_or(0)
         } else {
             0
         };
-        Ok(AccountsMigration {
-            handles_keyed,
-            tokens_identified,
-            colliding_accounts,
-            old_sessions_removed,
-        })
+        Ok((
+            AccountsMigration {
+                handles_keyed,
+                tokens_identified,
+                colliding_accounts,
+                old_sessions_removed,
+            },
+            old_table_existed,
+        ))
     })
 }
 

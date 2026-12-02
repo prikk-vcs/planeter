@@ -550,3 +550,56 @@ fn the_legacy_writer_never_refuses_a_case_collision_and_marks_both_accounts() {
         ]
     );
 }
+
+/// How many times `needle` occurs in any file whose name begins with the database's (the file, its write-ahead log, its shared memory).
+fn occurrences_in_files(path: &Path, needle: &str) -> usize {
+    let dir = path.parent().unwrap();
+    let stem = path.file_name().unwrap().to_str().unwrap().to_owned();
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with(&stem))
+        .map(|p| {
+            let blob = std::fs::read(&p).unwrap();
+            blob.windows(needle.len())
+                .filter(|w| *w == needle.as_bytes())
+                .count()
+        })
+        .sum()
+}
+
+#[test]
+fn no_id_of_the_old_table_is_left_in_any_file_after_the_first_start() {
+    let path = scratch("erased");
+    {
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        c.execute_batch(SCHEMA_0_9_0).unwrap();
+        // 300 sessions, a third of them deleted again (as logouts did): their text sits in free pages, and every write is in the log.
+        for i in 0..300 {
+            c.execute(
+                "INSERT INTO sessions VALUES (?1, 'alice', 10, 4000000000)",
+                rusqlite::params![format!(
+                    "plain-cookie-value-{i:04}-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                )],
+            )
+            .unwrap();
+        }
+        c.execute("DELETE FROM sessions WHERE rowid % 3 = 0", [])
+            .unwrap();
+    }
+    assert!(
+        occurrences_in_files(&path, "plain-cookie-value-") > 100,
+        "the fixture does hold plain ids, live and deleted"
+    );
+    let (accounts, _creds) = open_all(&path);
+    assert_eq!(accounts.migration().old_sessions_removed, 200);
+    assert_eq!(
+        occurrences_in_files(&path, "plain-cookie-value-"),
+        0,
+        "no id of the old table is in the database file, its log or its shared memory"
+    );
+    // A second start: nothing to remove, nothing said, nothing changed.
+    let (again, _) = open_all(&path);
+    assert_eq!(again.migration().old_sessions_removed, 0);
+}
