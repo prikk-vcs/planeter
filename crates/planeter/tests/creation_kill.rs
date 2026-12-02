@@ -580,6 +580,22 @@ fn an_archive_creation_completes_through_the_real_server_and_the_real_sandbox() 
             == 0,
         "the stage is gone"
     );
+    // **The format of what the server made** (PK-99): a repository created through the real server is format 9, as prikk itself says (the
+    // prikk of the host or of CI, whatever its own default is).
+    let made = dirs_in(&dir.join("repos"));
+    assert_eq!(made.len(), 1, "{made:?}");
+    let shown = std::process::Command::new("prikk")
+        .args(["format", "show", "--format", "json"])
+        .current_dir(&made[0])
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
+    eprintln!("real look, created through the server: `prikk format show`: {shown}");
+    assert!(
+        shown.contains("\"schema_version\": \"format-show-v1\"")
+            && shown.contains("\"format\": 9,"),
+        "{shown}"
+    );
     let _ = server.child.kill();
     let _ = server.child.wait();
 }

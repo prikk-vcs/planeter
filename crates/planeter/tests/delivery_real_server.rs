@@ -80,12 +80,18 @@ struct Template {
 }
 
 static TEMPLATE: OnceLock<Template> = OnceLock::new();
+/// The same world with the live repository made at format 8 (PK-99: what planeter 0.11.0 made on prikk 0.60.0, and what an operator may host).
+static TEMPLATE_8: OnceLock<Template> = OnceLock::new();
 
 fn template() -> &'static Template {
-    TEMPLATE.get_or_init(|| {
+    template_of(&TEMPLATE, "server-template", 9)
+}
+
+fn template_of(cell: &'static OnceLock<Template>, name: &str, format: u8) -> &'static Template {
+    cell.get_or_init(|| {
         let fx = fixtures();
-        let dir = scratch("server-template");
-        world::create_live(&dir, &fx.h0, &[&fx.m1, &fx.m2]);
+        let dir = scratch(name);
+        world::create_live_at(&dir, &fx.h0, &[&fx.m1, &fx.m2], format);
         let sc = {
             let s = world::open(&dir, None);
             world::scenario(&s, fx)
@@ -102,7 +108,10 @@ struct Instance {
 
 /// A copy of the template with the server's own rows (the repository record, three tokens) in its database.
 fn instance(name: &str) -> Instance {
-    let t = template();
+    instance_of(template(), name)
+}
+
+fn instance_of(t: &Template, name: &str) -> Instance {
     let dir = scratch(&format!("server-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     world::copy_dir(&t.dir, &dir);
@@ -1196,4 +1205,49 @@ fn the_view_of_every_state_and_every_refusal_is_saved_as_real_json() {
     save_sample("error-confirm-of-an-expired-delivery", &gone.json());
     save_sample("state-expired", &view(&server, &id));
     server.stop();
+}
+
+// ------------------------------------------------------------------------------------------------ the format of a hosted repository (PK-98, PK-99)
+
+/// The format `prikk format show --format json` reports for `live`.
+fn format_of(live: &Path, keys: &Path) -> u64 {
+    let v: Value =
+        serde_json::from_str(&prikk(live, keys, &["format", "show", "--format", "json"])).unwrap();
+    assert_eq!(v["schema_version"], "format-show-v1");
+    v["format"].as_u64().unwrap()
+}
+
+/// **The real look** (the 0.12.0 package `prikk-0-62-0-floor`): on the real server process, with the real sandbox and prikk 0.62.0 or later, a
+/// delivery leaves a hosted repository in the format it has: a repository at 9 is 9 before and after, and one at 8 is 8 before and after (what
+/// prikk's own default, 9, would have made of it).
+#[test]
+fn a_delivery_over_http_keeps_the_format_of_the_repository_at_8_and_at_9() {
+    need_all!();
+    for (name, format) in [("format-9", 9u64), ("format-8", 8u64)] {
+        let t = if format == 9 {
+            template()
+        } else {
+            template_of(&TEMPLATE_8, "server-template-format-8", 8)
+        };
+        let inst = instance_of(t, name);
+        let keys = inst.dir.join("forge-keys");
+        assert_eq!(format_of(&inst.live, &keys), format, "{name}: before");
+        let server = Server::start(&inst.dir, None);
+        let r = deliver_req(&server, "tok-alice", &inst.sc.d);
+        assert_eq!(r.status, 201, "{name}: {}", r.text());
+        let id = r.json()["id"].as_str().unwrap().to_owned();
+        let c = confirm_req(&server, &id);
+        assert_eq!(c.status, 200, "{name}: {}", c.text());
+        assert_eq!(c.json()["state"], "done", "{name}");
+        assert_eq!(tip_of(&inst.live, &keys), inst.sc.d_tip, "{name}");
+        let after = format_of(&inst.live, &keys);
+        eprintln!(
+            "real look, {name}: `prikk format show` before the delivery: {format}, after it: {after}"
+        );
+        assert_eq!(
+            after, format,
+            "{name}: the delivery changed the repository's format"
+        );
+        healthy(&inst);
+    }
 }
