@@ -116,6 +116,27 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `tokens.recent.link` | "Sign in again" | "もう一度ログインする" |
 | `tokens.kept` | "What you typed:" | "入力した内容:" |
 | `tokens.error.rate` | "You have started making tokens {max} times in the last hour. Try again in {count} minute." / "You have started making tokens {max} times in the last hour. Try again in {count} minutes." | "この 1 時間にトークンを作ろうとした回数が {max} 回になりました。{count} 分後にもう一度お試しください。" |
+| `account.nav.password` | "Password" | "パスワード" |
+| `password.title` | "Password · {product}" | "パスワード · {product}" |
+| `password.heading` | "Password" | "パスワード" |
+| `password.intro` | "Change the password you sign in with. Your other sign-ins end when you do; this one stays." | "ログインに使うパスワードを変更します。変更すると、ほかのログイン中の状態は終わり、今のこの状態は続きます。" |
+| `password.current` | "Current password" | "現在のパスワード" |
+| `password.new` | "New password" | "新しいパスワード" |
+| `password.new.hint` | "{min} to {max} characters. Not your username, and not one of the most common passwords." | "{min}〜{max} 文字。ユーザー名と同じもの、よく使われるパスワードは使えません。" |
+| `password.again` | "New password again" | "新しいパスワード（もう一度）" |
+| `password.submit` | "Change the password" | "パスワードを変更する" |
+| `password.error.heading` | "The password was not changed" | "パスワードは変更されませんでした" |
+| `password.error.current` | "The current password is not right." | "現在のパスワードが違います。" |
+| `password.error.differ` | "The two new passwords are not the same. Type the new password again, the same way." | "新しいパスワードが 2 回で同じではありません。同じものをもう一度入力してください。" |
+| `password.error.short` | "The new password is too short. Use at least {min} characters." | "新しいパスワードが短すぎます。{min} 文字以上にしてください。" |
+| `password.error.long` | "The new password is too long. Use at most {max} characters." | "新しいパスワードが長すぎます。{max} 文字以内にしてください。" |
+| `password.error.handle` | "The new password is the same as your username. Choose another." | "新しいパスワードがユーザー名と同じです。別のものにしてください。" |
+| `password.error.common` | "The new password is one of the most common passwords. Choose another." | "新しいパスワードは、よく使われるパスワードの 1 つです。別のものにしてください。" |
+| `password.error.rate` | "You have used this form {max} times in the last hour. Try again in {count} minute." / "You have used this form {max} times in the last hour. Try again in {count} minutes." | "この 1 時間にこのフォームを使った回数が {max} 回になりました。{count} 分後にもう一度お試しください。" |
+| `password.done.heading` | "Your password was changed" | "パスワードを変更しました" |
+| `password.done` | "Your password was changed. {count} other sign-in ended. Your tokens are not touched." / "Your password was changed. {count} other sign-ins ended. Your tokens are not touched." | "パスワードを変更しました。ほかのログイン中の状態 {count} 件が終わりました。トークンには手を加えていません。" |
+| `password.na.off` | "This server does not use passwords to sign in." | "このサーバーは、ログインにパスワードを使っていません。" |
+| `password.na.none` | "This account signs in through the sign-in provider, so it has no password to change here. If you need one, ask the person who runs this server." | "このアカウントはログインのプロバイダー経由でログインするため、ここで変更するパスワードはありません。必要な場合は、このサーバーを運用している人に頼んでください。" |
 | `layout.language` | "Language" | "言語" |
 | `login.sso` | "Sign in with single sign-on" | "シングルサインオンでログイン" |
 | `login.user` | "Username" | "ユーザー名" |

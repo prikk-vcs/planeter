@@ -42,21 +42,35 @@ pub(super) struct NavLink {
 pub(super) enum Page {
     Overview,
     Tokens,
+    Password,
 }
 
-/// The navigation, the same on every account page, with the current one marked.
-pub(super) fn nav(t: &T, current: Page) -> Vec<NavLink> {
+/// The navigation, the same on every account page, with the current one marked. **The password's link is shown only when the account has a
+/// local password and local passwords are on** (`with_password`): the route itself still answers when it does not apply, with a plain page.
+pub(super) fn nav(t: &T, current: Page, with_password: bool) -> Vec<NavLink> {
     [
         (Page::Overview, "/account", Key::AccountNavOverview),
         (Page::Tokens, "/account/tokens", Key::AccountNavTokens),
+        (Page::Password, "/account/password", Key::AccountNavPassword),
     ]
     .into_iter()
+    .filter(|(page, _, _)| with_password || *page != Page::Password)
     .map(|(page, href, label)| NavLink {
         href,
         label: t.get(label),
         current: page == current,
     })
     .collect()
+}
+
+/// Whether the person's password page applies to them: the account has a local password **and** this server uses local passwords.
+pub(super) async fn password_applies(state: &AppState, user: &UserId) -> bool {
+    authn::local_passwords(state) && authn::has_password(state, user).await
+}
+
+/// The navigation of a person's own page, asking whether the password's link is to be shown.
+pub(super) async fn nav_for(state: &AppState, t: &T, user: &UserId, current: Page) -> Vec<NavLink> {
+    nav(t, current, password_applies(state, user).await)
 }
 
 /// The door: the person's context and account, or the response that answers anybody else (see the module documentation).
@@ -144,7 +158,7 @@ pub(super) async fn overview(State(state): State<AppState>, headers: HeaderMap) 
         user: c.user.clone(),
         csrf: c.csrf.clone(),
         t: c.t,
-        nav: nav(&c.t, Page::Overview),
+        nav: nav_for(&state, &c.t, &user, Page::Overview).await,
         handle,
         display_name: row.display_name,
         state: state_word(&c.t, row.disabled),
@@ -355,7 +369,7 @@ async fn tokens_response(
         user: c.user.clone(),
         csrf: c.csrf.clone(),
         t,
-        nav: nav(&t, Page::Tokens),
+        nav: nav_for(state, &t, user, Page::Tokens).await,
         rows,
         recent: view.recent,
         recent_sentence: t
@@ -387,7 +401,7 @@ async fn tokens_response(
 }
 
 /// Whether the form's CSRF field is the cookie's (the double submit every form of the server uses).
-fn csrf_ok(headers: &HeaderMap, field: &str) -> bool {
+pub(super) fn csrf_ok(headers: &HeaderMap, field: &str) -> bool {
     let cookie = get_cookie(headers, CSRF_COOKIE).unwrap_or_default();
     !cookie.is_empty() && tokens_match(&cookie, field)
 }

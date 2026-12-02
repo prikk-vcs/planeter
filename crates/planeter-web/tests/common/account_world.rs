@@ -41,6 +41,8 @@ impl PasswordHasher for Plain {
 
 pub struct World {
     pub router: Router,
+    /// The sign-in's own throttle, the one `POST /login` uses: a test can ask whether an account's sign-in is locked.
+    pub login_throttle: Arc<planeter_auth::LoginThrottle>,
     pub accounts: Arc<SqliteAccountStore>,
     pub sessions: Arc<SqliteSessionStore>,
     pub service: Arc<AccountService>,
@@ -53,6 +55,15 @@ pub fn token_secret(user: &str, scope: &str) -> String {
 }
 
 pub fn world(name: &str) -> World {
+    build(name, true)
+}
+
+/// The same server with **local passwords off** (`PLANETER_LOCAL_PASSWORDS=off`): a password is kept and cannot sign anyone in.
+pub fn world_passwords_off(name: &str) -> World {
+    build(name, false)
+}
+
+fn build(name: &str, local_passwords: bool) -> World {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let _ = NEXT.fetch_add(1, Ordering::Relaxed);
     let db = SqliteDb::open_in_memory().unwrap();
@@ -69,6 +80,10 @@ pub fn world(name: &str) -> World {
             ))
             .unwrap();
     }
+    // carol signs in only through the provider: no password.
+    accounts
+        .upsert(Account::local("carol", "carol the person", None))
+        .unwrap();
     for (user, scope, access) in [
         ("alice", "read-only", ScopeAccess::ReadOnly),
         ("alice", "write", ScopeAccess::Write),
@@ -102,6 +117,7 @@ pub fn world(name: &str) -> World {
     let auth = Arc::new(
         Authenticator::new(accounts.clone(), creds, hasher, Arc::new(Sha256TokenHasher))
             .with_clock(|| NOW)
+            .with_local_passwords(local_passwords)
             .with_account_service(service.clone()),
     );
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -117,6 +133,7 @@ pub fn world(name: &str) -> World {
         membership,
         Arc::new(NullAuditSink),
     ));
+    let login_throttle = Arc::new(planeter_auth::LoginThrottle::default());
     let state = AppState {
         read,
         gate: Arc::new(PrikkGate::default()),
@@ -125,7 +142,7 @@ pub fn world(name: &str) -> World {
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
         sessions: sessions.clone(),
         now_unix: || NOW,
-        login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
+        login_throttle: login_throttle.clone(),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
         trusted_proxies: Arc::new(planeter_web::TrustedProxies::default()),
         oidc: None,
@@ -134,6 +151,7 @@ pub fn world(name: &str) -> World {
     };
     World {
         router: router(state),
+        login_throttle,
         accounts,
         sessions,
         service,

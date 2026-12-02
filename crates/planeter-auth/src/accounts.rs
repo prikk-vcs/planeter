@@ -262,11 +262,12 @@ impl AccountService {
         now: u64,
     ) -> Result<(), AccountError> {
         self.set_password_keeping(handle, password, by, now, None)
+            .map(|_| ())
     }
 
     /// [`AccountService::set_password`], **keeping one sign-in**: with `keep` (the [`crate::SessionId::hash`] of the session that makes the
     /// change) every session of the account **but that one** ends, in the same transaction; the person is not signed out of the page they are
-    /// on. The event carries how many ended (the kept one is not among them). With `None` it is the operator's: all end.
+    /// on. The event carries how many ended (the kept one is not among them), and so does the answer. With `None` it is the operator's: all end.
     pub fn set_password_keeping(
         &self,
         handle: &str,
@@ -274,7 +275,8 @@ impl AccountService {
         by: EventBy,
         now: u64,
         keep: Option<&str>,
-    ) -> Result<(), AccountError> {
+    ) -> Result<usize, AccountError> {
+        let count = std::cell::Cell::new(0usize);
         let hash = self.hasher.hash(password.as_str()).0;
         let at = i64::try_from(now).unwrap_or(i64::MAX);
         let kind = if by == EventBy::SelfService {
@@ -310,8 +312,10 @@ impl AccountService {
                     now,
                 ),
             )?;
+            count.set(ended);
             Ok(None)
-        })
+        })?;
+        Ok(count.get())
     }
 
     /// End **one** other sign-in of `handle`, named by its public handle (`session_handle`), in one transaction with its event

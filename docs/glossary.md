@@ -178,6 +178,27 @@ both (`account_words`).
 | `tokens.recent.link` | (none) | "Sign in again" | Derived |
 | `tokens.kept` | (none) | "What you typed:" | Derived |
 | `tokens.error.rate` | (none) | "You have started making tokens {max} times in the last hour. Try again in {count} minute." / "You have started making tokens {max} times in the last hour. Try again in {count} minutes." | Derived |
+| `account.nav.password` | (none) | "Password" | Derived |
+| `password.title` | (none) | "Password · {product}" | Derived |
+| `password.heading` | (none) | "Password" | Derived |
+| `password.intro` | (none) | "Change the password you sign in with. Your other sign-ins end when you do; this one stays." | Derived |
+| `password.current` | (none) | "Current password" | Derived |
+| `password.new` | (none) | "New password" | Derived |
+| `password.new.hint` | (none) | "{min} to {max} characters. Not your username, and not one of the most common passwords." | Derived |
+| `password.again` | (none) | "New password again" | Derived |
+| `password.submit` | (none) | "Change the password" | Derived |
+| `password.error.heading` | (none) | "The password was not changed" | Derived |
+| `password.error.current` | (none) | "The current password is not right." | Derived |
+| `password.error.differ` | (none) | "The two new passwords are not the same. Type the new password again, the same way." | Derived |
+| `password.error.short` | (none) | "The new password is too short. Use at least {min} characters." | Derived |
+| `password.error.long` | (none) | "The new password is too long. Use at most {max} characters." | Derived |
+| `password.error.handle` | (none) | "The new password is the same as your username. Choose another." | Derived |
+| `password.error.common` | (none) | "The new password is one of the most common passwords. Choose another." | Derived |
+| `password.error.rate` | (none) | "You have used this form {max} times in the last hour. Try again in {count} minute." / "You have used this form {max} times in the last hour. Try again in {count} minutes." | Derived |
+| `password.done.heading` | (none) | "Your password was changed" | Derived |
+| `password.done` | (none) | "Your password was changed. {count} other sign-in ended. Your tokens are not touched." / "Your password was changed. {count} other sign-ins ended. Your tokens are not touched." | Derived |
+| `password.na.off` | (none) | "This server does not use passwords to sign in." | Derived |
+| `password.na.none` | (none) | "This account signs in through the sign-in provider, so it has no password to change here. If you need one, ask the person who runs this server." | Derived |
 
 ### Badges and their explanations
 

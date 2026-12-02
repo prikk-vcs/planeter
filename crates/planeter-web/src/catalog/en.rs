@@ -2856,4 +2856,63 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg("tokens.recent.link", "Sign in again"),
     msg("tokens.kept", "What you typed:"),
+    msg("account.nav.password", "Password"),
+    msg("password.title", "Password · {product}"),
+    msg("password.heading", "Password"),
+    msg(
+        "password.intro",
+        "Change the password you sign in with. Your other sign-ins end when you do; this one stays.",
+    ),
+    msg("password.current", "Current password"),
+    msg("password.new", "New password"),
+    msg(
+        "password.new.hint",
+        "{min} to {max} characters. Not your username, and not one of the most common passwords.",
+    ),
+    msg("password.again", "New password again"),
+    msg("password.submit", "Change the password"),
+    msg("password.error.heading", "The password was not changed"),
+    msg(
+        "password.error.current",
+        "The current password is not right.",
+    ),
+    msg(
+        "password.error.differ",
+        "The two new passwords are not the same. Type the new password again, the same way.",
+    ),
+    msg(
+        "password.error.short",
+        "The new password is too short. Use at least {min} characters.",
+    ),
+    msg(
+        "password.error.long",
+        "The new password is too long. Use at most {max} characters.",
+    ),
+    msg(
+        "password.error.handle",
+        "The new password is the same as your username. Choose another.",
+    ),
+    msg(
+        "password.error.common",
+        "The new password is one of the most common passwords. Choose another.",
+    ),
+    plural_msg(
+        "password.error.rate",
+        "You have used this form {max} times in the last hour. Try again in {count} minute.",
+        "You have used this form {max} times in the last hour. Try again in {count} minutes.",
+    ),
+    msg("password.done.heading", "Your password was changed"),
+    plural_msg(
+        "password.done",
+        "Your password was changed. {count} other sign-in ended. Your tokens are not touched.",
+        "Your password was changed. {count} other sign-ins ended. Your tokens are not touched.",
+    ),
+    msg(
+        "password.na.off",
+        "This server does not use passwords to sign in.",
+    ),
+    msg(
+        "password.na.none",
+        "This account signs in through the sign-in provider, so it has no password to change here. If you need one, ask the person who runs this server.",
+    ),
 ];

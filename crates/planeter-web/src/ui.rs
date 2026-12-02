@@ -40,6 +40,7 @@ use crate::sanitize::render_markdown;
 use crate::way_back::{self, WayBack};
 
 mod account_pages;
+mod account_password;
 mod changes_pages;
 mod creation_pages;
 mod proposal_pages;
@@ -132,6 +133,12 @@ pub fn routes() -> Routes {
             Class::Authorized(Action::ManageOwnAccount),
             &["GET", "POST"],
             get(account_pages::tokens_page).post(account_pages::create_submit),
+        )
+        .route(
+            "/account/password",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET", "POST"],
+            get(account_password::password_page).post(account_password::password_submit),
         )
         .route(
             "/account/tokens/{id}/revoke",

@@ -2892,4 +2892,58 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg("tokens.recent.link", "もう一度ログインする"),
     msg("tokens.kept", "入力した内容:"),
+    msg("account.nav.password", "パスワード"),
+    msg("password.title", "パスワード · {product}"),
+    msg("password.heading", "パスワード"),
+    msg(
+        "password.intro",
+        "ログインに使うパスワードを変更します。変更すると、ほかのログイン中の状態は終わり、今のこの状態は続きます。",
+    ),
+    msg("password.current", "現在のパスワード"),
+    msg("password.new", "新しいパスワード"),
+    msg(
+        "password.new.hint",
+        "{min}〜{max} 文字。ユーザー名と同じもの、よく使われるパスワードは使えません。",
+    ),
+    msg("password.again", "新しいパスワード（もう一度）"),
+    msg("password.submit", "パスワードを変更する"),
+    msg("password.error.heading", "パスワードは変更されませんでした"),
+    msg("password.error.current", "現在のパスワードが違います。"),
+    msg(
+        "password.error.differ",
+        "新しいパスワードが 2 回で同じではありません。同じものをもう一度入力してください。",
+    ),
+    msg(
+        "password.error.short",
+        "新しいパスワードが短すぎます。{min} 文字以上にしてください。",
+    ),
+    msg(
+        "password.error.long",
+        "新しいパスワードが長すぎます。{max} 文字以内にしてください。",
+    ),
+    msg(
+        "password.error.handle",
+        "新しいパスワードがユーザー名と同じです。別のものにしてください。",
+    ),
+    msg(
+        "password.error.common",
+        "新しいパスワードは、よく使われるパスワードの 1 つです。別のものにしてください。",
+    ),
+    msg(
+        "password.error.rate",
+        "この 1 時間にこのフォームを使った回数が {max} 回になりました。{count} 分後にもう一度お試しください。",
+    ),
+    msg("password.done.heading", "パスワードを変更しました"),
+    msg(
+        "password.done",
+        "パスワードを変更しました。ほかのログイン中の状態 {count} 件が終わりました。トークンには手を加えていません。",
+    ),
+    msg(
+        "password.na.off",
+        "このサーバーは、ログインにパスワードを使っていません。",
+    ),
+    msg(
+        "password.na.none",
+        "このアカウントはログインのプロバイダー経由でログインするため、ここで変更するパスワードはありません。必要な場合は、このサーバーを運用している人に頼んでください。",
+    ),
 ];

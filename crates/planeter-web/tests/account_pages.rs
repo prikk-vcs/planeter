@@ -104,6 +104,10 @@ async fn the_five_answers_for_every_account_route_and_every_caller() {
                         )
                     });
                 }
+                if *m == "POST" && pattern == "/account/password" {
+                    // A form that is whole and right: the person's answer is the change (the sign-in that makes it stays).
+                    form = form.map(|f| format!("{f}&current=pw&new=a-new-password-of-five-7&again=a-new-password-of-five-7"));
+                }
                 let r = send(&w, request(m, &uri, who, form.as_deref(), Some("en"))).await;
                 let loc = r.header("location").unwrap_or("").to_owned();
                 table.push_str(&format!(

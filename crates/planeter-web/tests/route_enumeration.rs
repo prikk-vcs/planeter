@@ -301,6 +301,7 @@ fn the_table_lists_the_routes_the_contract_knows_and_every_public_entry_has_a_re
         "/go",
         "/static/app.css",
         "/account",
+        "/account/password",
         "/account/tokens",
         "/account/tokens/{id}/revoke",
         "/login",

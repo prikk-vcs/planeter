@@ -111,6 +111,35 @@ pub(crate) async fn session_created_at(headers: &HeaderMap, state: &AppState) ->
     .flatten()
 }
 
+/// The sign-in this request carries, as a person's own pages name it: its **public handle** and the **hash** a store keeps of its id (what
+/// "keep this one" is said by); `None` when the request carries no live one. The id itself never leaves this function.
+pub(crate) async fn current_session(
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Option<(String, String)> {
+    let id = get_cookie(headers, SESSION_COOKIE)?;
+    let now = (state.now_unix)();
+    blocking(state, move |s| {
+        let id = SessionId(id);
+        s.sessions
+            .get(&id, now)
+            .ok()
+            .flatten()
+            .map(|session| (session.handle, id.hash()))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Whether the account has a local password stored (see `Authenticator::has_password`).
+pub(crate) async fn has_password(state: &AppState, user: &planeter_store::UserId) -> bool {
+    let who = user.clone();
+    blocking(state, move |s| s.auth.has_password(&who))
+        .await
+        .unwrap_or(false)
+}
+
 /// The one place a request becomes a [`Principal`]: a bearer token (the API path), else a session cookie
 /// (the UI path), else anonymous. A request carrying neither costs nothing; otherwise the lookups run on
 /// the blocking pool, without a permit (token and session checks are cheap and take no Argon2id).

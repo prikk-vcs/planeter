@@ -566,6 +566,88 @@ async fn build_standin_states() -> Out {
             .await;
             out.take(id, tag, resp).await;
         }
+        // The password page: the form, a refused form (every error at once), the change made, the sentence of a page that does not apply (an
+        // account with none; passwords off), the refusal for too many uses.
+        visit(
+            &mut out,
+            &w.router,
+            "account-password",
+            "account-password",
+            "/account/password",
+            Some(&mine),
+        )
+        .await;
+        let carol = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            account_world::sign_in(&w, "carol")
+        );
+        visit(
+            &mut out,
+            &w.router,
+            "account-password-none",
+            "account-password",
+            "/account/password",
+            Some(&carol),
+        )
+        .await;
+        let off = account_world::world_passwords_off("structure-account-pages-off");
+        let off_mine = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            account_world::sign_in(&off, "alice")
+        );
+        visit(
+            &mut out,
+            &off.router,
+            "account-password-off",
+            "account-password",
+            "/account/password",
+            Some(&off_mine),
+        )
+        .await;
+        for (id, body) in [
+            (
+                "account-password-refused",
+                format!("csrf={CSRF}&current=wrong&new=short&again=different"),
+            ),
+            (
+                "account-password-changed",
+                format!(
+                    "csrf={CSRF}&current=pw&new=a-new-structure-password-3&again=a-new-structure-password-3"
+                ),
+            ),
+        ] {
+            let resp = call(
+                &w.router,
+                "POST",
+                "/account/password",
+                Some(&mine),
+                Some(body),
+            )
+            .await;
+            out.take(id, "account-password", resp).await;
+        }
+        // Too many uses of the form: nine more refused ones are counted, then the eleventh is the limit's.
+        let mut limited = None;
+        for _ in 0..12 {
+            let resp = call(
+                &w.router,
+                "POST",
+                "/account/password",
+                Some(&mine),
+                Some(format!("csrf={CSRF}&current=wrong&new=x&again=y")),
+            )
+            .await;
+            if resp.status().as_u16() == 429 {
+                limited = Some(resp);
+                break;
+            }
+        }
+        out.take(
+            "account-password-limited",
+            "account-password",
+            limited.expect("the limit is reached"),
+        )
+        .await;
         let resp = w
             .router
             .clone()
