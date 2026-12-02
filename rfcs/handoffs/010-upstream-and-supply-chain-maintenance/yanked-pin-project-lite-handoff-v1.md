@@ -1,0 +1,30 @@
+# A yanked crate in the lock, and a gate that takes a data file for the whole workspace (IS-81, IS-82) — Implementation Handoff (v1)
+
+| | |
+|---|---|
+| Document | **Two small things, before the 0.12.0 candidate, in this order.** (1) **`supply-chain` is red on `main` since `521155d` (run `46977424014`, and `46990357130` on `c61af5c`): `cargo deny` says `error[yanked]: detected yanked crate` for `pin-project-lite 0.2.17`.** I checked the registry: **every version of the crate up to 0.2.18 is yanked, and 0.2.19 was published on 2026-12-02**; its release notes say it fixes macro parsing that accepted code `pin-project` rejects (a drop-guarantee violation and checks that could be bypassed). **It is reachable only as a build-time macro of our dependencies** (`cargo tree -i pin-project-lite`: `axum`, `axum-core`, `futures-util`, `tower`, `tokio`'s family; **no crate of ours uses it directly**): a soundness fix for *code that writes* such a pattern, not a behaviour of the running server. It is rung 1 of the triage ladder: a **lock-only update**. A red `supply-chain` on `main` means a tag would fail its own gates job. (2) **The commit tier takes a data file under `tools/` for the whole workspace** (`tools/gates.sh`, the `touches` rule: `Cargo.toml \| Cargo.lock \| tools/* \| .github/* …` → `whole=1`), so a change of `tools/i18n-sheet/data/contexts.tsv` (a context line per new message: **every package that adds a message touches it**) starts a whole-suite run that the heat rules forbid; the developer rightly stopped it twice and ran the crates by hand. |
+| Status | Assigned 2026-12-03. Both are small; **no package of 0.12.0 waits for them except the candidate**. |
+| Basis | RFC 010 (the triage ladder, D-9; Amendment 2: heat); `docs/dependency-policy.md` (the rule that dependency growth is reported before the commit); the review request `account-pages-rest-review-request.md` (§1, §4, deviations 1 and 3); `tools/gates.sh` (≈ line 300) and `tools/tests/gates.sh`. |
+| Audience | Dev team. **Heat: one heavy job at a time through the runner; no whole-suite run; the lock update needs the supply-chain tools and a build check, not the suite.** |
+
+## 1. The lock-only update (IS-81)
+- `cargo update -p pin-project-lite` and **nothing else moves** (`git diff --stat` shows `Cargo.lock` only; the diff is the one package's version, source and checksum; if anything else changes in the lock, **stop** and report what and why).
+- **Before the commit** (the dependency rule): `cargo deny check` and `cargo audit` with the **pinned tools** (the gate names them: `tools/gates.sh --tier review --plan` shows how; the tools are the pins of the workflows), both exit 0 against a freshly fetched advisory database; the crate delta (one version bump, **0.2.17 → 0.2.19**) and its reachability paragraph (the one above, confirmed by your own `cargo tree -i`) go into the review request and into `docs/dependency-policy.md`'s log table.
+- `cargo check --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings` once through the runner (a new `pin-project-lite` could change what a macro of a dependency expands to: say that they pass); **no test run** beyond the crate tests the commit tier chooses for a lock change (it will choose the whole workspace for `Cargo.lock`: **do not run that**: run `cargo test --locked -p planeter-core -p planeter-auth` as the by-crate stand-in and say so; CI is the whole-suite run).
+- **CI green on the commit, all eight jobs, is the acceptance** (`supply-chain` included). Say its run id.
+- **`0.2.19` is one day old.** The policy has no minimum age; the yank of everything older leaves no other choice. Say in one sentence that you looked.
+
+## 2. The commit tier and a data file under `tools/` (IS-82)
+- **The rule:** a path under **`tools/i18n-sheet/`** selects the package **`planeter-i18n-sheet`** (its tests and nothing wider), **not** the whole workspace; **every other path under `tools/`** keeps the whole-workspace rule it has (a change to a gate or a checker may change what everything is judged by). Where the tier would pick the sheet package anyway (IS-80: a catalog or locale file in the diff), the two rules agree.
+- Why it is safe: `contexts.tsv` is read by the sheet tool's tests and by the review tier's `sheet-check` step; the web catalog's own tests already run when a catalog file is in the diff. **State in the review request which tests read `tools/i18n-sheet/data/`** (a grep, not a guess) and that the by-package choice covers them.
+- **Tests** (`tools/tests/gates.sh`, deterministic, no build): a diff with only `tools/i18n-sheet/data/contexts.tsv` plans the sheet package and not the workspace; a diff with `tools/gates.sh` still plans the workspace; both together plan the workspace; the plan for a catalog file is unchanged (IS-80). The mutation: restore `tools/*` → whole for the sheet directory: the first test fails.
+- `tools/gates.sh`'s header and `docs/RELEASING.md` say it in one sentence. (**A change of this script is a change of what makes the evidence: one targeted run of `cargo test --locked -p planeter-pin-check --test shell_tools` through the runner, and CI green. No tier.**)
+
+## Non-change scope
+No other dependency moves; no pin, no version, no floor; no product code; no change to what a tier runs beyond decision 2; no edit of STATUS, SCHEDULE, the ledgers, the threat model or the security reviews (mine); no tag, no publish.
+
+## Acceptance criteria
+`cargo deny` and `cargo audit` exit 0 with the pinned tools; `Cargo.lock` differs by one package; CI is green on all eight jobs; a `contexts.tsv`-only diff does not plan the workspace and a diff of `tools/gates.sh` does.
+
+## Required evidence
+Commits (hash → what); the lock diff; `cargo deny`/`cargo audit` output with the versions of the tools and the advisory database's date; `cargo tree -i pin-project-lite` before and after; the by-crate run; CI's run id; the plan outputs of the four cases of 2; the grep of what reads `tools/i18n-sheet/data/`; the `shell_tools` run; deviations and open questions. Final reply: the review-request path only.

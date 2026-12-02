@@ -1,0 +1,35 @@
+# The client's words, and one page's structure: IS-64, IS-61, IS-65 — Implementation Handoff (v1)
+
+| | |
+|---|---|
+| Document | **Last package of 0.12.0, and separable** (SCHEDULE D-160, D-163): its own commit range; nothing else depends on it; **the owner may strike it and nothing else changes**. Three small blemishes that have waited, one release after another, since 0.7.0 and 0.8.0, and that a person meets in the *headline* messages: (**IS-64**) "Your delivery adds 1 changes…" and the other counted messages of `planeter-client`, which has no plural forms (the server's catalog has `plural_msg`); (**IS-61**) the client shows the **reason** a proposal was refused only under `--verbose`, while the server's own hint says "fix the field named in the reason"; (**IS-65**) the repository page's delivery line is checked by hand only (its page test does not run the structural rules, and the section has no name), and four catalog hints say "a smaller archive/repository". |
+| Status | Assigned 2026-12-03, **after** `account-pages-rest` is reviewed and the lock update (IS-81) is in; it may be done in parallel in time, never in the same commit. |
+| Basis | STATUS IS-61, IS-64, IS-65; `planeter-client/src/catalog.rs` and `catalog/{en,ja}.rs`, `commands/propose.rs` (the failure of the propose route, ≈ line 101–150), `lib.rs::report`; `planeter-i18n` (`plural`, `LangDef::plural`, `plural_msg`) and `planeter-web/src/catalog/mod.rs` (how the web uses it); `docs/glossary.md`, `docs/glossary/ja.md`; `docs/accessibility.md`; ledger PK-89 (prikk cannot split work); `docs/propose.md`; the page test `the_repository_pages_say_who_delivered_only_when_somebody_did`. |
+| Audience | Dev team. **Heat: commit tier per commit through the runner (read its exit before the commit); no whole-suite run; the derived review tier is not needed unless a binary of the derived set is touched (say).** |
+
+## IS-64: the client's catalog learns the plural forms
+1. **Use the facility that exists** (`planeter_i18n`'s plural categories and `LangDef`'s rule; the web catalog's `plural_msg` shows the shape): **do not write a second one**. Every **counted** message of the client (find them by their `{count}` placeholder and by the sentences named in IS-64: "{count} patches are new", "Your delivery adds {count} changes…", "This repository carries {count} maintainer keys", "This would propose {count} patches", and every other: **list them all in the review request**, with the key and the English singular and plural) gets its forms; **no single message is reworded by hand** (the IS's own rule: one design, then every counted message).
+2. **English** has one and other; **Japanese has one form** (件): its text does not change. **If the Japanese baseline (`locales/ja.signed`) or the sheet changes for the client, say why and show that no *signed* sentence changed meaning**; the expected result is byte-identical baselines and `--status` unchanged. Any new English form that needs a Japanese counterpart is flagged unread.
+3. **The retired-word and placeholder-agreement tests** (`tests/catalog.rs`) cover the new forms for every language; a test shows each counted message at **0, 1, 2 and a large number** in English and at 1 and 2 in Japanese.
+
+## IS-61: the reason of a refused proposal, in a sentence
+1. The propose route answers a refusal with a **reason** (a closed word of the server: read the list from `docs/propose.md` and the server's reasons table, **and from the client's own parsing**, not from memory). For **each reason** the client says **one sentence** (what is wrong, in the plain words of the glossary) and **one sentence of what to do**, **without `--verbose`**; `--verbose` still adds the raw detail. A reason the client does not know (a newer server) says the generic sentence and **prints the reason word itself**, so that the person can say it to someone.
+2. Messages: one key per reason (and the generic), both languages, a context line each, the glossary words (*proposal*, *revision*, *held*, never *seal*, *adopt*, *intent*); the Japanese **flagged unread**.
+3. Tests: each reason through the client against the stand-in server of its tests (one test per reason, asserting the sentence and that nothing about the detail appears without `--verbose`); the unknown reason; the existing tests keep their assertions.
+
+## IS-65: the delivery line's page
+1. **Run the structural rules in the page test** (`the_repository_pages_say_who_delivered_only_when_somebody_did`): the two states (delivered and not) in both languages through the same rule set the other pages use; report the result.
+2. **The section's name:** read `docs/accessibility.md` and **state the rule you applied**: if a `<section>` there must carry an accessible name, give it the least thing that does it (a visible heading is a design change: **do not add one**; an `aria-labelledby` on the first line or an `aria-label` from a catalog message is not); if the rules and the document say a nameless section is fine here, **leave it and say why**. A new message is a catalog message in both languages, flagged.
+3. **The four hints** (`deliver.error.too_large`, `payload_too_large`, `delivery.reason.timed_out.hint`, `delivery.reason.ceiling.hint`) say "a smaller archive/repository". True for the archive of a delivery, but a reader may take it as advice to **split their work**, which prikk cannot do (PK-89). **Reword each so that it says only what is true and what a person can do**: the limit (or the time) was reached, **who can change it** (the person who runs this server), and **never** that the work should be divided. One sentence of cause and one of action, as the others are. Both languages; the Japanese flagged.
+
+## Change scope (each its own commit; tree clean and CI green before the next)
+1. IS-64: the facility and every counted message. 2. IS-61. 3. IS-65 (the structural run and the name; then the four hints). 4. CHANGELOG `[Unreleased]` (three lines) and `docs/client.md` / `docs/deliveries.md` only where they quote a changed sentence (a quoted sentence is tested).
+
+## Evidence
+The list of counted messages with their forms; each reason's sentence (en and ja) and its test; the structural rules' output for the delivery line; the section decision and its rule; the four hints before and after; the mutation list (a plural form dropped: the test at 1 fails; a reason mapped to the generic sentence: its test fails; the structural run removed: the section test fails); the commit tiers' exits; CI green on the last commit, all jobs.
+
+## Non-change scope
+No server behaviour; no new route; no prikk; no change of any message that is not named here or counted; no new dependency, pin, version or floor; no edit of STATUS, SCHEDULE, ledgers, threat model (mine); no tag, no publish.
+
+## Required evidence
+Commits (hash → what); the lists above; the mutation list; the baselines' state before/after (`--status` of both); CI run id; deviations and open questions. Final reply: the review-request path only.
