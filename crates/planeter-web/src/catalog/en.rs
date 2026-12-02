@@ -2933,4 +2933,23 @@ pub const CATALOG: &[Entry] = &[
     msg("signins.end_named", "End the sign-in that started {time}"),
     msg("signins.end_others", "End all other sign-ins"),
     msg("signins.others.none", "You have no other sign-ins."),
+    msg("account.nav.log", "Log"),
+    msg("log.title", "Log · {product}"),
+    msg("log.heading", "Log"),
+    msg(
+        "log.intro",
+        "What has been done to your account, newest first. The log never holds a password, a token or an address.",
+    ),
+    msg("log.list.heading", "Your log"),
+    msg("log.col.when", "When"),
+    msg("log.col.what", "What happened"),
+    msg("log.col.who", "Who"),
+    msg(
+        "log.none",
+        "Nothing has been recorded for your account yet.",
+    ),
+    msg(
+        "log.older",
+        "Only the newest {max} events are shown. Older events are kept, and the person who runs this server can read them.",
+    ),
 ];

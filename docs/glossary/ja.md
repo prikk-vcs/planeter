@@ -152,6 +152,16 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `signins.end_named` | "End the sign-in that started {time}" | "{time} に始まったログイン中の状態を終わらせる" |
 | `signins.end_others` | "End all other sign-ins" | "ほかのログイン中の状態をすべて終わらせる" |
 | `signins.others.none` | "You have no other sign-ins." | "ほかのログイン中の状態はありません。" |
+| `account.nav.log` | "Log" | "記録" |
+| `log.title` | "Log · {product}" | "記録 · {product}" |
+| `log.heading` | "Log" | "記録" |
+| `log.intro` | "What has been done to your account, newest first. The log never holds a password, a token or an address." | "あなたのアカウントに対して行われたことを、新しいものから順に示します。記録には、パスワード、トークン、アドレスは含まれません。" |
+| `log.list.heading` | "Your log" | "あなたの記録" |
+| `log.col.when` | "When" | "日時" |
+| `log.col.what` | "What happened" | "出来事" |
+| `log.col.who` | "Who" | "行った人" |
+| `log.none` | "Nothing has been recorded for your account yet." | "あなたのアカウントについて、まだ記録はありません。" |
+| `log.older` | "Only the newest {max} events are shown. Older events are kept, and the person who runs this server can read them." | "表示しているのは新しい {max} 件だけです。それより前の記録は残してあり、このサーバーを運用している人が読めます。" |
 | `layout.language` | "Language" | "言語" |
 | `login.sso` | "Sign in with single sign-on" | "シングルサインオンでログイン" |
 | `login.user` | "Username" | "ユーザー名" |

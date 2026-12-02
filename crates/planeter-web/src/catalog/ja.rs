@@ -2973,4 +2973,23 @@ pub const CATALOG: &[Entry] = &[
         "signins.others.none",
         "ほかのログイン中の状態はありません。",
     ),
+    msg("account.nav.log", "記録"),
+    msg("log.title", "記録 · {product}"),
+    msg("log.heading", "記録"),
+    msg(
+        "log.intro",
+        "あなたのアカウントに対して行われたことを、新しいものから順に示します。記録には、パスワード、トークン、アドレスは含まれません。",
+    ),
+    msg("log.list.heading", "あなたの記録"),
+    msg("log.col.when", "日時"),
+    msg("log.col.what", "出来事"),
+    msg("log.col.who", "行った人"),
+    msg(
+        "log.none",
+        "あなたのアカウントについて、まだ記録はありません。",
+    ),
+    msg(
+        "log.older",
+        "表示しているのは新しい {max} 件だけです。それより前の記録は残してあり、このサーバーを運用している人が読めます。",
+    ),
 ];

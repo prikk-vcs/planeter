@@ -1344,6 +1344,16 @@ keys! {
     SigninsEndNamed => "signins.end_named",
     SigninsEndOthers => "signins.end_others",
     SigninsOthersNone => "signins.others.none",
+    AccountNavLog => "account.nav.log",
+    LogTitle => "log.title",
+    LogHeading => "log.heading",
+    LogIntro => "log.intro",
+    LogListHeading => "log.list.heading",
+    LogColWhen => "log.col.when",
+    LogColWhat => "log.col.what",
+    LogColWho => "log.col.who",
+    LogNone => "log.none",
+    LogOlder => "log.older",
 }
 
 /// Marks a response whose text depends on the caller's language, so that the response-policy layer adds

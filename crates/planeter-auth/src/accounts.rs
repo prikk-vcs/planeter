@@ -160,6 +160,8 @@ pub struct AccountService {
     password_forms: Arc<crate::throttle::RateLimiter>,
 }
 
+/// How many events of their own log a person is shown: the newest 50, newest first. No paging: older ones are kept, and the operator can read them.
+pub const OWN_LOG_EVENTS: usize = 50;
 /// How many times a person may use the form that makes a token in an hour, a failed attempt included.
 pub const TOKEN_CREATIONS_PER_HOUR: u32 = 10;
 /// How many times a person may use the form that changes their password in an hour, **a refused attempt included** (a wrong current password
@@ -205,6 +207,15 @@ impl AccountService {
     /// (a thief of a session could otherwise do exactly that): the ten uses an hour bound the guessing, and nothing else is fed.
     pub fn allow_password_form(&self, handle: &str, now: u64) -> Result<(), u64> {
         self.password_forms.check(&handle.to_ascii_lowercase(), now)
+    }
+
+    /// The newest events of the account, newest first, at most [`OWN_LOG_EVENTS`] (the person's own log page; the operator's `account show`
+    /// reads the same store). What an event holds is data and never a secret (see `events`).
+    pub fn recent_events(&self, handle: &str) -> Result<Vec<AccountEvent>, AccountError> {
+        use crate::events::AccountEventStore as _;
+        crate::events::SqliteAccountEventStore::new(self.db.clone())?
+            .recent(handle, OWN_LOG_EVENTS)
+            .map_err(AccountError::from)
     }
 
     /// Run `work` in one immediate transaction; `Ok(Some(e))` means the work **refused** before writing anything (the empty transaction

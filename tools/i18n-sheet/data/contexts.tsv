@@ -98,6 +98,8 @@ web	account.nav.password	B	The person's own account pages	the link to the passwo
 web	password.*	B	The person's password page	a sentence, label or heading of the page where a person changes their own password (`/account/password`), or of a refusal on it, or of the sentence it says when it does not apply; the person who holds the account reads it
 web	account.nav.sign_ins	B	The person's own account pages	the link to the page of the person's sign-ins, in the navigation of the person's own account pages
 web	signins.*	B	The person's sign-ins page	a sentence, label or heading of the page where a person sees their own sign-ins and ends the others (`/account/sessions`); the person who holds the account reads it
+web	account.nav.log	B	The person's own account pages	the link to the person's own log, in the navigation of the person's own account pages
+web	log.*	B	The person's own log page	a sentence, label or heading of the page where a person reads the log of their own account (`/account/log`); the person who holds the account reads it
 web	provider.*	D	The server's start-up	a line or a refusal printed at start-up about the sign-in provider's address and the length of a sign-in (RFC 014 D-11, D-13): the person who runs the server reads it in a terminal
 web	provider.line.old_sign_ins_ended	D	The server's start-up	the start-up line that says how many sign-ins the change of how they are stored ended (RFC 014 Amendment 2, A): said once, by the server's first start; the person who runs the server reads it in a terminal
 web	recovery.*	D	Recovery	a sentence of a repository's recovery plan or record (the operator reads it)

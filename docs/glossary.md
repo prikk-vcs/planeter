@@ -214,6 +214,16 @@ both (`account_words`).
 | `signins.end_named` | (none) | "End the sign-in that started {time}" | Derived |
 | `signins.end_others` | (none) | "End all other sign-ins" | Derived |
 | `signins.others.none` | (none) | "You have no other sign-ins." | Derived |
+| `account.nav.log` | (none) | "Log" | Derived |
+| `log.title` | (none) | "Log · {product}" | Derived |
+| `log.heading` | (none) | "Log" | Derived |
+| `log.intro` | (none) | "What has been done to your account, newest first. The log never holds a password, a token or an address." | Derived |
+| `log.list.heading` | (none) | "Your log" | Derived |
+| `log.col.when` | (none) | "When" | Derived |
+| `log.col.what` | (none) | "What happened" | Derived |
+| `log.col.who` | (none) | "Who" | Derived |
+| `log.none` | (none) | "Nothing has been recorded for your account yet." | Derived |
+| `log.older` | (none) | "Only the newest {max} events are shown. Older events are kept, and the person who runs this server can read them." | Derived |
 
 ### Badges and their explanations
 

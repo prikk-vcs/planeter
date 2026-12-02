@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ t.msg(Key::LogTitle).product() }}{% endblock %}
+{% block nav %}{% include "account_nav.html" %}{% endblock %}
+{% block body %}
+<h1>{{ t.get(Key::LogHeading) }}</h1>
+<p>{{ t.get(Key::LogIntro) }}</p>
+<section aria-labelledby="list-h">
+<h2 id="list-h">{{ t.get(Key::LogListHeading) }}</h2>
+{% if rows.is_empty() %}<p>{{ t.get(Key::LogNone) }}</p>
+{% else %}<table>
+<caption class="visually-hidden">{{ t.get(Key::LogListHeading) }}</caption>
+<thead><tr><th scope="col">{{ t.get(Key::LogColWhen) }}</th><th scope="col">{{ t.get(Key::LogColWhat) }}</th><th scope="col">{{ t.get(Key::LogColWho) }}</th></tr></thead>
+<tbody>{% for r in rows %}<tr><th scope="row">{{ r.when }}</th><td><bdi>{{ r.what }}</bdi></td><td>{{ r.who }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}{% if older %}<p class="muted">{{ t.msg(Key::LogOlder).with("max", max) }}</p>
+{% endif %}</section>
+{% endblock %}

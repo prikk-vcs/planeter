@@ -39,6 +39,7 @@ use crate::principal::principal_from_request;
 use crate::sanitize::render_markdown;
 use crate::way_back::{self, WayBack};
 
+mod account_log;
 mod account_pages;
 mod account_password;
 mod account_sessions;
@@ -159,6 +160,12 @@ pub fn routes() -> Routes {
             Class::Authorized(Action::ManageOwnAccount),
             &["POST"],
             post(account_sessions::end_others_submit),
+        )
+        .route(
+            "/account/log",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET"],
+            get(account_log::log_page),
         )
         .route(
             "/account/tokens/{id}/revoke",

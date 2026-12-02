@@ -648,6 +648,29 @@ async fn build_standin_states() -> Out {
             limited.expect("the limit is reached"),
         )
         .await;
+        // The log: with events (the account's own writes above), and with none (an account that has none yet).
+        visit(
+            &mut out,
+            &w.router,
+            "account-log",
+            "account-log",
+            "/account/log",
+            Some(&mine),
+        )
+        .await;
+        let empty = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            account_world::sign_in(&w, "bob")
+        );
+        visit(
+            &mut out,
+            &w.router,
+            "account-log-empty",
+            "account-log",
+            "/account/log",
+            Some(&empty),
+        )
+        .await;
         // The sign-ins page: alone (no other sign-in, so no End all), with others (a row with End, this one in words), and after ending the others.
         let alone = format!(
             "planeter_csrf={CSRF}; planeter_session={}",
