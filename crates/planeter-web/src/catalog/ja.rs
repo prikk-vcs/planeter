@@ -2762,4 +2762,27 @@ pub const CATALOG: &[Entry] = &[
         "operator.account.note.passwords_off",
         "このサーバーでは、パスワードでのログインはオフです（PLANETER_LOCAL_PASSWORDS=off）。このパスワードはそのまま残りますが、オンにするまでログインには使えません。",
     ),
+    msg(
+        "operator.account.check.reserved",
+        "次のユーザー名は、サーバーが自分のページに使っている語です。そのまま使えますが、名前は変更していません: {handles}",
+    ),
+    msg("layout.account", "あなたのアカウント"),
+    msg(
+        "page.account_browser.title",
+        "トークンでは開けません · {product}",
+    ),
+    msg("page.account_browser.heading", "トークンでは開けません"),
+    msg(
+        "page.account_browser.body",
+        "アカウントのページは、ブラウザでログインした人のためのものなので、トークンでは開けません。",
+    ),
+    msg("account.title", "あなたのアカウント · {product}"),
+    msg("account.heading", "あなたのアカウント"),
+    msg("account.nav", "あなたのアカウントのページ"),
+    msg("account.nav.overview", "概要"),
+    msg("account.handle", "ユーザー名"),
+    msg("account.name", "表示名"),
+    msg("account.state", "状態"),
+    msg("account.password", "パスワード"),
+    msg("account.provider", "連携しているログインのプロバイダー"),
 ];

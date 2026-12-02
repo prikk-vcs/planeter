@@ -7,6 +7,8 @@
 //! fixtures with a real `prikk` and self-skip, printing why, without it. `STRUCTURE_REPORT=<file>` writes the
 //! per-rule table (and every violation) for the review request.
 
+#[path = "../common/account_world.rs"]
+mod account_world;
 mod dom;
 mod rules;
 
@@ -494,6 +496,41 @@ async fn build_standin_states() -> Out {
         None,
     )
     .await;
+
+    // A person's own account pages (RFC 014 Amendment 2, D): over SQLite stores, the person's own session and a token's refusal.
+    {
+        let w = account_world::world("structure-account-pages");
+        let mine = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            account_world::sign_in(&w, "alice")
+        );
+        visit(
+            &mut out,
+            &w.router,
+            "account-overview",
+            "account-overview",
+            "/account",
+            Some(&mine),
+        )
+        .await;
+        let resp = w
+            .router
+            .clone()
+            .oneshot({
+                let mut r = req("GET", "/account", None, None);
+                r.headers_mut().insert(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", account_world::token_secret("alice", "full"))
+                        .parse()
+                        .unwrap(),
+                );
+                r
+            })
+            .await
+            .unwrap();
+        out.take("account-token-refused", "notice-account-browser", resp)
+            .await;
+    }
 
     // A repository that exists but cannot be read (the program is not there).
     visit(

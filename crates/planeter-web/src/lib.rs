@@ -11,6 +11,7 @@
 //! [`gate`]: off the async workers, under a bounded number of concurrent invocations (IS-4).
 
 pub mod account_events;
+pub mod account_words;
 pub mod api;
 pub(crate) mod authn;
 pub mod budget;
@@ -112,6 +113,8 @@ pub fn router(state: AppState) -> axum::Router {
             headers::response_policy,
         ))
         .layer(axum::middleware::from_fn(lang_switch::remember_path))
+        // Outermost: every response under `/account` is `no-store` and `no-referrer`, whatever produced it.
+        .layer(axum::middleware::from_fn(headers::own_account_policy))
 }
 pub use sanitize::{render_markdown, sanitize_html};
 pub use security::{

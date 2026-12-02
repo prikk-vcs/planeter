@@ -18,11 +18,12 @@ fn ctx_role(role: Option<Role>) -> AccessContext {
 }
 
 #[test]
-fn the_action_list_has_ten_entries_and_propose_is_sensitive() {
-    assert_eq!(Action::ALL.len(), 10);
+fn the_action_list_has_eleven_entries_and_propose_is_sensitive() {
+    // Eleven since `ManageOwnAccount` (a person's own account pages): it is in the list, so the default-deny property test covers it.
+    assert_eq!(Action::ALL.len(), 11);
     let mut seen = Action::ALL.to_vec();
     seen.dedup();
-    assert_eq!(seen.len(), 10, "no action is listed twice");
+    assert_eq!(seen.len(), 11, "no action is listed twice");
     assert!(Action::ALL.contains(&Action::Propose));
     assert!(Action::Propose.is_sensitive(), "a proposal is audited");
     assert!(!Action::Read.is_sensitive());

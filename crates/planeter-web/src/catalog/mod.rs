@@ -1250,6 +1250,20 @@ keys! {
     ProviderErrorLocalPasswordsNoProvider => "provider.error.local_passwords_no_provider",
     LoginPasswordsOff => "login.passwords_off",
     OperatorAccountNotePasswordsOff => "operator.account.note.passwords_off",
+    OperatorAccountCheckReserved => "operator.account.check.reserved",
+    LayoutAccount => "layout.account",
+    PageAccountBrowserTitle => "page.account_browser.title",
+    PageAccountBrowserHeading => "page.account_browser.heading",
+    PageAccountBrowserBody => "page.account_browser.body",
+    AccountTitle => "account.title",
+    AccountHeading => "account.heading",
+    AccountNav => "account.nav",
+    AccountNavOverview => "account.nav.overview",
+    AccountHandle => "account.handle",
+    AccountName => "account.name",
+    AccountState => "account.state",
+    AccountPassword => "account.password",
+    AccountProvider => "account.provider",
 }
 
 /// Marks a response whose text depends on the caller's language, so that the response-policy layer adds

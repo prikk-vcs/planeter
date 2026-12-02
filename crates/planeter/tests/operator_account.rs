@@ -1902,3 +1902,47 @@ fn the_sentence_a_command_prints_is_render_event_of_the_event_it_just_wrote_in_b
         }
     }
 }
+
+#[test]
+fn list_check_reports_an_account_whose_handle_is_a_word_of_the_server_and_does_not_rename_it() {
+    // `account` is a word of the server (the pages of a person's own account are under it): an account that has it keeps working, is reported
+    // by `list --check` as case collisions are, and is not renamed (RFC 014 Amendment 2, D; handoff decision 14).
+    let w = world("reserved-handle");
+    let accounts = SqliteAccountStore::new(w.db()).unwrap();
+    for h in ["account", "carol", "login"] {
+        accounts.upsert(Account::local(h, h, None)).unwrap();
+    }
+    let o = w.op(&["account", "list", "--check"], None);
+    assert_eq!(code(&o), 0, "it is a report: {}", err(&o));
+    assert!(
+        out(&o).contains("These handles are words of the server (it answers on a path of that name). They keep working and were not renamed: account, login"),
+        "{}",
+        out(&o)
+    );
+    assert!(
+        !out(&o).contains("carol"),
+        "an ordinary handle is not reported"
+    );
+    let o = w.op(&["account", "list", "--check", "--lang", "ja"], None);
+    assert!(
+        out(&o).contains("サーバーが自分のページに使っている語です"),
+        "{}",
+        out(&o)
+    );
+    // It is not renamed and it still works: it is listed and shown under its own handle.
+    let listed = out(&w.op(&["account", "list"], None));
+    assert!(listed.contains("account | account |"), "{listed}");
+    assert_eq!(code(&w.op(&["account", "show", "account"], None)), 0);
+    // A new account of that handle is refused, whatever the command line says.
+    let refused = w.op(&["account", "create", "account", "--name", "x"], None);
+    assert_ne!(code(&refused), 0);
+    assert!(
+        err(&refused).contains("is a word this server uses for its own pages"),
+        "{}",
+        err(&refused)
+    );
+    // With no such handle nothing is reported beyond the case check's own line.
+    let clean = world("reserved-handle-none");
+    let o = clean.op(&["account", "list", "--check"], None);
+    assert_eq!(out(&o).trim(), "No handles differ only by case.");
+}

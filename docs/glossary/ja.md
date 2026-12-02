@@ -19,6 +19,7 @@ says the same for every count; numbers group with commas (`1,200`).
 | repository | リポジトリ | yes | The usual loan word; on every page (`home.*`, `layout.nav_repository`, the not-found sentences). | Hard term — reviewers decide |
 | branch | ブランチ | yes | The usual loan word (`nav.refs`, `refs.*`, `history.empty`). Alternative: 枝 is not used in software. | Hard term — reviewers decide |
 | tag | タグ | yes | The usual loan word. | Proposed |
+| account (a person's own) | アカウント | yes | The person's own pages and the words around them (`account.*`, `layout.account`: あなたのアカウント). The username is ユーザー名 and the name is 表示名, as in the operator's `account show`. The wording is unread: it waits for the release reading. | Proposed |
 | patch | パッチ | yes | prikk's own word is *patch*; the interface explains it (`explain.patch`: 記録された編集 1 件). Alternative: 編集 would drop prikk's word. | Hard term — reviewers decide |
 | change | 変更 | yes | The one word for a recorded unit of history (prikk: *block*), as in English. Counted with 件 (`history.patch_count`). | Hard term — reviewers decide |
 | history | 履歴 | yes | The usual word for a repository's history. | Proposed |
@@ -74,6 +75,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `nav.verify` | "Verification" | "検証" |
 | `layout.sign_in` | "Sign in" | "ログイン" |
 | `layout.sign_out` | "Sign out" | "ログアウト" |
+| `layout.account` | "Your account" | "あなたのアカウント" |
 | `layout.language` | "Language" | "言語" |
 | `login.sso` | "Sign in with single sign-on" | "シングルサインオンでログイン" |
 | `login.user` | "Username" | "ユーザー名" |

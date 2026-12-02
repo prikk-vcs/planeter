@@ -33,8 +33,9 @@ pub mod review;
 
 pub use audit::{AuditRecord, AuditSink, InMemoryAuditSink, NullAuditSink, audit_if_sensitive};
 pub use authorize::{
-    AccessContext, Action, Decision, DenyReason, ItemResource, OrgResource, Principal, RefAttempt,
-    RefProtection, RefResource, RepoResource, RepoScope, Resource, Scope, ScopeAccess, authorize,
+    AccessContext, AccountResource, Action, Decision, DenyReason, ItemResource, OrgResource,
+    Principal, RefAttempt, RefProtection, RefResource, RepoResource, RepoScope, Resource, Scope,
+    ScopeAccess, authorize,
 };
 pub use egress::{
     Authority, DenyAllEgress, EgressError, EgressGuard, EgressPolicy, ResolvedTarget, Resolver,

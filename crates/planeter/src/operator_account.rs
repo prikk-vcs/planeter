@@ -25,6 +25,7 @@ use planeter_auth::{
 };
 use planeter_core::creation::{HandleError, check_new_handle};
 use planeter_store::SqliteDb;
+use planeter_web::account_words::{state_word, yes_no};
 use planeter_web::catalog::{Key, T};
 
 use crate::config;
@@ -875,22 +876,6 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
     }
 }
 
-fn yes_no(t: &T, v: bool) -> String {
-    t.get(if v {
-        Key::OperatorAccountListYes
-    } else {
-        Key::OperatorAccountListNo
-    })
-}
-
-fn state_word(t: &T, disabled: bool) -> String {
-    t.get(if disabled {
-        Key::OperatorAccountListDisabled
-    } else {
-        Key::OperatorAccountListActive
-    })
-}
-
 fn date_or_dash(at: Option<u64>) -> String {
     at.map_or_else(|| "-".to_owned(), planeter_web::timefmt::date)
 }
@@ -903,29 +888,52 @@ fn list(ctx: &Ctx<'_>, check: bool) -> i32 {
             Ok(g) => g,
             Err(e) => return ctx.refuse(&e, "", ""),
         };
+        // Handles that are words of the server (`account`, `login`, …): kept, not renamed, reported (RFC 014 Amendment 2, D; the handoff's decision 14).
+        let reserved = match ctx.service.reserved_handles() {
+            Ok(r) => r,
+            Err(e) => return ctx.refuse(&e, "", ""),
+        };
         if groups.is_empty() {
             println!("{}", t.get(Key::OperatorAccountCheckNone));
-            return exit::DONE;
+        } else {
+            println!("{}", t.get(Key::OperatorAccountCheckExplain));
+            let total = groups.len();
+            for (key, handles) in groups.iter().take(LIST_MAX) {
+                println!(
+                    "{}",
+                    t.msg(Key::OperatorAccountCheckGroup)
+                        .with("key", key)
+                        .with("handles", handles.join(", "))
+                        .text()
+                );
+            }
+            if total > LIST_MAX {
+                println!(
+                    "{}",
+                    t.msg(Key::OperatorAccountCheckMore)
+                        .with("more", total - LIST_MAX)
+                        .with("total", total)
+                        .text()
+                );
+            }
         }
-        println!("{}", t.get(Key::OperatorAccountCheckExplain));
-        let total = groups.len();
-        for (key, handles) in groups.iter().take(LIST_MAX) {
+        if !reserved.is_empty() {
+            let shown: Vec<&str> = reserved.iter().take(LIST_MAX).map(String::as_str).collect();
             println!(
                 "{}",
-                t.msg(Key::OperatorAccountCheckGroup)
-                    .with("key", key)
-                    .with("handles", handles.join(", "))
+                t.msg(Key::OperatorAccountCheckReserved)
+                    .with("handles", shown.join(", "))
                     .text()
             );
-        }
-        if total > LIST_MAX {
-            println!(
-                "{}",
-                t.msg(Key::OperatorAccountCheckMore)
-                    .with("more", total - LIST_MAX)
-                    .with("total", total)
-                    .text()
-            );
+            if reserved.len() > LIST_MAX {
+                println!(
+                    "{}",
+                    t.msg(Key::OperatorAccountCheckMore)
+                        .with("more", reserved.len() - LIST_MAX)
+                        .with("total", reserved.len())
+                        .text()
+                );
+            }
         }
         // It is a report: it exits 0 whether or not there is anything in it.
         return exit::DONE;

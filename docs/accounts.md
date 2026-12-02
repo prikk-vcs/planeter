@@ -15,7 +15,7 @@ planeter is a **relying party**: it asks a sign-in provider who a person is, and
 
 **No email address is used to find, link or merge anyone.** An identity at the provider is linked to an account by the pair *(issuer, subject)*: the provider's address and the provider's own stable identifier for the person, and by nothing else. (An address a person can claim is exactly how accounts get taken over.)
 
-Handles made before this rule existed keep working as they are. Two older handles that differ only by case (`Alice` and `alice`) are **reported, never renamed**: `planeter operator account list --check` lists them (below).
+Handles made before this rule existed keep working as they are. Two older handles that differ only by case (`Alice` and `alice`) are **reported, never renamed**: `planeter operator account list --check` lists them (below). **`account` is a word of the server** (the pages of a person's own account are under it), like `login` and `new`: a new handle `account` is refused, and an account that already has it keeps working, is **not renamed**, and is reported by the same command.
 
 ## For the person who runs the server
 
@@ -86,7 +86,7 @@ The role "read" on alice/forge was given by this server's operator.
 Bob B (bob) was given read on alice/forge: look at the repository and clone it
 ```
 
-**`account list [--check]`** prints the accounts sorted by handle, never a hash or a secret. With `--check` it prints, instead, the handles that differ only by case.
+**`account list [--check]`** prints the accounts sorted by handle, never a hash or a secret. With `--check` it prints, instead, the handles that differ only by case and the handles that are words of the server (`account`, `login`, …): both are reported and never renamed.
 
 ```
 $ planeter operator account list

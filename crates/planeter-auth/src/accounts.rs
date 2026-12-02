@@ -870,6 +870,29 @@ impl AccountService {
         Ok(groups)
     }
 
+    /// The handles of existing accounts that are **words of the server** (a path it answers on: `account`, `login`, …) by the reserved rule
+    /// of a new handle, sorted. They keep working and are not renamed (a rule that came after the account): `account list --check` reports
+    /// them, as it reports handles that differ only by case.
+    pub fn reserved_handles(&self) -> Result<Vec<String>, AccountError> {
+        let conn = self
+            .db
+            .lock()
+            .map_err(|e| AccountError::Backend(e.to_string()))?;
+        let be = |e: rusqlite::Error| AccountError::Backend(e.to_string());
+        let mut stmt = conn
+            .prepare("SELECT user FROM accounts ORDER BY user")
+            .map_err(be)?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(be)?;
+        let mut out = Vec::new();
+        for handle in rows {
+            let handle = handle.map_err(be)?;
+            if (self.reserved)(&handle.to_ascii_lowercase()) {
+                out.push(handle);
+            }
+        }
+        Ok(out)
+    }
+
     /// One account in full, or `None`. `roles_limit` bounds the roles listed.
     pub fn show_account(
         &self,

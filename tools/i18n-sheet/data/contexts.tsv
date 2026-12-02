@@ -17,6 +17,7 @@ web	stage.key.*	A	Trusting a maintainer key (creating a repository)	the screen w
 web	stage.none.*	A	Trusting a maintainer key (creating a repository)	the button that creates the repository without trusting any key
 web	created.unverified	A	Trusting a maintainer key (creating a repository)	the sentence after creation when the repository does not pass prikk's checks
 web	layout.*	B	The frame of every page	the header, the footer, the skip link and the language switcher
+web	layout.account	B	The frame of every page	the link in the header to the signed-in person's own account pages
 web	nav.*	B	The frame of every page	the repository menu
 web	title.home*	B	Home	the browser title of the home page
 web	home.*	B	Home	the home page (address field and button)
@@ -81,6 +82,15 @@ web	error.*	D	API errors	the `message` or the `hint` of an API error body (devel
 web	quota.*	D	Quota refusals	the `message` or the `hint` of a quota refusal of a proposal
 web	operator.*	D	The operator's command	a line of `planeter operator` (the help, a refusal, the result): the person who runs the server reads it in a terminal
 web	account.*	B	An account's own log	a sentence of the log of what happened to an account (RFC 014 D-7): the person who holds the account reads it, and the operator's commands print the same sentence
+web	account.title	B	The person's own account pages	the browser title of the overview of a person's own account (`/account`)
+web	account.heading	B	The person's own account pages	the heading of the overview of a person's own account
+web	account.nav	B	The person's own account pages	the name of the navigation that lists the person's own account pages (read by a screen reader)
+web	account.nav.overview	B	The person's own account pages	the link to the overview, in the navigation of the person's own account pages
+web	account.handle	B	The person's own account pages	the label of the person's username in the overview of their account
+web	account.name	B	The person's own account pages	the label of the person's name in the overview of their account
+web	account.state	B	The person's own account pages	the label of the account's state (active) in the overview
+web	account.password	B	The person's own account pages	the label of whether the account has a password, in the overview
+web	account.provider	B	The person's own account pages	the label of whether the account is linked to a sign-in provider, in the overview
 web	provider.*	D	The server's start-up	a line or a refusal printed at start-up about the sign-in provider's address and the length of a sign-in (RFC 014 D-11, D-13): the person who runs the server reads it in a terminal
 web	provider.line.old_sign_ins_ended	D	The server's start-up	the start-up line that says how many sign-ins the change of how they are stored ended (RFC 014 Amendment 2, A): said once, by the server's first start; the person who runs the server reads it in a terminal
 web	recovery.*	D	Recovery	a sentence of a repository's recovery plan or record (the operator reads it)

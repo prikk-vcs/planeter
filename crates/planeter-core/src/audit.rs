@@ -51,6 +51,7 @@ fn summarize_principal(p: &Principal) -> String {
 
 fn summarize_resource(r: &Resource) -> String {
     match r {
+        Resource::Account(a) => format!("account:{}", a.user.as_str()),
         Resource::Org(o) => format!("org:{}", o.owner.handle()),
         Resource::Repo(repo) => format!("repo:{}/{}", repo.owner.handle(), repo.repo_id),
         Resource::Ref(rf) => {

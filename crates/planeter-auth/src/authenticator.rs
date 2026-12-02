@@ -38,6 +38,9 @@ pub struct Authenticator {
     now_unix: fn() -> u64,
     /// Whether a local password signs anyone in (`PLANETER_LOCAL_PASSWORDS`, RFC 014 D-5). `true` unless the operator turned it off.
     local_passwords: bool,
+    /// The account writes and reads over the server's database, when there is one (a running server has; the in-memory stand-ins of the
+    /// tests do not). The person's own pages (`/account`) reach their account through it and through nothing else.
+    account_service: Option<Arc<crate::accounts::AccountService>>,
 }
 
 impl Authenticator {
@@ -56,7 +59,20 @@ impl Authenticator {
             dummy_hash,
             now_unix: default_now,
             local_passwords: true,
+            account_service: None,
         }
+    }
+
+    /// Give the authenticator the account service of the server's database (the person's own pages read and write through it).
+    #[must_use]
+    pub fn with_account_service(mut self, service: Arc<crate::accounts::AccountService>) -> Self {
+        self.account_service = Some(service);
+        self
+    }
+
+    /// The account service, when the server has one.
+    pub fn account_service(&self) -> Option<&crate::accounts::AccountService> {
+        self.account_service.as_deref()
     }
 
     /// Turn password sign-in off (`false`) or on (`true`, the default). **Off** changes nothing stored: no hash is touched, so switching it

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ t.msg(Key::AccountTitle).product() }}{% endblock %}
+{% block nav %}{% include "account_nav.html" %}{% endblock %}
+{% block body %}
+<h1>{{ t.get(Key::AccountHeading) }}</h1>
+<dl class="facts">
+<dt>{{ t.get(Key::AccountHandle) }}</dt>
+<dd><bdi>{{ handle }}</bdi></dd>
+<dt>{{ t.get(Key::AccountName) }}</dt>
+<dd><bdi>{{ display_name }}</bdi></dd>
+<dt>{{ t.get(Key::AccountState) }}</dt>
+<dd>{{ state }}</dd>
+<dt>{{ t.get(Key::AccountPassword) }}</dt>
+<dd>{{ password }}</dd>
+<dt>{{ t.get(Key::AccountProvider) }}</dt>
+<dd>{{ provider }}</dd>
+</dl>
+{% endblock %}

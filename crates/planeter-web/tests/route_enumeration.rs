@@ -26,9 +26,9 @@ use tower::ServiceExt;
 
 use planeter_auth::{
     Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher,
+    InsecureStubHasher, TokenHasher, TokenRecord,
 };
-use planeter_core::{HostingService, NullAuditSink, ReadService};
+use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
     RepositoryRecord, RepositoryStore, Visibility,
@@ -38,6 +38,13 @@ use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProx
 
 const APP: &str = "forge.example";
 const RAW: &str = "raw.planeter.example";
+
+/// The secrets of the probe's tokens, one per scope: presented to every route of a person's own account.
+const ACCOUNT_PROBE_TOKENS: [(&str, ScopeAccess); 3] = [
+    ("probe-token-read-only", ScopeAccess::ReadOnly),
+    ("probe-token-write", ScopeAccess::Write),
+    ("probe-token-full", ScopeAccess::Full),
+];
 
 fn state() -> AppState {
     // One directory per call: the tests run in parallel and each builds its own state.
@@ -77,6 +84,25 @@ fn state() -> AppState {
     );
     let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
     let hasher = Arc::new(InsecureStubHasher);
+    // A token of each scope of one person: the probe presents them to every route of a person's own account (they must all be refused).
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    for (secret, access) in ACCOUNT_PROBE_TOKENS {
+        creds
+            .add_token(TokenRecord {
+                id: String::new(),
+                name: String::new(),
+                created_at: None,
+                last_used_at: None,
+                hash: hasher.hash(secret),
+                user: planeter_store::UserId::new("alice"),
+                scope: Scope {
+                    access,
+                    repos: RepoScope::All,
+                    expires_at: None,
+                },
+            })
+            .unwrap();
+    }
     AppState {
         read: Arc::new(ReadService::new(
             hosting,
@@ -87,7 +113,7 @@ fn state() -> AppState {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
             Arc::new(InMemoryAccountStore::new()),
-            Arc::new(InMemoryCredentialStore::new()),
+            creds,
             hasher.clone(),
             hasher,
         )),
@@ -137,6 +163,34 @@ async fn status(router: &Router, method: &str, uri: &str, host: &str) -> StatusC
     resp.status()
 }
 
+/// Like [`status`], with extra request headers, and the `Location` of a redirect.
+async fn status_with(
+    router: &Router,
+    method: &str,
+    uri: &str,
+    host: &str,
+    extra: &[(&str, &str)],
+) -> (StatusCode, Option<String>) {
+    let mut b = Request::builder()
+        .method(Method::from_bytes(method.as_bytes()).unwrap())
+        .uri(uri)
+        .header(header::HOST, host);
+    for (k, v) in extra {
+        b = b.header(*k, *v);
+    }
+    let resp = router
+        .clone()
+        .oneshot(b.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let to = resp
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    (resp.status(), to)
+}
+
 fn host_for(path: &str) -> &'static str {
     if path.ends_with("/raw") { RAW } else { APP }
 }
@@ -167,6 +221,39 @@ async fn violations(table: &[Entry], router: &Router) -> Vec<String> {
                     ));
                 }
             }
+        }
+        // 1b. A route of a person's own account (RFC 014 Amendment 2, D): anonymous is sent to the sign-in page, and a token of **each scope**
+        //     is refused (`403`), for every declared method. (The person's own session and the rest of the five answers are
+        //     `tests/account_pages.rs`, which needs the real stores.)
+        if matches!(e.class, Class::Authorized(Action::ManageOwnAccount)) {
+            for m in e.methods {
+                let uri = e.path.replace("{id}", "0123456789abcdef");
+                let anon = status_with(router, m, &uri, host, &[]).await;
+                if anon != (StatusCode::SEE_OTHER, Some("/login".to_owned())) {
+                    out.push(format!(
+                        "{} ({:?}): an anonymous {m} answered {anon:?}, not a redirect to /login",
+                        e.path, e.class
+                    ));
+                }
+                for (secret, access) in ACCOUNT_PROBE_TOKENS {
+                    let bearer = format!("Bearer {secret}");
+                    let got = status_with(
+                        router,
+                        m,
+                        &uri,
+                        host,
+                        &[(header::AUTHORIZATION.as_str(), bearer.as_str())],
+                    )
+                    .await;
+                    if got.0 != StatusCode::FORBIDDEN {
+                        out.push(format!(
+                            "{}: a {access:?} token {m} answered {}, not 403 — a token reaches a person's own page",
+                            e.path, got.0
+                        ));
+                    }
+                }
+            }
+            continue;
         }
         // 2. An authorized route denies a stranger: a private repository is `404`, and the control (public,
         //    unreadable store) is not, so the probe has power.
@@ -207,6 +294,7 @@ fn the_table_lists_the_routes_the_contract_knows_and_every_public_entry_has_a_re
         "/",
         "/go",
         "/static/app.css",
+        "/account",
         "/login",
         "/login/oidc",
         "/login/oidc/callback",
@@ -415,4 +503,46 @@ fn the_source_scan_finds_a_planted_stray_registration() {
     ] {
         assert_eq!(stray_registrations(fine), Vec::<String>::new(), "{fine}");
     }
+}
+
+/// The probe can fail for a person's own page: a route of the class whose handler serves anyone (a token, an anonymous caller) is found.
+#[tokio::test]
+async fn a_planted_account_route_that_lets_anybody_in_is_found() {
+    let planted = Routes::new()
+        .route(
+            "/account/leak",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET"],
+            get(|| async { "your account, for anyone" }),
+        )
+        .route(
+            "/account/guarded",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET"],
+            get(|| async { StatusCode::FORBIDDEN }),
+        );
+    let table = planted.table().to_vec();
+    let router = planted.build(state());
+    let v = violations(&table, &router).await;
+    assert!(
+        v.iter()
+            .any(|l| l.contains("/account/leak") && l.contains("an anonymous GET answered")),
+        "{v:?}"
+    );
+    assert!(
+        v.iter()
+            .any(|l| l.contains("/account/leak") && l.contains("a token")),
+        "{v:?}"
+    );
+    // The guarded one answers 403 to a token but not the redirect to an anonymous caller: found.
+    assert!(
+        v.iter()
+            .any(|l| l.contains("/account/guarded") && l.contains("an anonymous GET answered")),
+        "{v:?}"
+    );
+    assert!(
+        !v.iter()
+            .any(|l| l.contains("/account/guarded") && l.contains("a token")),
+        "{v:?}"
+    );
 }

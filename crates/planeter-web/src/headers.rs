@@ -115,3 +115,27 @@ pub async fn response_policy(State(state): State<AppState>, req: Request, next: 
     }
     resp
 }
+
+/// Whether a path belongs to a person's own account: `/account` and everything under it. The word is reserved (a handle `account` is refused:
+/// the reserved set is derived from the routes), so no repository or person lives under it.
+pub fn is_account_path(path: &str) -> bool {
+    path == "/account" || path.starts_with("/account/")
+}
+
+/// The one layer of the person's own pages (RFC 014 Amendment 2, D; the handoff `account-pages-tokens-handoff-v1`, decision 3): **every** response
+/// under `/account` (a page, a redirect, an error, the refusal of a token, the answer to an unknown address or a wrong method) is
+/// `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. It decides by the path alone, so a route added under `/account` later gets
+/// both without asking. It sits outside every other layer, so nothing can leave a response without them.
+pub async fn own_account_policy(req: Request, next: Next) -> Response {
+    let account = is_account_path(req.uri().path());
+    let mut resp = next.run(req).await;
+    if account {
+        let headers = resp.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+    }
+    resp
+}

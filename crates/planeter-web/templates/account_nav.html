@@ -1,0 +1,3 @@
+<nav class="account" aria-label="{{ t.get(Key::AccountNav) }}">
+{% for l in nav %}  <a href="{{ l.href }}"{% if l.current %} aria-current="page"{% endif %}>{{ l.label }}</a>
+{% endfor %}</nav>

@@ -73,6 +73,8 @@ impl ScopeAccess {
     /// Whether this access class permits `action` at all (before the user's role is even considered).
     fn permits(self, action: Action) -> bool {
         match self {
+            // A token manages no account, whatever its scope: a person's own pages are for a person signed in with a browser.
+            _ if matches!(action, Action::ManageOwnAccount) => false,
             ScopeAccess::ReadOnly => matches!(action, Action::Read | Action::Comment),
             ScopeAccess::Write => !matches!(
                 action,
@@ -146,11 +148,15 @@ pub enum Action {
     Close,
     /// Review a change.
     Review,
+    /// A person manages **their own account** (the pages under `/account`: RFC 014 Amendment 2, D). Allowed only for a person signed in with a
+    /// browser, for the account the resource names, and for nobody else: not anonymous, not a token of **any** scope (`full` included), not a CI
+    /// job, not a disabled account. The resource is the account itself; it is never a value of the request.
+    ManageOwnAccount,
 }
 
 impl Action {
     /// Every defined action — used by the default-deny property test.
-    pub const ALL: [Action; 10] = [
+    pub const ALL: [Action; 11] = [
         Action::Read,
         Action::Push,
         Action::Propose,
@@ -161,6 +167,7 @@ impl Action {
         Action::Comment,
         Action::Close,
         Action::Review,
+        Action::ManageOwnAccount,
     ];
 
     /// Sensitive actions whose decisions are audited (D-9).
@@ -231,9 +238,19 @@ pub struct ItemResource {
     pub repo: RepoResource,
 }
 
+/// A person's own account, as the resource of [`Action::ManageOwnAccount`]: **the account itself** (the one the session names, never a value
+/// of the request) and whether it is active.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountResource {
+    pub user: UserId,
+    /// `false` for a disabled account: nothing under it is allowed.
+    pub active: bool,
+}
+
 /// The thing an [`Action`] targets (RFC 002 D-3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resource {
+    Account(AccountResource),
     Org(OrgResource),
     Repo(RepoResource),
     Ref(RefResource),
@@ -245,7 +262,7 @@ impl Resource {
     /// org resource).
     fn repo_id(&self) -> Option<&RepoId> {
         match self {
-            Resource::Org(_) => None,
+            Resource::Org(_) | Resource::Account(_) => None,
             Resource::Repo(r) => Some(&r.repo_id),
             Resource::Ref(r) => Some(&r.repo.repo_id),
             Resource::Item(i) => Some(&i.repo.repo_id),
@@ -317,6 +334,7 @@ pub fn authorize(
     }
 
     match resource {
+        Resource::Account(account) => authorize_account(principal, action, account),
         Resource::Org(_) => authorize_org(action, ctx),
         Resource::Repo(repo) => authorize_repo(principal, action, repo, ctx),
         Resource::Ref(rf) => authorize_ref(principal, action, rf, ctx),
@@ -393,7 +411,20 @@ fn authorize_repo(
         | Action::CreateRepo
         | Action::Comment
         | Action::Close
-        | Action::Review => Decision::Deny(DenyReason::NotAuthorized),
+        | Action::Review
+        | Action::ManageOwnAccount => Decision::Deny(DenyReason::NotAuthorized),
+    }
+}
+
+/// A person's own account: [`Action::ManageOwnAccount`] is allowed **only** for `Principal::User(u)` where `u` is the account the resource
+/// names and the account is active. Anonymous, a token of any scope (`MachineAsUser`), a CI job, another person and a disabled account are
+/// denied; every other action on an account is denied (default-deny).
+fn authorize_account(principal: &Principal, action: Action, account: &AccountResource) -> Decision {
+    match (action, principal) {
+        (Action::ManageOwnAccount, Principal::User(u)) if account.active && *u == account.user => {
+            Decision::Allow
+        }
+        _ => Decision::Deny(DenyReason::NotAuthorized),
     }
 }
 
@@ -523,6 +554,11 @@ mod tests {
             }),
             Resource::Item(ItemResource {
                 repo: repo(Visibility::Private),
+            }),
+            // Another person's account (the stranger's own is `manage_own_account_*` below).
+            Resource::Account(AccountResource {
+                user: UserId::new("alice"),
+                active: true,
             }),
         ];
         for resource in &resources {
@@ -910,5 +946,97 @@ mod tests {
         assert!(!authorize(&user, Action::OrgAdmin, &org, &member_ctx).is_allowed());
         // An admin may do both.
         assert!(authorize(&user, Action::OrgAdmin, &org, &admin_ctx).is_allowed());
+    }
+
+    // -- a person's own account (RFC 014 Amendment 2, D; handoff account-pages-tokens, decision 1) --
+
+    fn account(user: &str, active: bool) -> Resource {
+        Resource::Account(AccountResource {
+            user: UserId::new(user),
+            active,
+        })
+    }
+
+    fn token_of(user: &str, access: ScopeAccess) -> Principal {
+        Principal::MachineAsUser {
+            user: UserId::new(user),
+            scope: Scope {
+                access,
+                repos: RepoScope::All,
+                expires_at: None,
+            },
+        }
+    }
+
+    #[test]
+    fn manage_own_account_is_allowed_for_the_person_signed_in_with_a_browser_and_for_nobody_else() {
+        let ctx = ctx_role(None);
+        let mine = account("alice", true);
+        assert_eq!(
+            authorize(
+                &Principal::User(UserId::new("alice")),
+                Action::ManageOwnAccount,
+                &mine,
+                &ctx
+            ),
+            Decision::Allow
+        );
+        let refused = |who: &Principal, what: &Resource| {
+            authorize(who, Action::ManageOwnAccount, what, &ctx) != Decision::Allow
+        };
+        // Not anonymous; not a token of any scope (the owner's own, `full` included); not a CI job.
+        assert!(refused(&Principal::Anonymous, &mine));
+        for access in [ScopeAccess::ReadOnly, ScopeAccess::Write, ScopeAccess::Full] {
+            assert!(
+                refused(&token_of("alice", access), &mine),
+                "a {access:?} token of the account itself must not manage it"
+            );
+        }
+        let ci = Principal::CiJob {
+            scope: Scope {
+                access: ScopeAccess::Full,
+                repos: RepoScope::All,
+                expires_at: None,
+            },
+        };
+        assert!(refused(&ci, &mine));
+        // Not another person; not a disabled account (even its own person).
+        assert!(refused(&Principal::User(UserId::new("bob")), &mine));
+        assert!(refused(
+            &Principal::User(UserId::new("alice")),
+            &account("alice", false)
+        ));
+    }
+
+    #[test]
+    fn nothing_but_manage_own_account_is_allowed_on_an_account_and_it_is_allowed_on_nothing_else() {
+        let ctx = ctx_role(Some(Role::Admin));
+        let alice = Principal::User(UserId::new("alice"));
+        for action in Action::ALL {
+            if action != Action::ManageOwnAccount {
+                assert_ne!(
+                    authorize(&alice, action, &account("alice", true), &ctx),
+                    Decision::Allow,
+                    "{action:?} must not be allowed on an account"
+                );
+            }
+        }
+        // The action names no repository, organization or item: whatever role the person holds there, it is denied.
+        let repo_like = [
+            Resource::Repo(repo(Visibility::Public)),
+            Resource::Org(OrgResource {
+                owner: Owner::Org("acme".into()),
+            }),
+            Resource::Item(ItemResource {
+                repo: repo(Visibility::Public),
+            }),
+        ];
+        for r in &repo_like {
+            assert_ne!(
+                authorize(&alice, Action::ManageOwnAccount, r, &ctx),
+                Decision::Allow,
+                "ManageOwnAccount on {r:?}"
+            );
+        }
     }
 }

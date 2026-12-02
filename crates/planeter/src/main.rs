@@ -24,8 +24,8 @@ mod failpoint;
 use std::sync::Arc;
 
 use planeter_auth::{
-    Argon2idHasher, Authenticator, Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore,
-    SqliteSessionStore,
+    AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher, SqliteAccountStore,
+    SqliteCredentialStore, SqliteSessionStore,
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
@@ -925,12 +925,26 @@ async fn main() {
             migration.colliding_accounts
         );
     }
+    // The account service of the same database: the person's own pages (`/account`) read and write their account through it, as the operator's
+    // commands do (RFC 014 Amendment 2, D).
+    let account_service = match AccountService::new(
+        db.clone(),
+        Arc::new(Argon2idHasher),
+        Arc::new(planeter_web::creation::is_reserved),
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("planeter: cannot initialise the account service: {e}");
+            exit_releasing_lock(1);
+        }
+    };
     let authenticator = Authenticator::new(
         Arc::new(accounts),
         Arc::new(credentials),
         Arc::new(Argon2idHasher),
         Arc::new(Sha256TokenHasher),
-    );
+    )
+    .with_account_service(Arc::new(account_service));
 
     // The provider settings and the lifetime of a sign-in (RFC 014 D-11, D-13): a wrong value refuses the start, in the language of the
     // environment (the same choice the operator commands make).

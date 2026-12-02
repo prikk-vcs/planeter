@@ -38,6 +38,7 @@ use crate::gate::GateError;
 use crate::principal::principal_from_request;
 use crate::sanitize::render_markdown;
 
+mod account_pages;
 mod changes_pages;
 mod creation_pages;
 mod proposal_pages;
@@ -116,6 +117,14 @@ pub fn routes() -> Routes {
             Class::public("ends the caller's own session (CSRF-protected); no repository data"),
             &["POST"],
             post(logout),
+        )
+        // A person's own account (RFC 014 Amendment 2, D): `authorize(ManageOwnAccount)` on the person's own account, which no token of any scope
+        // is. No path contains a handle: the account is the session's.
+        .route(
+            "/account",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET"],
+            get(account_pages::overview),
         )
         .route("/new", create, &["GET", "POST"], new_get)
         .route("/new/import", create, &["POST"], import_post)
@@ -360,6 +369,9 @@ enum Notice {
     ServerError,
     MethodNotAllowed,
     PayloadTooLarge,
+    /// A token (of any scope) asked for a page of a person's own account (RFC 014 Amendment 2, D): those pages are for a person signed in with a
+    /// browser.
+    AccountBrowserOnly,
 }
 
 impl Notice {
@@ -422,6 +434,11 @@ impl Notice {
                 Key::PagePayloadTitle,
                 Key::PagePayloadHeading,
                 Key::PagePayloadBody,
+            ),
+            Notice::AccountBrowserOnly => (
+                Key::PageAccountBrowserTitle,
+                Key::PageAccountBrowserHeading,
+                Key::PageAccountBrowserBody,
             ),
         }
     }

@@ -122,6 +122,23 @@ whether a private repository exists. Messages not listed here did not change (fo
 | `page.sso_unlinked.body` | "This single sign-on identity is not linked to a planeter account." | "This single sign-on identity is not linked to a planeter account. Ask the person who runs this server." | Approved |
 | `page.server_error.body` | "The server could not complete the sign-in." | "Something went wrong on the server, and you were not signed in. Try again in a little while." | Approved |
 
+### A person's own account (RFC 014 Amendment 2, D)
+
+One name for the thing: **your account** (the person's own pages), and **token** and **sign in** as everywhere. A token cannot open these pages, and
+the refusal says so in one sentence. The words an account is described in (*yes*, *no*, *active*, *disabled*) are the operator's: one function serves
+both (`account_words`).
+
+| Key | Was | Current | Status |
+|---|---|---|---|
+| `layout.account` | (none) | "Your account" | Derived |
+| `page.account_browser.heading` | (none) | "Not for a token" | Derived |
+| `page.account_browser.body` | (none) | "The pages of an account are for a person signed in with a browser, so a token cannot open them." | Derived |
+| `account.heading` | (none) | "Your account" | Derived |
+| `account.nav` | (none) | "Your account pages" | Derived |
+| `account.nav.overview` | (none) | "Overview" | Derived |
+| `account.handle` | (none) | "Username" | Derived |
+| `account.provider` | (none) | "Sign-in provider linked" | Derived |
+
 ### Badges and their explanations
 
 | Key | Was | Current | Status |

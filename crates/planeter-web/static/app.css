@@ -4,7 +4,7 @@
 header{border-bottom:1px solid var(--line);padding:.6rem 1rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;align-items:center}
 header a{color:var(--fg);text-decoration:none;font-weight:600}header a:hover,header a:focus-visible{text-decoration:underline}header .who{margin-inline-start:auto;min-width:0;color:var(--muted)}
 main{max-width:64rem;margin:0 auto;padding:1rem}h1,h2{font-weight:600}a{color:var(--accent)}
-nav.repo a{margin-inline-end:1rem}table{border-collapse:collapse;width:100%}td,th{text-align:start;padding:.3rem .5rem;border-bottom:1px solid var(--line)}
+nav.repo a,nav.account a{margin-inline-end:1rem}nav.account a[aria-current=page]{font-weight:bold}dl.facts dt{font-weight:bold;margin-top:.6rem}dl.facts dd{margin-inline-start:0}table{border-collapse:collapse;width:100%}td,th{text-align:start;padding:.3rem .5rem;border-bottom:1px solid var(--line)}
 pre{overflow:auto;padding:.75rem;border:1px solid var(--line);border-radius:4px;font-size:13px}code{font-family:ui-monospace,monospace}
 .badge{display:inline-block;padding:.1rem .5rem;border-radius:1rem;font-size:.85em;border:1px solid var(--line)}
 .badge.ok{color:var(--ok);border-color:var(--ok)}.badge.warn{color:var(--warn);border-color:var(--warn)}.badge.bad{color:var(--bad);border-color:var(--bad)}
@@ -17,7 +17,7 @@ input,button{font:inherit;padding:.3rem .5rem;min-height:24px;min-width:24px;bor
 caption{text-align:start;font-weight:600;padding:.3rem .5rem}tbody th{font-weight:normal}
 footer{max-width:64rem;margin:0 auto;padding:1rem;color:var(--muted)}
 /* presentation and operation (RFC 012 D-2, D-3): targets of at least 24 CSS px, one focus ring, long tokens wrap */
-header a,nav.repo a,th a,td a,.crumbs a,main > p > a{display:inline-block;min-height:24px;min-width:24px;padding-block:.15rem}
+header a,nav.repo a,nav.account a,th a,td a,.crumbs a,main > p > a{display:inline-block;min-height:24px;min-width:24px;padding-block:.15rem}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1,h2,td,th,.name,.crumbs,.readme{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 th a,td a,.crumbs a{unicode-bidi:plaintext}
