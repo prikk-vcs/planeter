@@ -171,13 +171,22 @@ fn value_and_max_age(set_cookie: &str) -> (String, u64) {
 }
 
 async fn password_sign_in(w: &World) -> (String, u64) {
+    password_sign_in_carrying(w, None).await
+}
+
+/// A password sign-in by a browser that arrives **carrying a `planeter_session` cookie of its own** (`carrying`).
+async fn password_sign_in_carrying(w: &World, carrying: Option<&str>) -> (String, u64) {
+    let cookies = match carrying {
+        Some(c) => format!("planeter_csrf={CSRF}; planeter_session={c}"),
+        None => format!("planeter_csrf={CSRF}"),
+    };
     let resp = send(
         w,
         Request::builder()
             .method("POST")
             .uri("/login")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .header(header::COOKIE, format!("planeter_csrf={CSRF}"))
+            .header(header::COOKIE, cookies)
             .body(Body::from(format!(
                 "csrf={CSRF}&username=alice&password=pw"
             )))
@@ -189,6 +198,11 @@ async fn password_sign_in(w: &World) -> (String, u64) {
 }
 
 async fn provider_sign_in(w: &World) -> (String, u64) {
+    provider_sign_in_carrying(w, None).await
+}
+
+/// A provider sign-in by a browser that arrives **carrying a `planeter_session` cookie of its own** (`carrying`).
+async fn provider_sign_in_carrying(w: &World, carrying: Option<&str>) -> (String, u64) {
     let begin = send(
         w,
         Request::builder()
@@ -242,7 +256,10 @@ async fn provider_sign_in(w: &World) -> (String, u64) {
             ))
             .header(
                 header::COOKIE,
-                format!("planeter_oidc_state={state_cookie}"),
+                match carrying {
+                    Some(c) => format!("planeter_oidc_state={state_cookie}; planeter_session={c}"),
+                    None => format!("planeter_oidc_state={state_cookie}"),
+                },
             )
             .body(Body::empty())
             .unwrap(),
@@ -364,4 +381,79 @@ async fn the_default_is_the_old_seven_days_at_both_paths() {
     assert_eq!(SESSION_TTL_SECS, 7 * 24 * 3600);
     assert_eq!(password_sign_in(&w).await.1, 7 * 24 * 3600);
     assert_eq!(provider_sign_in(&w).await.1, 7 * 24 * 3600);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// RFC 014 Amendment 2, A: a sign-in always makes a new id, and logout ends the stored session.
+
+#[tokio::test]
+async fn a_sign_in_always_makes_a_new_id_and_a_made_up_cookie_is_no_session_afterwards() {
+    const MADE_UP: &str = "made-up-by-someone-else-0123456789abcdefghijklmnop";
+    let db = SqliteDb::open_in_memory().unwrap();
+    let w = world(&db, "session-fixation", None, || NOW);
+    for (path, (session, _)) in [
+        (
+            "password",
+            password_sign_in_carrying(&w, Some(MADE_UP)).await,
+        ),
+        (
+            "provider",
+            provider_sign_in_carrying(&w, Some(MADE_UP)).await,
+        ),
+    ] {
+        assert_ne!(
+            session, MADE_UP,
+            "{path}: the id the browser arrived with was kept"
+        );
+        assert!(
+            w.sessions
+                .get(&SessionId(session.clone()), NOW)
+                .unwrap()
+                .is_some(),
+            "{path}: the new id is a session"
+        );
+        assert!(signed_in(&w, &session).await, "{path}");
+        assert!(
+            w.sessions
+                .get(&SessionId(MADE_UP.into()), NOW)
+                .unwrap()
+                .is_none(),
+            "{path}: the made-up value is not a session afterwards"
+        );
+        assert!(!signed_in(&w, MADE_UP).await, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn logout_ends_the_stored_session_and_the_old_cookie_is_refused_afterwards() {
+    let db = SqliteDb::open_in_memory().unwrap();
+    let w = world(&db, "session-logout", None, || NOW);
+    let (session, _) = password_sign_in(&w).await;
+    let (other, _) = password_sign_in(&w).await;
+    assert!(signed_in(&w, &session).await);
+    let resp = send(
+        &w,
+        Request::builder()
+            .method("POST")
+            .uri("/logout")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(
+                header::COOKIE,
+                format!("planeter_csrf={CSRF}; planeter_session={session}"),
+            )
+            .body(Body::from(format!("csrf={CSRF}")))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert!(
+        w.sessions
+            .get(&SessionId(session.clone()), NOW)
+            .unwrap()
+            .is_none(),
+        "ended in the store, not only in the browser"
+    );
+    // A copy of the cookie kept by someone else is no session either; the person's other sign-in is not touched.
+    assert!(!signed_in(&w, &session).await);
+    assert!(signed_in(&w, &other).await);
 }

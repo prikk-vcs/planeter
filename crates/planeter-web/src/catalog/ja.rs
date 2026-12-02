@@ -2743,7 +2743,7 @@ pub const CATALOG: &[Entry] = &[
         "ログイン中の状態は {count} 時間続きます。",
     ),
     msg(
-        "sessions.line.old_ended",
+        "provider.line.old_sign_ins_ended",
         "このバージョンより前のログイン {count} 件を終了しました。ログインは、ファイルからは使えない形で保存されるようになりました。",
     ),
     msg(

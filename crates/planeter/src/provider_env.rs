@@ -114,7 +114,7 @@ pub fn lines(s: &ProviderSettings, t: &T) -> Vec<String> {
 /// a cookie. `None` when there were none (a new file, or a second start): the line is said once.
 pub fn old_sessions_line(removed: usize, t: &T) -> Option<String> {
     (removed > 0).then(|| {
-        t.msg(Key::SessionsLineOldEnded)
+        t.msg(Key::ProviderLineOldSignInsEnded)
             .n(u64::try_from(removed).unwrap_or(u64::MAX))
             .text()
     })

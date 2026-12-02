@@ -2711,7 +2711,7 @@ pub const CATALOG: &[Entry] = &[
         "Sign-ins last {count} hours.",
     ),
     plural_msg(
-        "sessions.line.old_ended",
+        "provider.line.old_sign_ins_ended",
         "{count} sign-in from before this version ended: a sign-in is now kept in a form that cannot be used from the file.",
         "{count} sign-ins from before this version ended: a sign-in is now kept in a form that cannot be used from the file.",
     ),

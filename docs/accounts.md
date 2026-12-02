@@ -348,6 +348,7 @@ Three more are about how it behaves:
 |---|---|
 | The sign-in provider's host {host} is allowed to be on a private address (PLANETER_OIDC_ALLOW_PRIVATE_ISSUER=on). Every other outbound address is checked as before. | the allowance is on; {host} is the issuer's host, with `:port` when the port is not 443 |
 | Sign-ins last {count} hour. ‖ Sign-ins last {count} hours. | always |
+| {count} sign-in from before this version ended: a sign-in is now kept in a form that cannot be used from the file. ‖ {count} sign-ins from before this version ended: a sign-in is now kept in a form that cannot be used from the file. | the first start after an upgrade from 0.11.0 or earlier, when the old table held any (said once; a count, nothing else) |
 | Password sign-in is off (PLANETER_LOCAL_PASSWORDS=off): people sign in through the sign-in provider only. Passwords already set are kept. | `PLANETER_LOCAL_PASSWORDS=off` |
 
 #### What the provider told us, what was measured, and what planeter does about it
