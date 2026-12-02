@@ -43,6 +43,7 @@ pub(super) enum Page {
     Overview,
     Tokens,
     Password,
+    SignIns,
 }
 
 /// The navigation, the same on every account page, with the current one marked. **The password's link is shown only when the account has a
@@ -52,6 +53,7 @@ pub(super) fn nav(t: &T, current: Page, with_password: bool) -> Vec<NavLink> {
         (Page::Overview, "/account", Key::AccountNavOverview),
         (Page::Tokens, "/account/tokens", Key::AccountNavTokens),
         (Page::Password, "/account/password", Key::AccountNavPassword),
+        (Page::SignIns, "/account/sessions", Key::AccountNavSignIns),
     ]
     .into_iter()
     .filter(|(page, _, _)| with_password || *page != Page::Password)

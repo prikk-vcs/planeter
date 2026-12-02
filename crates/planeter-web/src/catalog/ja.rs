@@ -2946,4 +2946,31 @@ pub const CATALOG: &[Entry] = &[
         "password.na.none",
         "このアカウントはログインのプロバイダー経由でログインするため、ここで変更するパスワードはありません。必要な場合は、このサーバーを運用している人に頼んでください。",
     ),
+    msg("account.nav.sign_ins", "ログイン中の状態"),
+    msg("signins.title", "ログイン中の状態 · {product}"),
+    msg("signins.heading", "ログイン中の状態"),
+    msg(
+        "signins.intro",
+        "あなたのアカウントで、まだ終わっていないログイン中の状態の一覧です。時間が来たとき、ログアウトしたとき、ここで終わらせたときに、ログイン中の状態は終わります。ブラウザー、アドレス、場所は記録していません。",
+    ),
+    msg("signins.list.heading", "あなたのログイン中の状態"),
+    msg("signins.col.started", "始まった日時"),
+    msg("signins.col.used", "最後に使った日時"),
+    msg("signins.col.ends", "終わる日時"),
+    msg("signins.col.action", "操作"),
+    msg("signins.used", "{time} ごろ"),
+    msg("signins.this", "今使っているログイン中の状態です。"),
+    msg("signins.end", "終わらせる"),
+    msg(
+        "signins.end_named",
+        "{time} に始まったログイン中の状態を終わらせる",
+    ),
+    msg(
+        "signins.end_others",
+        "ほかのログイン中の状態をすべて終わらせる",
+    ),
+    msg(
+        "signins.others.none",
+        "ほかのログイン中の状態はありません。",
+    ),
 ];

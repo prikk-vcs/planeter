@@ -648,6 +648,30 @@ async fn build_standin_states() -> Out {
             limited.expect("the limit is reached"),
         )
         .await;
+        // The sign-ins page: alone (no other sign-in, so no End all), with others (a row with End, this one in words), and after ending the others.
+        let alone = format!(
+            "planeter_csrf={CSRF}; planeter_session={}",
+            account_world::sign_in(&w, "bob")
+        );
+        visit(
+            &mut out,
+            &w.router,
+            "account-sessions-alone",
+            "account-sessions",
+            "/account/sessions",
+            Some(&alone),
+        )
+        .await;
+        let _other = account_world::sign_in(&w, "alice");
+        visit(
+            &mut out,
+            &w.router,
+            "account-sessions",
+            "account-sessions",
+            "/account/sessions",
+            Some(&mine),
+        )
+        .await;
         let resp = w
             .router
             .clone()

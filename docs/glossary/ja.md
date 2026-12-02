@@ -137,6 +137,21 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `password.done` | "Your password was changed. {count} other sign-in ended. Your tokens are not touched." / "Your password was changed. {count} other sign-ins ended. Your tokens are not touched." | "パスワードを変更しました。ほかのログイン中の状態 {count} 件が終わりました。トークンには手を加えていません。" |
 | `password.na.off` | "This server does not use passwords to sign in." | "このサーバーは、ログインにパスワードを使っていません。" |
 | `password.na.none` | "This account signs in through the sign-in provider, so it has no password to change here. If you need one, ask the person who runs this server." | "このアカウントはログインのプロバイダー経由でログインするため、ここで変更するパスワードはありません。必要な場合は、このサーバーを運用している人に頼んでください。" |
+| `account.nav.sign_ins` | "Sign-ins" | "ログイン中の状態" |
+| `signins.title` | "Sign-ins · {product}" | "ログイン中の状態 · {product}" |
+| `signins.heading` | "Sign-ins" | "ログイン中の状態" |
+| `signins.intro` | "These are the sign-ins of your account that have not ended. A sign-in ends when its time is up, when you sign out, or when you end it here. Nothing else is kept about a sign-in: not the browser, not the address, not the place." | "あなたのアカウントで、まだ終わっていないログイン中の状態の一覧です。時間が来たとき、ログアウトしたとき、ここで終わらせたときに、ログイン中の状態は終わります。ブラウザー、アドレス、場所は記録していません。" |
+| `signins.list.heading` | "Your sign-ins" | "あなたのログイン中の状態" |
+| `signins.col.started` | "Started" | "始まった日時" |
+| `signins.col.used` | "Last used" | "最後に使った日時" |
+| `signins.col.ends` | "Ends" | "終わる日時" |
+| `signins.col.action` | "Action" | "操作" |
+| `signins.used` | "about {time}" | "{time} ごろ" |
+| `signins.this` | "This is the sign-in you are using now." | "今使っているログイン中の状態です。" |
+| `signins.end` | "End" | "終わらせる" |
+| `signins.end_named` | "End the sign-in that started {time}" | "{time} に始まったログイン中の状態を終わらせる" |
+| `signins.end_others` | "End all other sign-ins" | "ほかのログイン中の状態をすべて終わらせる" |
+| `signins.others.none` | "You have no other sign-ins." | "ほかのログイン中の状態はありません。" |
 | `layout.language` | "Language" | "言語" |
 | `login.sso` | "Sign in with single sign-on" | "シングルサインオンでログイン" |
 | `login.user` | "Username" | "ユーザー名" |

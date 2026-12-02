@@ -1329,6 +1329,21 @@ keys! {
     PasswordDone => "password.done",
     PasswordNaOff => "password.na.off",
     PasswordNaNone => "password.na.none",
+    AccountNavSignIns => "account.nav.sign_ins",
+    SigninsTitle => "signins.title",
+    SigninsHeading => "signins.heading",
+    SigninsIntro => "signins.intro",
+    SigninsListHeading => "signins.list.heading",
+    SigninsColStarted => "signins.col.started",
+    SigninsColUsed => "signins.col.used",
+    SigninsColEnds => "signins.col.ends",
+    SigninsColAction => "signins.col.action",
+    SigninsUsed => "signins.used",
+    SigninsThis => "signins.this",
+    SigninsEnd => "signins.end",
+    SigninsEndNamed => "signins.end_named",
+    SigninsEndOthers => "signins.end_others",
+    SigninsOthersNone => "signins.others.none",
 }
 
 /// Marks a response whose text depends on the caller's language, so that the response-policy layer adds

@@ -199,6 +199,21 @@ both (`account_words`).
 | `password.done` | (none) | "Your password was changed. {count} other sign-in ended. Your tokens are not touched." / "Your password was changed. {count} other sign-ins ended. Your tokens are not touched." | Derived |
 | `password.na.off` | (none) | "This server does not use passwords to sign in." | Derived |
 | `password.na.none` | (none) | "This account signs in through the sign-in provider, so it has no password to change here. If you need one, ask the person who runs this server." | Derived |
+| `account.nav.sign_ins` | (none) | "Sign-ins" | Derived |
+| `signins.title` | (none) | "Sign-ins · {product}" | Derived |
+| `signins.heading` | (none) | "Sign-ins" | Derived |
+| `signins.intro` | (none) | "These are the sign-ins of your account that have not ended. A sign-in ends when its time is up, when you sign out, or when you end it here. Nothing else is kept about a sign-in: not the browser, not the address, not the place." | Derived |
+| `signins.list.heading` | (none) | "Your sign-ins" | Derived |
+| `signins.col.started` | (none) | "Started" | Derived |
+| `signins.col.used` | (none) | "Last used" | Derived |
+| `signins.col.ends` | (none) | "Ends" | Derived |
+| `signins.col.action` | (none) | "Action" | Derived |
+| `signins.used` | (none) | "about {time}" | Derived |
+| `signins.this` | (none) | "This is the sign-in you are using now." | Derived |
+| `signins.end` | (none) | "End" | Derived |
+| `signins.end_named` | (none) | "End the sign-in that started {time}" | Derived |
+| `signins.end_others` | (none) | "End all other sign-ins" | Derived |
+| `signins.others.none` | (none) | "You have no other sign-ins." | Derived |
 
 ### Badges and their explanations
 

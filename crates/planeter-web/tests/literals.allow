@@ -55,6 +55,7 @@ exact :: way_back.rs :: account-tokens :: the code of a way back in a sign-in li
 re :: account_pages.rs :: ^(read-only|write|full)$ :: the value of a form's `scope` field: the three scope words of the API and the operator's `--scope`, not text a person reads (the words they read are catalog messages)
 re :: account_pages.rs :: ^(time|name|date|minutes|max|min|count|t-name|t-scope|t-days)$ :: a placeholder name of a catalog message, or the id of a form field a link in the list of errors points to
 re :: account_password.rs :: ^(min|max|p-current|p-new|p-again)$ :: a placeholder name of a catalog message, or the id of a form field a link in the list of errors points to
+re :: account_sessions.rs :: ^(time)$ :: a placeholder name of a catalog message
 exact :: ui.rs :: return :: the query and form field name of the way back (a serde rename)
 exact :: headers.rs :: private, no-cache :: a Cache-Control value
 exact :: headers.rs :: Cookie :: a Vary token

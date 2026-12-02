@@ -41,6 +41,7 @@ use crate::way_back::{self, WayBack};
 
 mod account_pages;
 mod account_password;
+mod account_sessions;
 mod changes_pages;
 mod creation_pages;
 mod proposal_pages;
@@ -139,6 +140,25 @@ pub fn routes() -> Routes {
             Class::Authorized(Action::ManageOwnAccount),
             &["GET", "POST"],
             get(account_password::password_page).post(account_password::password_submit),
+        )
+        .route(
+            "/account/sessions",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["GET"],
+            get(account_sessions::sessions_page),
+        )
+        // `{id}` is the public handle of **a sign-in of the person** (never the cookie's value, never an account's name), scoped in the statement.
+        .route(
+            "/account/sessions/{id}/end",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["POST"],
+            post(account_sessions::end_submit),
+        )
+        .route(
+            "/account/sessions/end-others",
+            Class::Authorized(Action::ManageOwnAccount),
+            &["POST"],
+            post(account_sessions::end_others_submit),
         )
         .route(
             "/account/tokens/{id}/revoke",

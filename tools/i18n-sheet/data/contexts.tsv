@@ -96,6 +96,8 @@ web	tokens.*	B	The person's tokens page	a sentence, label or heading of the page
 web	token.*	B	The person's tokens page	a refusal of a token's name that the tokens page and the operator's `token create` both say
 web	account.nav.password	B	The person's own account pages	the link to the password page, in the navigation of the person's own account pages (shown only when the account has a password and passwords are on)
 web	password.*	B	The person's password page	a sentence, label or heading of the page where a person changes their own password (`/account/password`), or of a refusal on it, or of the sentence it says when it does not apply; the person who holds the account reads it
+web	account.nav.sign_ins	B	The person's own account pages	the link to the page of the person's sign-ins, in the navigation of the person's own account pages
+web	signins.*	B	The person's sign-ins page	a sentence, label or heading of the page where a person sees their own sign-ins and ends the others (`/account/sessions`); the person who holds the account reads it
 web	provider.*	D	The server's start-up	a line or a refusal printed at start-up about the sign-in provider's address and the length of a sign-in (RFC 014 D-11, D-13): the person who runs the server reads it in a terminal
 web	provider.line.old_sign_ins_ended	D	The server's start-up	the start-up line that says how many sign-ins the change of how they are stored ended (RFC 014 Amendment 2, A): said once, by the server's first start; the person who runs the server reads it in a terminal
 web	recovery.*	D	Recovery	a sentence of a repository's recovery plan or record (the operator reads it)
