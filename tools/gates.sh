@@ -121,6 +121,14 @@ fi
 
 say() { echo "gates: $*"; }
 die() { echo "gates: $*" >&2; exit 2; }
+# ---- the tools the evidence is made with (IS-79). The version of a tool is the last word of the first line of its `--version` ("cargo-deny 0.20.2",
+# "cargo-audit-audit 0.23.0", "prikk 0.60.0"); it is compared WHOLE with the pin: `0.20.20` is not `0.20.2`, and a text that merely contains the pin is not it.
+tool_version() { "$1" --version 2> /dev/null | sed -n '1s/.*[[:space:]]//p'; }
+version_is() { [ -n "$1" ] && [ "$1" = "$2" ]; }
+# ---------------------------------------------------------------------------------------------------- the tools, read from the gated commit
+# What the commit being gated says (not the working tree): the pins of the gate tools (`ci.yml`).
+tool_pins() { git show "$sha:.github/workflows/ci.yml" 2> /dev/null | sed -n 's/.*cargo install \(cargo-[a-z]*\) --version \([0-9.]*\) .*/\1=\2/p' | sort -u; }
+
 say "running from a snapshot of tools/gates.sh ($(sha256sum "$0" | cut -d' ' -f1))"
 
 repo=$(git rev-parse --show-toplevel 2> /dev/null) || die "run it inside the repository"
@@ -500,18 +508,31 @@ if [ "$tier" != commit ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------------- tools and the fresh advisory database
-tools_root="$repo/.git-exclude/tmp/gate-tools"
-if [ -z "$selftest" ] && [ "$tier" != commit ]; then
+tools_root="${GATES_TOOLS_ROOT:-$repo/.git-exclude/tmp/gate-tools}"
+if [ "$tier" != commit ] && { [ -z "$selftest" ] || [ -n "${GATES_SELF_TEST_TOOLS:-}" ]; }; then
   PATH="$tools_root/bin:$PATH"
   export PATH
-  for spec in $(git show "$sha:.github/workflows/ci.yml" | sed -n 's/.*cargo install \(cargo-[a-z]*\) --version \([0-9.]*\) .*/\1=\2/p' | sort -u); do
+  pins=$(tool_pins)
+  for need in cargo-deny cargo-audit; do
+    case "$pins" in *"$need="*) ;; *) die "refused: .github/workflows/ci.yml of $short has no pin for $need (cargo install $need --version X.Y.Z), so the tool cannot be compared with it. Nothing was started." ;; esac
+  done
+  for spec in $pins; do
     t=${spec%%=*} v=${spec#*=}
-    if ! "$tools_root/bin/$t" --version 2> /dev/null | grep -q "$v"; then
-      say "installing $t $v once into $tools_root (the pin of the workflows)"
+    tp=$(command -v "$t" 2> /dev/null) || tp=""
+    found=""
+    [ -z "$tp" ] || found=$(tool_version "$tp")
+    if ! version_is "$found" "$v"; then
+      say "installing $t $v once into $tools_root (the pin of the workflows; found ${found:-none}${tp:+ at $tp})"
       mkdir -p "$tools_root"
       cargo install "$t" --version "$v" --locked --root "$tools_root" --target-dir "$SCR/tool-target" || die "cannot install $t $v"
       rm -rf "$SCR/tool-target"
+      hash -r 2> /dev/null || true
+      tp=$(command -v "$t" 2> /dev/null) || tp=""
+      found=""
+      [ -z "$tp" ] || found=$(tool_version "$tp")
+      version_is "$found" "$v" || die "refused: $t is ${found:-not found}${tp:+ ($tp)} and the pin of the workflows is $v; the gate installed the pin into $tools_root/bin and the tool first on PATH is still not it: remove the wrong one, or install the pin by hand with cargo install $t --version $v --locked --root $tools_root, and run the tier again. Nothing was started."
     fi
+    say "tool: $t $found ($tp), the pin"
   done
   git clone -q --depth 1 "${GATES_ADVISORY_DB_URL:-https://github.com/RustSec/advisory-db.git}" "$GATES_ADVDB" || die "cannot fetch the advisory database"
   say "advisory database: $(git -C "$GATES_ADVDB" log -1 --format='%H %cs')"

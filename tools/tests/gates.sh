@@ -469,6 +469,122 @@ check "without gh the review refuses (unless --no-ci)" "2" "$rc"
 contains "...saying CI cannot be read" "CI cannot be read" "$out"
 check "...and it cleaned up" "$start" "$(state)"
 
+# --- the tools the evidence is made with (IS-79): their versions are named, compared whole with the pins, and refused when wrong; deterministic: stand-in
+# tools and a stand-in `cargo install` (no real install, no network, the advisory database is a local repository), the gated commit's own pins and floor
+mkdir -p "$r/crates/planeter-prikk/src"
+printf 'pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 60, 0);\n' > "$r/crates/planeter-prikk/src/cli.rs"
+cat >> "$r/.github/workflows/ci.yml" <<'YML'
+  PRIKK_VERSION: "0.60.0"
+      - run: cargo install cargo-deny --version 0.20.2 --locked
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+YML
+(cd "$r" && git add -A && git commit -qm tools)
+tools_commit=$(git -C "$r" rev-parse HEAD)
+stub="$tmp/stub" stubnp="$tmp/stub-noprikk" troot="$tmp/troot" advdb="$tmp/advdb"
+mkdir -p "$stub" "$stubnp" "$troot/bin" "$advdb"
+(cd "$advdb" && git init -q -b main . && git commit -q --allow-empty -m advisories)
+# The stand-in `cargo`: only `cargo install NAME --version V --locked --root R --target-dir D`; it writes R/bin/NAME saying T_AS (default V); T_AS=fail: it fails.
+for d in "$stub" "$stubnp"; do
+  cat > "$d/cargo" <<'STUB'
+#!/bin/sh
+[ "$1" = install ] || { echo "stand-in cargo: only install is stood in for" >&2; exit 1; }
+name=$2; shift 2
+ver="" root=""
+while [ "$#" -gt 0 ]; do case "$1" in --version) ver=$2; shift 2 ;; --root) root=$2; shift 2 ;; *) shift ;; esac; done
+echo "$name $ver" >> "$STUB_INSTALL_LOG"
+[ "${STUB_INSTALL_AS:-}" != fail ] || exit 1
+mkdir -p "$root/bin"
+printf '#!/bin/sh\necho "%s %s"\n' "$name" "${STUB_INSTALL_AS:-$ver}" > "$root/bin/$name"
+chmod +x "$root/bin/$name"
+STUB
+  chmod +x "$d/cargo"
+done
+printf '#!/bin/sh\necho "prikk ${STUB_PRIKK:-0.60.0}"\n' > "$stub/prikk"
+chmod +x "$stub/prikk"
+put_tool() { printf '#!/bin/sh\necho "%s"\n' "$2" > "$troot/bin/$1"; chmod +x "$troot/bin/$1"; } # NAME, the line it prints for --version
+# Run gates with the stand-ins first on PATH (and the system's directories after, so that git, sed and awk are the real ones); T_PRIKK and T_AS steer them.
+tgates() { # STUBDIR gates-args...
+  d=$1; shift
+  (
+    PATH="$d:/usr/bin:/bin"
+    GATES_SELF_TEST_TOOLS=1 GATES_TOOLS_ROOT="$troot" GATES_ADVISORY_DB_URL="file://$advdb" STUB_INSTALL_LOG="$tmp/install.log"
+    STUB_PRIKK="${T_PRIKK:-0.60.0}" STUB_INSTALL_AS="${T_AS:-}"
+    export PATH GATES_SELF_TEST_TOOLS GATES_TOOLS_ROOT GATES_ADVISORY_DB_URL STUB_INSTALL_LOG STUB_PRIKK STUB_INSTALL_AS
+    gates "$@"
+  )
+}
+installs() { wc -l < "$tmp/install.log" | tr -d ' '; }
+use_steps 'one\techo the tier went on\n'
+T_PRIKK="" T_AS=""
+
+: > "$tmp/install.log"; put_tool cargo-deny "cargo-deny 0.20.2"; put_tool cargo-audit "cargo-audit-audit 0.23.0"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: at the pins and prikk at the floor, the tier goes on" "0" "$rc"
+contains "...it names cargo-deny, its version and the path it resolved to" "tool: cargo-deny 0.20.2 ($troot/bin/cargo-deny), the pin" "$out"
+contains "...it names cargo-audit the same way" "tool: cargo-audit 0.23.0 ($troot/bin/cargo-audit), the pin" "$out"
+absent "...and it installs nothing" "installing" "$out"
+check "...(nothing was installed)" "0" "$(installs)"
+check "...and it cleaned up" "$start" "$(state)"
+
+# older, and newer, are not accepted: the pin is installed once and the tool is checked again
+: > "$tmp/install.log"; put_tool cargo-audit "cargo-audit-audit 0.22.2"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: an older cargo-audit (0.22.2) is replaced by the pin, then accepted" "0" "$rc"
+contains "...saying what it found and what it installs" "installing cargo-audit 0.23.0 once into $troot (the pin of the workflows; found 0.22.2" "$out"
+check "...exactly one install, of the pin" "cargo-audit 0.23.0" "$(cat "$tmp/install.log")"
+contains "...and the tool it ran is the pin" "tool: cargo-audit 0.23.0 ($troot/bin/cargo-audit), the pin" "$out"
+: > "$tmp/install.log"; put_tool cargo-audit "cargo-audit-audit 0.24.0"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: a newer cargo-audit (0.24.0) is not accepted either: replaced by the pin" "0" "$rc"
+contains "...saying what it found" "found 0.24.0" "$out"
+# the pin cannot be had (the install makes another version): refused, one sentence naming the tool, the version found and the pin
+: > "$tmp/install.log"; put_tool cargo-audit "cargo-audit-audit 0.22.2"
+out=$(T_AS=0.24.0 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: a tool that is still not the pin after the install: refused, exit 2" "2" "$rc"
+contains "...naming the tool and the version found" "refused: cargo-audit is 0.24.0 ($troot/bin/cargo-audit)" "$out"
+contains "...and the pin" "the pin of the workflows is 0.23.0" "$out"
+contains "...and what to do" "cargo install cargo-audit --version 0.23.0 --locked --root $troot" "$out"
+absent "...and no step ran" "=== step: one" "$out"
+check "...and it cleaned up" "$start" "$(state)"
+
+# a version that merely CONTAINS the pin's text is not the pin (the old check was `grep -q`)
+: > "$tmp/install.log"; put_tool cargo-deny "cargo-deny 0.20.20"; put_tool cargo-audit "cargo-audit-audit 0.23.0"
+out=$(T_AS=0.20.20 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: cargo-deny 0.20.20 is not the pin 0.20.2: refused" "2" "$rc"
+contains "...saying 0.20.20 against 0.20.2" "refused: cargo-deny is 0.20.20" "$out"
+contains "...and the pin" "the pin of the workflows is 0.20.2" "$out"
+: > "$tmp/install.log"; put_tool cargo-deny "cargo-deny 0.20.20"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: cargo-deny 0.20.20 is replaced by the pin 0.20.2 (it is not accepted as it stands)" "0" "$rc"
+check "...by an install of the pin" "cargo-deny 0.20.2" "$(cat "$tmp/install.log")"
+put_tool cargo-audit "cargo-audit-audit 0.23.0-rc1"
+: > "$tmp/install.log"
+out=$(T_AS=0.23.0-rc1 tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: 0.23.0-rc1 is not the pin 0.23.0 (it contains it): refused" "2" "$rc"
+put_tool cargo-audit "a text that says 0.23.0 somewhere but whose version is 9.9.9"
+out=$(T_AS="a text that says 0.23.0 somewhere but whose version is 9.9.9" tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: a line that contains the pin's text but whose version is another: refused" "2" "$rc"
+
+# absent: installed, then checked; an install that fails is said
+rm -f "$troot/bin/cargo-deny" "$troot/bin/cargo-audit"; : > "$tmp/install.log"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: absent tools are installed at the pins, then accepted" "0" "$rc"
+check "...two installs, one each" "2" "$(installs)"
+contains "...saying that none was found" "found none" "$out"
+rm -f "$troot/bin/cargo-deny" "$troot/bin/cargo-audit"
+out=$(T_AS=fail tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: an install that fails: refused, exit 2" "2" "$rc"
+contains "...with a sentence" "cannot install cargo-" "$out"
+check "...and it cleaned up" "$start" "$(state)"
+
+# the pins are those of the GATED COMMIT, not of the working tree
+put_tool cargo-deny "cargo-deny 0.20.2"; put_tool cargo-audit "cargo-audit-audit 0.23.0"; : > "$tmp/install.log"
+sed -i 's/--version 0\.23\.0/--version 9.9.9/' "$r/.github/workflows/ci.yml"
+out=$(tgates "$stub" --tier review --commit "$tools_commit" --no-ci); rc=$?
+check "tools: the pin is read from the gated commit, not the working tree (an edited ci.yml changes nothing)" "0" "$rc"
+check "...so nothing was installed" "0" "$(installs)"
+(cd "$r" && git checkout -q .github/workflows/ci.yml)
+
 # --- the commit tier makes no worktree
 use_steps 'one\techo in place\n'
 out=$(gates --tier commit); rc=$?
