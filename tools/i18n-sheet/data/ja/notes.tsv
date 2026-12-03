@@ -31,7 +31,6 @@ error.range_not_satisfiable.hint	an API error text for the repository-fetch rout
 error.range_not_satisfiable.message	an API error text for the repository-fetch routes (added after sheet 1 was issued).
 error.rate_limited.hint	an API error text for the repository-fetch routes (added after sheet 1 was issued).
 error.rate_limited.message	an API error text for the repository-fetch routes (added after sheet 1 was issued).
-error.too_large.hint	"read memory budget" is an operator setting; the draft says 読み取り用メモリの予算.
 error.transport_off.hint	an API error text for the repository-fetch routes (added after sheet 1 was issued).
 error.transport_off.message	an API error text for the repository-fetch routes (added after sheet 1 was issued).
 error.unknown_kind.hint	an API error text for the repository-fetch routes (added after sheet 1 was issued). `kind=archive` / `kind=bundle` are parameter spellings and stay as written.
@@ -74,7 +73,6 @@ quota.revisions.message	REWORDED: the English said *change* (the Japanese 変更
 refs.closed	A tag beside a closed branch (a branch that was closed, not deleted).
 repo.location	"Showing {point}" = which branch/tag/change the page shows.
 size.bytes	Units B, KiB, MiB, GiB are kept as in English.
-too_large.body	"raise the limit" = 上限の引き上げ.
 unavailable.body	"The person who runs this server" = このサーバーの管理者.
 verify.col.stage	Column heading: one row per check (prikk's "stage"). HARD TERM チェック (the whole page is 検証).
 verify.findings	Heading above prikk's own findings text, which stays English (prikk's words are not ours to translate).

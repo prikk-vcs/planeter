@@ -102,7 +102,7 @@ whether a private repository exists. Messages not listed here did not change (fo
 | `not_found.body` | "There is no such repository, or you do not have access to it." | "There is no repository at this address, or you do not have access to it. Check the address, or sign in if the repository is private." | Approved |
 | `unavailable.body` | "The repository could not be read right now. Nothing is shown rather than something stale or invented." | "This repository could not be read right now. Try again in a little while. If it keeps happening, tell the person who runs this server." | Approved |
 | `too_large.heading` | "Too large" | "Too large to show here" | Approved |
-| `too_large.body` | — | "This is too large for this server to show. You can download it, or ask the person who runs this server to raise the limit." | Approved |
+| `too_large.body` | "This is too large for this server to show. You can download it, or ask the person who runs this server to raise the limit." | "This is too large for this server to show. You can download it, or tell the person who runs this server." | Derived |
 | `no_such_path.body` | — | "This file or folder was not found in this repository. Check the path, or go back to the files." | Derived |
 | `no_such_path.link` | — | "Go to the files" | Derived |
 | `error.too_large.raw_hint` | "This server does not serve files that large; ask the operator." | "This server does not serve files that large; ask the person who runs this server." | Approved |

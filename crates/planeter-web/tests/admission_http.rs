@@ -182,7 +182,10 @@ async fn a_repository_above_the_budget_is_422_too_large_for_a_reader_and_404_for
     assert_eq!(body, ErrorCode::TooLarge.body());
     assert!(body.contains("\"code\":\"too_large\""));
     assert!(body.contains("This is too large to serve here."));
-    assert!(body.contains("raise the read memory budget"), "{body}");
+    assert!(
+        body.contains("Download it from the content origin, or tell the operator."),
+        "{body}"
+    );
 
     // A raw file of the same repository above the budget is `too_large` for the *budget's* reason, so it
     // keeps the budget's hint (the raw route's own hint is for a file above the raw cap).
@@ -281,7 +284,7 @@ async fn the_repository_page_renders_a_plain_too_large_page() {
         "{html}"
     );
     assert!(
-        html.contains("ask the person who runs this server to raise the limit"),
+        html.contains("or tell the person who runs this server."),
         "{html}"
     );
     let (status, _, html) = get(&r, "/alice/open/blob/anything.bin", APP).await;
@@ -417,7 +420,10 @@ async fn file_is_bounded_at_4_mib_and_raw_keeps_its_25_mib_cap_each_with_its_own
         html.contains("This is too large for this server to show."),
         "{html}"
     );
-    assert!(html.contains("to raise the limit"), "{html}");
+    assert!(
+        html.contains("or tell the person who runs this server."),
+        "{html}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

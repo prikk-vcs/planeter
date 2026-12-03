@@ -105,7 +105,7 @@ pub const CATALOG: &[Entry] = &[
     msg("too_large.heading", "大きすぎて表示できません"),
     msg(
         "too_large.body",
-        "これは大きすぎて、このサーバーでは表示できません。ダウンロードするか、このサーバーを運用している人に上限の引き上げを依頼してください。",
+        "これは大きすぎて、このサーバーでは表示できません。ダウンロードするか、このサーバーを運用している人に伝えてください。",
     ),
     // a missing path in a repository the reader may read (IS-45); the heading and title are `not_found.*`
     msg(
@@ -270,7 +270,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.too_large.hint",
-        "コンテンツ配信元からダウンロードするか、運用者に読み取り用メモリの予算の引き上げを依頼してください。",
+        "コンテンツ配信元からダウンロードするか、運用者に伝えてください。",
     ),
     msg(
         "error.too_large.raw_hint",

@@ -794,6 +794,9 @@ fn no_hint_asks_for_a_limit_that_nobody_or_not_that_person_can_raise() {
             Key::QuotaOpenProposalsHint,
             Key::QuotaRevisionsHint,
             Key::DeliveryReasonCeilingHint,
+            // one cause of each has a setting and the other (a file over 4 MiB) has none
+            Key::TooLargeBody,
+            Key::ErrTooLargeHint,
         ] {
             for bad in ["raise", "limit", "上限", "引き上げ"] {
                 assert!(

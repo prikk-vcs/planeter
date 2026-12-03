@@ -94,7 +94,7 @@ pub const CATALOG: &[Entry] = &[
     msg("too_large.heading", "Too large to show here"),
     msg(
         "too_large.body",
-        "This is too large for this server to show. You can download it, or ask the person who runs this server to raise the limit.",
+        "This is too large for this server to show. You can download it, or tell the person who runs this server.",
     ),
     // a missing path in a repository the reader may read (IS-45); the heading and title are `not_found.*`
     msg(
@@ -252,7 +252,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.too_large.hint",
-        "Download it from the content origin, or ask the operator to raise the read memory budget.",
+        "Download it from the content origin, or tell the operator.",
     ),
     msg(
         "error.too_large.raw_hint",
