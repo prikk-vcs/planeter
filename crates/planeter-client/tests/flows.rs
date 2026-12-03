@@ -812,11 +812,7 @@ fn every_refusal_of_the_propose_route_is_one_reason_and_one_remedy_and_the_serve
             422,
             "quota_exceeded",
             serde_json::json!({"quota": "open_proposals", "limit": 5, "used": 5, "unit": "count"}),
-            &[
-                "reached a limit",
-                "open_proposals",
-                "close finished proposals",
-            ],
+            &["reached a limit", "open_proposals", "close one of yours"],
         ),
         (
             "recovery",
@@ -1760,7 +1756,7 @@ reason_tests! {
     reason_target_ref_invalid: "target_ref_invalid", "no" => "as the name of a branch to propose to. Give a plain branch name with --ref.";
     reason_proposal_id_invalid: "proposal_id_invalid", "no" => "is not written like the id of a proposal of this server.";
     reason_fields_for_existing_proposal: "fields_for_existing_proposal", "no" => "A new revision keeps the title, the description and the branch of its proposal";
-    reason_too_many_patch_ids: "too_many_patch_ids", "no" => "more new patches than this server takes in one proposal.";
+    reason_too_many_patch_ids: "too_many_patch_ids", "no" => "more new patches than one proposal can carry, and no setting of the server raises this limit.";
     reason_base_invalid: "base_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: base_invalid)";
     reason_patch_id_invalid: "patch_id_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: patch_id_invalid)";
     reason_client_invalid: "client_invalid", "word" => "did not take the proposal as planeter-client wrote it (the reason it gave: client_invalid)";

@@ -376,7 +376,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.open_proposals.hint",
-        "開いている提案のどれかを閉じるか、メンテナーに上限の引き上げを依頼してください。",
+        "開いている提案のどれかを閉じてください。",
     ),
     msg(
         "quota.accepted_bytes.message",
@@ -384,7 +384,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.accepted_bytes.hint",
-        "送信した内容は提案を閉じた後もサーバーに残るため、メンテナーに上限の引き上げを依頼してください。",
+        "送信した内容は提案を閉じた後もサーバーに残るため、このサーバーを運用している人に上限の引き上げを依頼してください。",
     ),
     msg(
         "quota.revisions.message",
@@ -392,7 +392,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.revisions.hint",
-        "続きの作業は新しい提案として開くか、メンテナーに上限の引き上げを依頼してください。",
+        "続きの作業は、新しい提案として開いてください。",
     ),
     msg(
         "quota.capacity.message",
@@ -441,7 +441,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.quota_exceeded.hint",
-        "詳細はこのレスポンスに含まれているので、提案を閉じるか、メンテナーに上限の引き上げを依頼してください。",
+        "詳細はこのレスポンスに含まれています。開いている提案の数の上限なら一つ閉じ、リビジョンの数の上限なら新しい提案を開き、サーバーの保存量の上限ならこのサーバーを運用している人に相談してください。",
     ),
     msg(
         "error.base_unknown.message",
@@ -2089,7 +2089,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.ceiling.hint",
-        "このサーバーを運用している人に、許すメモリの引き上げを依頼してください。",
+        "このサーバーを運用している人に伝えてください。",
     ),
     msg(
         "delivery.reason.unavailable.message",

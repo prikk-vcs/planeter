@@ -545,3 +545,19 @@ fn a_value_put_into_a_message_carries_no_control_character_and_only_a_block_keep
     assert_eq!(visible(&visible(hostile)), visible(hostile));
     assert_eq!(word(&"é".repeat(70)).chars().count(), 64);
 }
+
+/// The most patches one proposal's request can declare is a constant of the server, and a client cannot know which quota a maintainer
+/// could raise (none): neither sentence sends a person to ask for it.
+#[test]
+fn the_client_asks_nobody_to_raise_what_cannot_be_raised() {
+    for lang in Lang::all() {
+        let patches = t(lang, Key::ProposeReasonTooManyPatches).text();
+        for bad in ["Ask", "依頼"] {
+            assert!(!patches.contains(bad), "{}: {patches}", lang.tag());
+        }
+        let remedy = t(lang, Key::ProposeQuotaRemedy).text();
+        for bad in ["maintainer", "メンテナー"] {
+            assert!(!remedy.contains(bad), "{}: {remedy}", lang.tag());
+        }
+    }
+}

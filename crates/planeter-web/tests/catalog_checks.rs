@@ -776,3 +776,45 @@ fn the_hints_of_a_refused_size_say_who_can_change_the_limit_and_never_tell_a_per
         }
     }
 }
+
+/// A sentence sends a person to ask only for what somebody can do. No setting raises the number of open proposals or of revisions (they
+/// are constants) or the memory ceiling of one check (it is computed from the archive), and no maintainer can raise any quota (the two
+/// that have a setting are the operator's: `PLANETER_PROPOSER_QUOTA_MB`, `PLANETER_PROPOSAL_CAPACITY_MB`).
+#[test]
+fn no_hint_asks_for_a_limit_that_nobody_or_not_that_person_can_raise() {
+    for def in shipped() {
+        let hint = |key: Key| {
+            def.entries
+                .iter()
+                .find(|e| e.key == key.id())
+                .unwrap()
+                .other()
+        };
+        for key in [
+            Key::QuotaOpenProposalsHint,
+            Key::QuotaRevisionsHint,
+            Key::DeliveryReasonCeilingHint,
+        ] {
+            for bad in ["raise", "limit", "上限", "引き上げ"] {
+                assert!(
+                    !hint(key).contains(bad),
+                    "{} `{}` says {bad:?}: {}",
+                    def.tag,
+                    key.id(),
+                    hint(key)
+                );
+            }
+        }
+        for key in [Key::QuotaAcceptedBytesHint, Key::ErrQuotaExceededHint] {
+            for bad in ["maintainer", "メンテナー"] {
+                assert!(
+                    !hint(key).contains(bad),
+                    "{} `{}` says {bad:?}: {}",
+                    def.tag,
+                    key.id(),
+                    hint(key)
+                );
+            }
+        }
+    }
+}

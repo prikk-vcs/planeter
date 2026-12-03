@@ -352,7 +352,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.open_proposals.hint",
-        "Close one of your open proposals, or ask a maintainer to raise the limit.",
+        "Close one of your open proposals.",
     ),
     msg(
         "quota.accepted_bytes.message",
@@ -360,7 +360,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.accepted_bytes.hint",
-        "Ask a maintainer to raise the limit, because what you have sent stays on the server even after a proposal is closed.",
+        "Ask the person who runs this server to raise the limit, because what you have sent stays on the server even after a proposal is closed.",
     ),
     msg(
         "quota.revisions.message",
@@ -368,7 +368,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "quota.revisions.hint",
-        "Open a new proposal for further work, or ask a maintainer to raise the limit.",
+        "Open a new proposal for further work.",
     ),
     msg(
         "quota.capacity.message",
@@ -417,7 +417,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.quota_exceeded.hint",
-        "The details are in this response, so close a proposal or ask a maintainer to raise the limit.",
+        "The details are in this response: for open proposals close one, for revisions open a new proposal, and for what the server stores ask the person who runs it.",
     ),
     msg(
         "error.base_unknown.message",
@@ -2077,7 +2077,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.ceiling.hint",
-        "Ask the person who runs this server to raise the memory it allows.",
+        "Tell the person who runs this server.",
     ),
     msg(
         "delivery.reason.unavailable.message",

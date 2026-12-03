@@ -256,7 +256,7 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.quota_remedy",
-        "Ask a maintainer to close finished proposals, or to raise the limit.",
+        "For open proposals, close one of yours; for revisions, open a new proposal; for what the server stores, ask the person who runs it to raise the limit.",
     ),
     msg(
         "propose.needs_recovery",
@@ -320,7 +320,7 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.reason.too_many_patches",
-        "Your work has more new patches than this server takes in one proposal. Ask the person who runs the server to raise the limit.",
+        "Your work has more new patches than one proposal can carry, and no setting of the server raises this limit. Tell the person who runs the server.",
     ),
     msg(
         "propose.reason.not_understood",
