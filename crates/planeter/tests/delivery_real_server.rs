@@ -18,6 +18,8 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
+#[path = "common/host.rs"]
+mod host;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
@@ -423,6 +425,7 @@ fn deliveries_dir_is_empty(inst: &Instance) -> bool {
 
 #[test]
 fn the_whole_road_over_http_on_the_real_server_with_the_real_sandbox() {
+    let _host = host::shared();
     need_all!();
     let inst = instance("road");
     let keys = inst.dir.join("forge-keys");
@@ -622,6 +625,7 @@ fn run_table(server: &Server, inst: &Instance, after_d1: bool) {
 
 #[test]
 fn every_archive_of_the_measurement_on_the_real_server_as_created_and_after_a_delivery() {
+    let _host = host::shared();
     need_all!();
     let inst = instance("table");
     let server = Server::start(&inst.dir, None);
@@ -722,7 +726,12 @@ fn kill_at(point: &str, want: After, report: &mut Vec<String>) {
     healthy(&inst);
     assert!(deliveries_dir_is_empty(&inst), "{point}");
     let flags = flag_store.repo_flags(&RepoId::new(world::REPO)).unwrap();
-    assert!(!flags.needs_recovery, "{point}: {flags:?}");
+    // The server's own account of what it did about the flag goes with the failure: without it a failure on a CI runner says nothing.
+    assert!(
+        !flags.needs_recovery,
+        "{point}: {flags:?}\n--- the server's log ---\n{}",
+        std::fs::read_to_string(inst.dir.join("server.log")).unwrap_or_default()
+    );
     // every open proposal intact: their pages answer, still open
     for p in [&inst.sc.p1, &inst.sc.p2, &inst.sc.p3] {
         let page = server.http(
@@ -775,6 +784,7 @@ fn dummy_child() -> Reaped {
 
 #[test]
 fn a_sigkilled_server_comes_back_with_the_delivery_finished_or_discarded_at_every_point() {
+    let _host = host::alone();
     need_all!();
     let mut report = Vec::new();
     for (point, want) in [
@@ -859,6 +869,7 @@ const WINDOW_READS: [&str; 5] = [
 
 #[test]
 fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cleanly() {
+    let _host = host::shared();
     need_all!();
     // **Two prikk slots, said here** (IS-77): the confirmation holds one of them for as long as it is stopped, so a read needs the other. Left to
     // its default the server has `min(available parallelism, 8)` slots, and under a CPU quota of one core that is **one**: the confirmation then
@@ -936,6 +947,7 @@ fn while_a_confirmation_holds_the_lease_reads_answer_and_the_rest_is_refused_cle
 #[test]
 fn while_a_confirmation_holds_the_only_prikk_slot_a_read_is_refused_busy_with_retry_after_and_never_a_wrong_page()
  {
+    let _host = host::shared();
     need_all!();
     // IS-77: **one prikk slot** and a one-second wait, both said here, so that what a starved machine does by accident (a quota of one core gives the
     // server one slot) is what this test does on purpose, at any speed. The confirmation holds the only slot, stopped at the failpoint: a read
@@ -1009,6 +1021,7 @@ fn while_a_confirmation_holds_the_only_prikk_slot_a_read_is_refused_busy_with_re
 
 #[test]
 fn the_log_of_runs_that_deliver_refuse_and_are_killed_names_no_file_branch_key_or_content() {
+    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let inst = instance("canary");
@@ -1119,6 +1132,7 @@ fn sample_held_at(point: &str, state: &str, via_confirm: bool) {
 
 #[test]
 fn the_view_of_every_state_and_every_refusal_is_saved_as_real_json() {
+    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     // the states a process shows only while it is held
@@ -1224,6 +1238,7 @@ fn format_of(live: &Path, keys: &Path) -> u64 {
 /// prikk's own default, 9, would have made of it).
 #[test]
 fn a_delivery_over_http_keeps_the_format_of_the_repository_at_8_and_at_9() {
+    let _host = host::shared();
     need_all!();
     for (name, format) in [("format-9", 9u64), ("format-8", 8u64)] {
         let t = if format == 9 {

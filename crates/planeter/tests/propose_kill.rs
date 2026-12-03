@@ -18,6 +18,8 @@
 //! *incomplete* (flag, intent and artifact kept, recovery converges, a resend records one revision), and the refusals that change nothing
 //! are still *refused* with no flag. Self-skip (printing why) without prikk, prlimit or bubblewrap.
 
+#[path = "common/host.rs"]
+mod host;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
@@ -697,6 +699,7 @@ fn needs_tools() -> bool {
 #[test]
 fn a_server_killed_in_the_middle_of_a_1000_patch_accept_recovers_by_itself_and_a_resend_records_exactly_one_revision()
  {
+    let _host = host::alone();
     if needs_tools() {
         return;
     }
@@ -710,6 +713,7 @@ fn a_server_killed_in_the_middle_of_a_1000_patch_accept_recovers_by_itself_and_a
 
 #[test]
 fn recovery_converges_wherever_a_300_patch_accept_is_killed() {
+    let _host = host::shared();
     if needs_tools() {
         return;
     }
@@ -774,6 +778,7 @@ fn set_mode(dir: &Path, mode: u32) {
 /// converges; a resend records exactly one revision.
 #[test]
 fn a_write_error_after_the_patches_are_stored_is_incomplete_and_recovery_and_a_resend_finish_it() {
+    let _host = host::alone();
     if needs_tools() {
         return;
     }
@@ -912,6 +917,7 @@ fn artifact_with_a_bad_author_signature(fx: &Fixture) -> Vec<u8> {
 /// The refusals that leave the store as it was are still *refused*: `422 accept_refused`, no flag, the intent abandoned, nothing kept.
 #[test]
 fn refusals_that_change_nothing_are_still_refused_with_no_flag() {
+    let _host = host::shared();
     if needs_tools() {
         return;
     }
