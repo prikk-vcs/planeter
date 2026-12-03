@@ -5,8 +5,6 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
-#[path = "common/host.rs"]
-mod host;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
@@ -437,7 +435,6 @@ fn wait_flag_clear(fix: &Fix) {
 
 #[test]
 fn the_add_makes_the_key_trusted_verifies_bumps_the_counter_and_records_how_it_came() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("add", &[&fx.m1]);
@@ -507,7 +504,6 @@ fn the_add_makes_the_key_trusted_verifies_bumps_the_counter_and_records_how_it_c
 #[test]
 fn the_whole_story_a_delivery_signed_by_the_new_key_is_refused_before_the_add_and_accepted_after_it()
  {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("story", &[&fx.m1]);
@@ -567,7 +563,6 @@ fn the_whole_story_a_delivery_signed_by_the_new_key_is_refused_before_the_add_an
 #[test]
 fn a_key_trusted_since_creation_in_a_repository_with_no_record_is_refused_and_never_becomes_an_operators_add()
  {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("no-record", &[&fx.m1]);
@@ -599,7 +594,6 @@ fn a_key_trusted_since_creation_in_a_repository_with_no_record_is_refused_and_ne
 #[test]
 fn a_key_trusted_and_unrecorded_beside_existing_rows_is_completed_and_recorded_with_the_operators_reason()
  {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("rows-then-oob", &[&fx.m1]);
@@ -676,7 +670,6 @@ fn refused(f: &Fix, args: &[&str], want_code: i32, sentence: &str) {
 
 #[test]
 fn every_refusal_says_what_is_wrong_and_changes_nothing() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("refusals", &[&fx.m1]);
@@ -896,7 +889,6 @@ fn every_refusal_says_what_is_wrong_and_changes_nothing() {
 
 #[test]
 fn a_repository_that_trusts_the_most_keys_refuses_one_more_with_the_bound_sentence() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("bound", &[&fx.m1]);
@@ -932,7 +924,6 @@ fn a_repository_that_trusts_the_most_keys_refuses_one_more_with_the_bound_senten
 
 #[test]
 fn a_stale_lock_of_a_dead_process_is_replaced_and_the_command_runs() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("stale", &[&fx.m1]);
@@ -959,7 +950,6 @@ fn a_stale_lock_of_a_dead_process_is_replaced_and_the_command_runs() {
 
 #[test]
 fn the_same_refusal_is_said_in_english_and_in_japanese_by_the_flag_and_by_the_locale() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("lang", &[&fx.m1]);
@@ -1043,7 +1033,6 @@ fn kill_at(f: &Fix, k: &archives::KeyInfo, point: &str) {
 
 #[test]
 fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in_the_same_state() {
-    let _host = host::alone();
     need_all!();
     let fx = fixtures();
     // (point, the key is trusted after the kill, the revision counter moved, the event is written)
@@ -1144,7 +1133,6 @@ fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in
 
 #[test]
 fn a_verify_that_fails_after_the_add_flags_the_repository_says_so_and_cannot_undo_the_add() {
-    let _host = host::shared();
     need_all!();
     // A repository that adopted no key and is then **damaged**: seven bytes of a patch container are overwritten, so `verify` fails (`item-failure`) on
     // **every** prikk version. (This test used to make `verify` fail by the adopted-nothing state alone: M1's ref landed under `remotes/`, which
@@ -1198,7 +1186,6 @@ fn a_verify_that_fails_after_the_add_flags_the_repository_says_so_and_cannot_und
 
 #[test]
 fn a_secret_in_the_environment_is_never_read_and_appears_in_no_output_and_no_file() {
-    let _host = host::shared();
     need_all!();
     let fx = fixtures();
     let f = fix("canary", &[&fx.m1]);
