@@ -39,6 +39,9 @@
 //!   build's `--iidfile` and checked to be `sha256:<64 hex>` in the same step) and by a step that runs
 //!   `planeter-glibc-check`. A `docker run` of that locally built image id is the one `docker run` that needs no
 //!   `@sha256:` in its line;
+//! - a release workflow that can give the image's gate other options (IS-93): `release.yml` names `GATE_FLAGS` or
+//!   `CONTAINER_ENGINE`, which `tools/image-gate/run.sh` reads, anywhere (a workflow, job or step `env`, a command line, a line
+//!   written to `$GITHUB_ENV`, a comment), so that the gate runs with the options a person is told to use and no others;
 //! - a pushed image that was not checked to be the image that was run (D-51, identity): in a job that pushes an image **by digest**
 //!   (`push-by-digest` to `ghcr.io`), a step that runs `planeter-image-identity … same` must come after each such push and before the
 //!   next push or the upload of the digest (`actions/upload-artifact`), so the digest is not handed on unchecked;
@@ -143,6 +146,9 @@ pub fn check(root: &Path) -> io::Result<Report> {
             let mut hits = scan_workflow(&text);
             hits.extend(scan_release_paths(&text));
             hits.extend(scan_image_gate(&text));
+            if matches!(name, "release.yml" | "release.yaml") {
+                hits.extend(scan_image_gate_options(&text));
+            }
             hits.extend(scan_image_identity(&text));
             hits.extend(scan_pipes(&text));
             hits.extend(
@@ -1076,6 +1082,28 @@ fn scan_image_gate(text: &str) -> Hits {
                     job.id
                 ),
             ));
+        }
+    }
+    hits
+}
+
+/// What `tools/image-gate/run.sh` reads from its environment to be run in another way.
+const GATE_OPTIONS: [&str; 2] = ["GATE_FLAGS", "CONTAINER_ENGINE"];
+
+/// IS-93: the release workflow names neither, on any line. (Comments included: a line that only talks about one is
+/// easy to reword, and then nothing has to decide what is a comment.)
+fn scan_image_gate_options(text: &str) -> Hits {
+    let mut hits = Hits::new();
+    for (i, line) in text.lines().enumerate() {
+        for name in GATE_OPTIONS {
+            if line.contains(name) {
+                hits.push((
+                    i + 1,
+                    format!(
+                        "the release workflow names `{name}`: `tools/image-gate/run.sh` would run the image with options a person is not told to use (IS-93)"
+                    ),
+                ));
+            }
         }
     }
     hits

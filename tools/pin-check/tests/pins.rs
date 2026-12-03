@@ -941,6 +941,62 @@ fn an_image_that_was_not_made_to_do_real_work_is_not_published() {
     assert_eq!(code, 0, "{text}");
 }
 
+/// IS-93: the gate cannot be given other options by the workflow that runs it.
+#[test]
+fn a_release_that_gives_the_image_gate_other_options_fails() {
+    let whole = release_shaped("");
+    const NAME: &str = "      - name: The image creates and reads a repository\n";
+    const COMMAND: &str = "          tools/image-gate/run.sh \"${IMAGE_ID}\"\n";
+    for option in ["GATE_FLAGS", "CONTAINER_ENGINE"] {
+        for (case, wf) in [
+            (
+                "workflow-env",
+                whole.replace("jobs:\n", &format!("env:\n  {option}: x\njobs:\n")),
+            ),
+            (
+                "job-env",
+                whole.replace(
+                    "  image:\n    runs-on: ubuntu-24.04\n",
+                    &format!("  image:\n    runs-on: ubuntu-24.04\n    env:\n      {option}: x\n"),
+                ),
+            ),
+            (
+                "step-env",
+                whole.replace(
+                    NAME,
+                    &format!("{NAME}        env:\n          {option}: x\n"),
+                ),
+            ),
+            (
+                "command-line",
+                whole.replace(
+                    COMMAND,
+                    &format!("          {option}=x tools/image-gate/run.sh \"${{IMAGE_ID}}\"\n"),
+                ),
+            ),
+            (
+                "exported",
+                whole.replace(COMMAND, &format!("          export {option}=x\n{COMMAND}")),
+            ),
+            (
+                "an-earlier-step",
+                whole.replace(
+                    NAME,
+                    &format!("      - run: echo \"{option}=x\" >> \"$GITHUB_ENV\"\n{NAME}"),
+                ),
+            ),
+        ] {
+            assert_ne!(wf, whole, "{case}");
+            let named = format!("the release workflow names `{option}`");
+            expect_fail(
+                &format!("options-{case}-{option}"),
+                &[(".github/workflows/release.yml", &wf)],
+                &[&named],
+            );
+        }
+    }
+}
+
 /// The flags the gate starts the image with are the flags a person is told to use, and the profile it loads is the profile shown.
 #[test]
 fn the_gates_flags_and_profile_are_the_documented_ones() {
