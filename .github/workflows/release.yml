@@ -291,6 +291,18 @@ jobs:
           base="${out%%$'\n'*}"
           echo "the image's ldd says: ${base}"
           cargo run --locked --release -p planeter-glibc-check -- "ctx/${ARCH}/planeter" "${base}"
+      # THE GATE (RFC 010 Amendment 3, D; every mode): the image does what a person would do with it, before anything of it is pushed or
+      # attested. The server starts with the flags of docs/container.md, and a repository is created and read. `planeter-pin-check`
+      # refuses a workflow in which a push or an attestation of an image is not preceded by this step.
+      - name: The image creates and reads a repository (every mode)
+        run: |
+          set -euo pipefail
+          IMAGE_ID="$(cat image-id.txt)"
+          printf '%s\n' "${IMAGE_ID}" | grep -Eqx 'sha256:[0-9a-f]{64}'
+          # This runner is an Ubuntu host: do what docs/container.md tells the person who runs one to do.
+          sudo install -m 644 tools/image-gate/planeter-container.apparmor /etc/apparmor.d/planeter-container
+          sudo apparmor_parser -r /etc/apparmor.d/planeter-container
+          tools/image-gate/run.sh "${IMAGE_ID}"
       # The real publish: only a tag push.
       - name: Log in to ghcr
         if: github.event_name == 'push'
@@ -505,7 +517,7 @@ jobs:
             on { print }
           ' CHANGELOG.md > release-notes.md
           test -s release-notes.md || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
-          printf '\n---\n**Runtime prerequisites:** prikk >= %s, bubblewrap, prlimit (util-linux) and (for SSO) curl on the host — or use the container image `ghcr.io/prikk-vcs/planeter:%s`, which bundles all three.\n' "$PRIKK_VERSION" "$TAG" >> release-notes.md
+          printf '\n---\n**Runtime prerequisites:** prikk >= %s, bubblewrap, prlimit (util-linux) and (for SSO) curl on the host — or use the container image `ghcr.io/prikk-vcs/planeter:%s`, which bundles all three. How to run the image (it needs flags of its own): https://github.com/prikk-vcs/planeter/blob/%s/docs/container.md\n' "$PRIKK_VERSION" "$TAG" "$TAG" >> release-notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

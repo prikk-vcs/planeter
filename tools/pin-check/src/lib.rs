@@ -1014,10 +1014,25 @@ fn runs_the_glibc_check(step: &Step) -> bool {
     step.text.contains("planeter-glibc-check")
 }
 
-/// D-51: nothing that is pushed or attested as an image before the image has been run and its binary's glibc needs checked.
+/// The image's gate (RFC 010 Amendment 3, D): `tools/image-gate/run.sh "${IMAGE_ID}"`, the command alone on its line (no `|| …` after
+/// it), in a step that runs in every mode (no `if`) and whose failure is not tolerated.
+fn runs_the_image_gate(step: &Step) -> bool {
+    step.condition.trim().is_empty()
+        && !step.text.contains("continue-on-error")
+        && logical_lines(&step.text).iter().any(|l| {
+            let l = l.trim().trim_start_matches("- ").trim_start();
+            let command = l.strip_prefix("run:").map_or(l, str::trim_start);
+            command
+                .split_whitespace()
+                .eq(["tools/image-gate/run.sh", "\"${IMAGE_ID}\""])
+        })
+}
+
+/// D-51 and RFC 010 Amendment 3: nothing that is pushed or attested as an image before the image has been run, its binary's glibc
+/// needs checked, and a repository created and read in it.
 fn scan_image_gate(text: &str) -> Hits {
     let jobs = jobs_of(text);
-    // A job is a gate when both steps come before its first publishing step (or it publishes nothing).
+    // A job is a gate when all three steps come before its first publishing step (or it publishes nothing).
     let gated = |job: &Job| {
         let first_publish = job
             .steps
@@ -1025,7 +1040,9 @@ fn scan_image_gate(text: &str) -> Hits {
             .position(publishes_image)
             .unwrap_or(job.steps.len());
         let before = &job.steps[..first_publish];
-        before.iter().any(runs_the_image) && before.iter().any(runs_the_glibc_check)
+        before.iter().any(runs_the_image)
+            && before.iter().any(runs_the_glibc_check)
+            && before.iter().any(runs_the_image_gate)
     };
     let mut hits = Hits::new();
     for job in &jobs {
@@ -1055,7 +1072,7 @@ fn scan_image_gate(text: &str) -> Hits {
             hits.push((
                 step.line,
                 format!(
-                    "job `{}` pushes or attests an image without a step before it that runs the image (`docker run … \"${{IMAGE_ID}}\"`) and a step that runs `planeter-glibc-check`, in this job or in a job it needs (D-51)",
+                    "job `{}` pushes or attests an image without a step before it that runs the image (`docker run … \"${{IMAGE_ID}}\"`), a step that runs `planeter-glibc-check` and a step that runs `tools/image-gate/run.sh \"${{IMAGE_ID}}\"` in every mode, in this job or in a job it needs (D-51; RFC 010 Amendment 3)",
                     job.id
                 ),
             ));

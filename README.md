@@ -69,8 +69,8 @@ its pool is answered `422 too_large`; see
 Install one of:
 
 - **Container:** `ghcr.io/prikk-vcs/planeter:<version>` (`linux/amd64` + `linux/arm64`; persist
-  `/var/lib/planeter`; bubblewrap needs user namespaces inside the container — see
-  [`docs/RELEASING.md`](docs/RELEASING.md) §Deploying).
+  `/var/lib/planeter`). It needs security options a plain `run` does not give: the commands are in
+  [`docs/container.md`](docs/container.md).
 - **Release tarball:** Linux x86_64 / aarch64 builds on the
   [releases page](https://github.com/prikk-vcs/planeter/releases), each with a `.sha256` and a
   build-provenance attestation (`gh attestation verify … --repo prikk-vcs/planeter`).

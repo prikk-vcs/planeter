@@ -315,7 +315,8 @@ fn a_channel_in_the_msrv_job_is_still_refused() {
 
 // ---------------------------------------------------------------- the rehearsal cannot reach the real package (RFC 010 D-10)
 
-/// The two steps of the image gate (D-51): run the image the job built, then check the binary's glibc needs against the image's.
+/// The three steps of the image gate: run the image the job built and check the binary's glibc needs against the image's (D-51), then
+/// create and read a repository in it (RFC 010 Amendment 3).
 const GATE: &str = r#"      - name: Run the image
         run: |
           IMAGE_ID="$(cat image-id.txt)"
@@ -323,6 +324,10 @@ const GATE: &str = r#"      - name: Run the image
           docker run --rm "${IMAGE_ID}" --version
       - name: Check the glibc needs
         run: cargo run --locked -p planeter-glibc-check -- ctx/amd64/planeter "$(docker run --rm --entrypoint ldd "${IMAGE_ID}" --version | head -n 1)"
+      - name: The image creates and reads a repository
+        run: |
+          IMAGE_ID="$(cat image-id.txt)"
+          tools/image-gate/run.sh "${IMAGE_ID}"
 "#;
 
 /// A release-shaped workflow: the real publish steps are push-only (one by its job's `if`), the rehearsal
@@ -879,6 +884,110 @@ fn a_docker_run_of_anything_but_a_digest_or_the_image_just_built_still_fails() {
         "run-by-tag",
         &[(".github/workflows/release.yml", &by_tag)],
         &["`docker run` of an image not referenced by @sha256"],
+    );
+}
+
+#[test]
+fn an_image_that_was_not_made_to_do_real_work_is_not_published() {
+    let whole = release_shaped("");
+    const STEP: &str = "      - name: The image creates and reads a repository\n        run: |\n          IMAGE_ID=\"$(cat image-id.txt)\"\n          tools/image-gate/run.sh \"${IMAGE_ID}\"\n";
+    assert!(whole.contains(STEP), "{whole}");
+    const COMMAND: &str = "          tools/image-gate/run.sh \"${IMAGE_ID}\"\n";
+    for (case, wf) in [
+        // not there at all
+        ("work-missing", whole.replace(STEP, "")),
+        // its failure swallowed
+        (
+            "work-tolerated",
+            whole.replace(COMMAND, "          tools/image-gate/run.sh \"${IMAGE_ID}\" || true\n"),
+        ),
+        (
+            "work-continue",
+            whole.replace(
+                "      - name: The image creates and reads a repository\n",
+                "      - name: The image creates and reads a repository\n        continue-on-error: true\n",
+            ),
+        ),
+        // left out of some mode
+        (
+            "work-conditional",
+            whole.replace(
+                "      - name: The image creates and reads a repository\n",
+                "      - name: The image creates and reads a repository\n        if: github.event_name == 'push'\n",
+            ),
+        ),
+        // only mentioned
+        (
+            "work-mentioned",
+            whole.replace(COMMAND, "          echo tools/image-gate/run.sh \"${IMAGE_ID}\"\n"),
+        ),
+    ] {
+        assert_ne!(wf, whole, "{case}");
+        expect_fail(
+            case,
+            &[(".github/workflows/release.yml", &wf)],
+            &["a step that runs `tools/image-gate/run.sh"],
+        );
+    }
+    // In the one-line form it counts.
+    let one_line = whole.replace(
+        STEP,
+        "      - name: The image creates and reads a repository\n        run: tools/image-gate/run.sh \"${IMAGE_ID}\"\n",
+    );
+    let (code, text) = run(&fixture(
+        "work-one-line",
+        &[(".github/workflows/release.yml", &one_line)],
+    ));
+    assert_eq!(code, 0, "{text}");
+}
+
+/// The flags the gate starts the image with are the flags a person is told to use, and the profile it loads is the profile shown.
+#[test]
+fn the_gates_flags_and_profile_are_the_documented_ones() {
+    let script = std::fs::read_to_string(repo_root().join("tools/image-gate/run.sh")).unwrap();
+    let page = std::fs::read_to_string(repo_root().join("docs/container.md")).unwrap();
+    let in_gate = |name: &str, engine: &str| -> (String, Vec<String>) {
+        let flags = script
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix(&format!("{name}=\""))
+                    .and_then(|r| r.strip_suffix('"'))
+            })
+            .unwrap_or_else(|| panic!("no {name} in the gate"));
+        let words = flags.split_whitespace().filter(|w| !w.starts_with("--"));
+        (engine.to_owned(), words.map(str::to_owned).collect())
+    };
+    let gate = [
+        in_gate("docker_flags", "docker"),
+        in_gate("docker_ubuntu_flags", "docker"),
+        in_gate("podman_flags", "podman"),
+    ];
+    // Every fenced block of the page that runs the image, in the order of the page: its engine and its flags.
+    let documented: Vec<(String, Vec<String>)> = page
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        .filter_map(|block| {
+            let engine = ["docker", "podman"]
+                .into_iter()
+                .find(|e| block.contains(&format!("\n{e} run ")))?;
+            let words: Vec<&str> = block.split_whitespace().collect();
+            let flags = words
+                .windows(2)
+                .filter(|w| w[0] == "--security-opt" || w[0] == "--cap-add")
+                .map(|w| w[1].trim_matches('\'').to_owned())
+                .collect();
+            Some((engine.to_owned(), flags))
+        })
+        .collect();
+    assert_eq!(documented, gate, "the gate and the page differ");
+    let profile =
+        std::fs::read_to_string(repo_root().join("tools/image-gate/planeter-container.apparmor"))
+            .unwrap();
+    let rules: Vec<&str> = profile.lines().filter(|l| !l.starts_with('#')).collect();
+    assert!(
+        page.contains(&rules.join("\n")),
+        "docs/container.md does not show the profile the gate loads"
     );
 }
 

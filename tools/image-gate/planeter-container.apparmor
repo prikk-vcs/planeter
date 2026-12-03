@@ -1,0 +1,6 @@
+# For a host that withholds user namespaces from programs without a profile (Ubuntu 23.10 and later): see docs/container.md.
+abi <abi/4.0>,
+include <tunables/global>
+profile planeter-container flags=(unconfined) {
+  userns,
+}

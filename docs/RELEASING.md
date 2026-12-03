@@ -213,7 +213,10 @@ platform claims it cannot run (prikk RFC 107's lesson).
   and loaded: (1) **it is run** — `planeter --version` (the line must read `planeter X.Y.Z`), `prikk --version`, `bwrap --version`,
   `prlimit --version` — by the id of the image just built (`docker run … "${IMAGE_ID}"`, the id checked to be `sha256:<64 hex>`); (2)
   **`tools/glibc-check`** reads the highest *strict* `GLIBC_` version need of the binary (`readelf -V`: a need flagged `WEAK` is reported, not failed)
-  and fails if it exceeds the glibc of the image, read from the image with `ldd --version` (never a constant). (3) **Identity** (rehearsal and release, where there is a push): the image that is pushed is built by a
+  and fails if it exceeds the glibc of the image, read from the image with `ldd --version` (never a constant). Then **`tools/image-gate/run.sh`**
+  (RFC 010 Amendment 3): the server in the image is started with the options of [`container.md`](container.md) (on the runner, the ones for an
+  Ubuntu host, with its profile loaded first), with a sign-in provider named so that `curl`'s sandbox is proved too; the operator commands make an
+  account and a token; a repository is created (`201`) and its page and refs are read (`200`). (3) **Identity** (rehearsal and release, where there is a push): the image that is pushed is built by a
   second `buildx build` from the same inputs and BuildKit cache as the one that was run, so after the push the job asks the **registry** what it
   holds: it reads the index of the pushed digest (`docker buildx imagetools inspect --raw`), takes the manifest for `linux/<arch>` (the attestation
   manifests, platform `unknown/unknown`, are not images and never match), reads that manifest's **config digest** and requires it to equal the id of
@@ -223,9 +226,10 @@ platform claims it cannot run (prikk RFC 107's lesson).
   compare the build's metadata file failed in the rehearsal of 2026-10-29 because, for a manifest list with its attestation, that file carries no
   config digest; reading the registry is what replaced it.) A dry run pushes nothing, so it has no identity step; its text stays: the dry run proves
   the image starts, not that a pushed one is the same. `planeter-pin-check` refuses a workflow in which a step that pushes or attests an image is not
-  preceded, in its job or a job it `needs`, by a step that runs the image and a step that runs `planeter-glibc-check`, and in which a push by digest is
+  preceded, in its job or a job it `needs`, by a step that runs the image, a step that runs `planeter-glibc-check` and a step, run in every mode
+  and not allowed to fail, that runs `tools/image-gate/run.sh "${IMAGE_ID}"`, and in which a push by digest is
   not followed, before the next push or the upload of the digest, by a step that runs `planeter-image-identity … same`.
-  A dry run, a rehearsal and a release all pass through (1) and (2); (3) runs wherever there is a push.
+  A dry run, a rehearsal and a release all pass through (1), (2) and the image gate; (3) runs wherever there is a push.
 
 **Updating one of these (RFC 010 D-9)** is a reviewed change, one pin per change, with the record in its review:
 old and new tag and **full SHA** (or image digest); that the SHA is the tag's commit **in the upstream
@@ -276,8 +280,8 @@ A prikk repository has a **format** (a number), and prikk 0.61.0 made **9** the 
 >   256 MiB needs about 1.14 GiB of budget (a host of about 5.2 GiB at the default share).
 > * **Disk and time:** accepting a proposal costs four disk flushes per patch or blob on prikk 0.58.0 (ten on 0.57.0; about 19 ms a patch on the measuring machine for 1,000 patches, the same on both), so the default of 5,000
 >   objects and 600 s leaves a wide margin; on slow storage lower the object bound.
-> * **Running the image:** the sandbox needs user namespaces inside the container (see the **Container** bullet). The release pipeline proves that the image **starts** (`planeter`, `prikk`, `bwrap`,
->   `prlimit`) and that the pushed image is the one that was run; it does **not** run the sandbox inside the container, so test your run options once with a real proposal.
+> * **Running the image:** planeter's sandbox needs security options a plain `run` does not give: [`container.md`](container.md) has the commands. The server proves its sandbox before it listens
+>   and refuses to start otherwise. Before it publishes an image, the release pipeline starts it with those options, creates a repository and reads it; it runs no proposal and no sign-in.
 > * **When something goes wrong after a crash:** a repository that was in the middle of a write is flagged and, when every witness agrees, recovered by the server at the next start; otherwise it
 >   stays flagged, reads keep working, and `GET …/recovery` (for the repository's administrator) shows why and the exact commands (`docs/propose.md`, "Recovery").
 > * **Upgrading:** stop, replace the binary or image, start; the database migrates itself (idempotent) and the start-up log lists what it found and swept. Read the release's CHANGELOG
@@ -440,11 +444,9 @@ A prikk repository has a **format** (a number), and prikk 0.61.0 made **9** the 
   in the container image). Link each account to its provider identity with the account store's
   `link_oidc(issuer, subject, user)` — an unlinked identity is refused; planeter never auto-creates
   accounts from SSO.
-- **Container:** persist `/var/lib/planeter` (repos + SQLite). bubblewrap needs user namespaces
-  inside the container: typically `--security-opt seccomp=unconfined` (or a seccomp profile allowing
-  `unshare`/`clone` with `CLONE_NEWUSER`) and, on kernels that restrict unprivileged user namespaces,
-  `--cap-add SYS_ADMIN`. Serve raw content from a **distinct host** (`PLANETER_CONTENT_ORIGIN`) in
-  front of the same server (see *Raw content origin* above).
+- **Container:** run it as [`container.md`](container.md) says (the security options of each runtime, the volume
+  `/var/lib/planeter` and the settings a first start needs). Serve raw content from a **distinct host**
+  (`PLANETER_CONTENT_ORIGIN`) in front of the same server (see *Raw content origin* above).
 - **Format 7:** keep the serving prikk at or above the on-disk format your hosted repositories carry;
   planeter never upgrades a repository's format on its own.
 
