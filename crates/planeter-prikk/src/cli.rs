@@ -75,7 +75,9 @@ pub fn probe_binary(binary: &std::ffi::OsStr) -> BinaryProbe {
         .arg(format!("--data={}", 512u64 << 20))
         .arg("--")
         .arg(binary)
-        .arg("--version");
+        .arg("--version")
+        // A missing program is known from `prlimit`'s own sentence below, which is translated: ask for the one this code reads.
+        .env("LC_ALL", "C");
     let probe_cap = crate::sandbox::OutputLimit::new(64 * 1024, 64 * 1024);
     let out = crate::sandbox::run_command_capped(
         cmd,

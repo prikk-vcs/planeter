@@ -10,6 +10,8 @@ mod archives;
 mod reaped;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
 
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -52,6 +54,23 @@ fn world(name: &str) -> World {
 }
 
 impl World {
+    /// For a test whose subject is the settings or a sign-in with a password, not the sandbox: the server proves its sandbox before it
+    /// listens, so give it a stand-in `bwrap`. These tests ran where there is no `bwrap`, and still do.
+    fn without_the_sandbox(&self) {
+        stand_in_bwrap::put_in(&self.dir.join("standin"));
+    }
+
+    /// The server's `PATH`: the machine's, behind the stand-in when the test asked for one.
+    fn server_path(&self) -> String {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let standin = self.dir.join("standin");
+        if standin.is_dir() {
+            format!("{}:{path}", standin.display())
+        } else {
+            path
+        }
+    }
+
     /// The command: only the settings it needs, and a canary in the one secret it must never read. `password` is given on file
     /// descriptor 3 (the shell redirects it from the standard input), never as an argument or in the environment.
     fn op(&self, args: &[&str], password: Option<&str>) -> Output {
@@ -119,7 +138,7 @@ fn start_with(w: &World, extra: &[(&str, &str)]) -> Server {
     let mut command = server_command(BIN);
     command
         .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("PATH", w.server_path())
         .env("PLANETER_ADDR", format!("127.0.0.1:{port}"))
         .env("PLANETER_REPOS_ROOT", w.dir.join("root"))
         .env("PLANETER_DB", w.dir.join("state.db"))
@@ -221,7 +240,7 @@ fn refused(w: &World, extra: &[(&str, &str)]) -> (i32, String) {
     let mut command = server_command(BIN);
     command
         .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("PATH", w.server_path())
         .env("PLANETER_ADDR", format!("127.0.0.1:{port}"))
         .env("PLANETER_REPOS_ROOT", w.dir.join("root"))
         .env("PLANETER_DB", w.dir.join("state.db"))
@@ -268,6 +287,7 @@ const PROVIDER: [(&str, &str); 3] = [
 #[test]
 fn a_wrong_value_refuses_the_start_with_a_sentence_in_both_languages() {
     let w = world("refusals");
+    w.without_the_sandbox();
     let ja = [("LC_ALL", "ja_JP.UTF-8")];
     #[allow(clippy::type_complexity)]
     let cases: Vec<(Vec<(&str, &str)>, &str, &str)> = vec![
@@ -333,6 +353,7 @@ fn a_wrong_value_refuses_the_start_with_a_sentence_in_both_languages() {
 #[test]
 fn the_start_up_lines_say_what_is_on_and_the_default_is_seven_days() {
     let w = world("lines");
+    w.without_the_sandbox();
     let s = start(&w);
     let log = s.stop();
     assert!(log.contains("planeter: Sign-ins last 168 hours."), "{log}");
@@ -370,6 +391,7 @@ fn the_start_up_lines_say_what_is_on_and_the_default_is_seven_days() {
 #[test]
 fn the_lifetime_reaches_the_cookie_of_a_real_sign_in() {
     let w = world("cookie");
+    w.without_the_sandbox();
     // An account with a password, made by the operator's own command (the password is read from a descriptor, as the commands do it).
     let o = w.op(
         &[
@@ -482,6 +504,7 @@ fn the_allowance_decides_whether_the_server_tries_a_private_provider_at_all() {
 #[test]
 fn with_passwords_off_the_real_server_offers_the_provider_only_and_refuses_every_password() {
     let w = world("passwordsoff");
+    w.without_the_sandbox();
     let off = [("PLANETER_LOCAL_PASSWORDS", "off")];
     // The commands still make and set passwords, and say in one sentence that they cannot be used while it is off.
     let note = "Password sign-in is off on this server (PLANETER_LOCAL_PASSWORDS=off): this password is kept, and cannot be used to sign in until it is turned on.";

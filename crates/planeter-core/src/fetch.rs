@@ -132,6 +132,16 @@ impl CurlFetcher {
         self
     }
 
+    /// `curl --version` through this fetcher's own command builder (RFC 010 Amendment 3, B): the sandbox a fetch runs in, started once
+    /// before the server listens. Nothing is fetched.
+    pub fn self_check(&self) -> Result<(), planeter_prikk::selfcheck::SandboxFault> {
+        planeter_prikk::selfcheck::run(
+            "curl",
+            self.command(&["--version".to_owned()]),
+            planeter_prikk::selfcheck::DEADLINE,
+        )
+    }
+
     /// The curl argument vector for a pinned target (pure; unit-tested).
     pub fn curl_args(
         target: &ResolvedTarget,

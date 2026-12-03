@@ -4,6 +4,8 @@
 //!
 //! Self-skips (printed reason) where `prlimit` cannot run.
 
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -40,6 +42,8 @@ fn stand_in_bin(dir: &Path, version_line: &str) -> PathBuf {
             Err(e) => panic!("{e}"),
         }
     }
+    // The server proves its sandbox before it listens; this test's subject is not the sandbox.
+    stand_in_bwrap::put_in(&bin_dir);
     bin_dir
 }
 

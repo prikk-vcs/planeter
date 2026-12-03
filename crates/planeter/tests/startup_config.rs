@@ -5,6 +5,9 @@
 //! given a timeout that fails the test if the process does not exit; a run that must serve is killed
 //! once it announces itself.
 
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
+
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -297,8 +300,11 @@ fn accept_line(name: &str, budget_mb: &str, max_bytes: Option<&str>) -> String {
     if let Some(b) = max_bytes {
         envs.push(("PRIKK_EXCHANGE_MAX_BYTES".into(), b.into()));
     }
+    // The server proves its sandbox before it listens; the subject here is a start-up line, so the `bwrap` is a stand-in.
+    let standin = dir.join("standin");
+    stand_in_bwrap::put_in(&standin);
     if let Ok(p) = std::env::var("PATH") {
-        envs.push(("PATH".into(), p));
+        envs.push(("PATH".into(), format!("{}:{p}", standin.display())));
     }
     let lines = serve_and_collect(name, &as_refs(&envs));
     let found: Vec<&String> = lines

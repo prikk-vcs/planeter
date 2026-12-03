@@ -125,7 +125,8 @@ async fn main() {
     // to start with the pin's own sentence, instead of answering every read with "temporarily unavailable" after start. A
     // missing prikk is reported when a repository is first opened, as it always was; a prikk that runs and cannot be read
     // is said once and left to the pin at that first open.
-    match planeter_prikk::cli::probe_binary(std::ffi::OsStr::new("prikk")) {
+    let probed = planeter_prikk::cli::probe_binary(std::ffi::OsStr::new("prikk"));
+    match &probed {
         planeter_prikk::cli::BinaryProbe::Supported(_)
         | planeter_prikk::cli::BinaryProbe::Missing => {}
         planeter_prikk::cli::BinaryProbe::Unsupported(sentence) => {
@@ -137,6 +138,26 @@ async fn main() {
                 "planeter: warning: could not read the version of prikk ({why}); each repository open applies the version pin"
             );
         }
+    }
+
+    // RFC 010 Amendment 3 (B): the sandbox is proved before the server listens, with the policy its calls will run under (the value
+    // handed to hosting below) and, when a sign-in provider is configured, with the fetcher's. A `prikk` that is missing is not
+    // checked: that is reported when a repository is first opened, as above.
+    let sandbox = planeter_prikk::Sandbox::default();
+    if !matches!(probed, planeter_prikk::cli::BinaryProbe::Missing)
+        && let Err(fault) =
+            planeter_prikk::selfcheck::prikk(&sandbox, std::ffi::OsStr::new("prikk"))
+    {
+        eprintln!("planeter: refusing to start: {fault}");
+        std::process::exit(1);
+    }
+    if std::env::var("PLANETER_OIDC_ISSUER").is_ok_and(|issuer| !issuer.is_empty())
+        && let Err(fault) =
+            planeter_core::CurlFetcher::new(Box::new(planeter_core::egress::DenyAllEgress))
+                .self_check()
+    {
+        eprintln!("planeter: refusing to start: {fault}");
+        std::process::exit(1);
     }
 
     // RFC 004 D-7: the repository lease is in-process, so a second server against one database is refused here,
@@ -261,7 +282,8 @@ async fn main() {
             exit_releasing_lock(1);
         }
     };
-    let hosting = Arc::new(HostingService::new(repos_root, repo_store.clone()));
+    let hosting =
+        Arc::new(HostingService::new(repos_root, repo_store.clone()).with_sandbox(sandbox));
     let membership: Arc<dyn MembershipStore> = Arc::new(SqliteMembershipStore::new(db.clone()));
     let read = Arc::new(ReadService::new(
         hosting.clone(),

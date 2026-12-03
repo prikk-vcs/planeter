@@ -22,6 +22,7 @@ pub mod model;
 pub mod output_cap;
 pub mod repo;
 pub mod sandbox;
+pub mod selfcheck;
 pub mod system_layout;
 
 pub use cli::CliPrikkRepo;

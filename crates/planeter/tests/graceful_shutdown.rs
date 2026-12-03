@@ -9,6 +9,8 @@ mod exec_wait;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 #[allow(dead_code)]
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -224,6 +226,8 @@ fn an_idle_server_stops_at_once_on_sigterm_and_on_sigint_and_removes_its_lock() 
     for sig in ["TERM", "INT"] {
         let dir = scratch(&format!("idle-{sig}"));
         let bin = stand_in(&dir, 1);
+        // The server proves its sandbox before it listens; this test's subject is not the sandbox.
+        stand_in_bwrap::put_in(&bin);
         let (mut server, _) = start(&dir, &bin, None);
         assert!(lock(&dir).exists(), "the lock is held while it runs");
         signal(&server, sig);
@@ -353,6 +357,8 @@ fn a_bad_drain_setting_is_refused_at_start_and_leaves_no_lock() {
     }
     let dir = scratch("bad");
     let bin = stand_in(&dir, 1);
+    // The server proves its sandbox before it listens; this test's subject is not the sandbox.
+    stand_in_bwrap::put_in(&bin);
     for bad in ["0", "-1", "soon", "1.5"] {
         let out = Command::new(env!("CARGO_BIN_EXE_planeter"))
             .env_clear()

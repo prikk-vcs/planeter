@@ -8,6 +8,8 @@ mod exec_wait;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 #[allow(dead_code)]
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -279,6 +281,8 @@ fn without_a_spool_the_routes_say_so() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("prikk"), std::fs::Permissions::from_mode(0o755)).unwrap();
     exec_wait::wait_until_runs(&bin.join("prikk"));
+    // The server proves its sandbox before it listens; this test's subject is not the sandbox.
+    stand_in_bwrap::put_in(&bin);
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()

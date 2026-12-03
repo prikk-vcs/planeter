@@ -7,6 +7,8 @@
 #[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "common/stand_in_bwrap.rs"]
+mod stand_in_bwrap;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -37,6 +39,8 @@ fn stand_in_bin(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     exec_wait::wait_until_runs(&script);
+    // The server proves its sandbox before it listens; this test's subject is not the sandbox.
+    stand_in_bwrap::put_in(&bin_dir);
     bin_dir
 }
 
