@@ -8,7 +8,8 @@
 //!
 //! Tests with a real prikk self-skip (printed reason) without it; the timeout test also needs bubblewrap.
 
-use std::ffi::OsStr;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
@@ -165,13 +166,7 @@ fn a_timeout_on_raws_metadata_read_is_unavailable_not_notfound() {
         timeout_secs: 1,
         ..BwrapConfig::default()
     });
-    let probe = scratch("probe");
-    let sandbox_ok = matches!(
-        sandbox.run(OsStr::new("/usr/bin/true"), &probe, &[], CallLimits::NONE),
-        Ok(r) if r.status.success()
-    );
-    if !sandbox_ok {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let dir = scratch("standin");

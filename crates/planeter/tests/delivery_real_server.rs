@@ -21,6 +21,8 @@ mod archives;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 #[path = "../../planeter-transport/tests/support/delivery_world.rs"]
 mod world;
 
@@ -43,7 +45,7 @@ use world::{Scenario, fixtures, scratch};
 
 macro_rules! need_all {
     () => {
-        if !world::prikk_ok() || !world::sandbox_works() {
+        if !world::prikk_ok() || !sandbox_gate::sandbox_works() {
             eprintln!("skipping: needs prikk, bubblewrap and prlimit");
             return;
         }

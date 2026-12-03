@@ -3,6 +3,8 @@
 //! Pure tests (the argument vector, the probe) never skip. Tests that need `bwrap`, `prlimit` or `prikk`
 //! **self-skip with a printed reason** when the tool or the user namespace is unavailable.
 
+#[path = "common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,16 +25,6 @@ fn have(tool: &str) -> bool {
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
-}
-
-/// Whether the production sandbox can run here (bwrap present and user namespaces allowed).
-fn sandbox_works() -> bool {
-    // Not `scratch(..)`: tests run in parallel and `scratch` deletes and recreates its directory.
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    matches!(
-        Sandbox::default().run(OsStr::new("/usr/bin/true"), &root, &[], CallLimits::NONE),
-        Ok(r) if r.status.success()
-    )
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -181,8 +173,7 @@ fn the_probe_names_a_missing_binary_and_accepts_a_working_one() {
 
 #[test]
 fn a_call_past_the_deadline_is_killed_by_the_server_and_leaves_no_process() {
-    if !sandbox_works() {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let root = scratch("deadline-root");
@@ -221,8 +212,7 @@ fn a_call_past_the_deadline_is_killed_by_the_server_and_leaves_no_process() {
 
 #[test]
 fn a_normal_call_completes_and_is_not_marked_timed_out() {
-    if !sandbox_works() {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let root = scratch("normal-root");
@@ -240,8 +230,7 @@ fn a_normal_call_completes_and_is_not_marked_timed_out() {
 
 #[test]
 fn the_driver_reports_a_deadline_kill_as_the_status_timeout_used_to() {
-    if !sandbox_works() {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     // A stand-in "prikk" that answers `--version` and then hangs, driven through the real vector.

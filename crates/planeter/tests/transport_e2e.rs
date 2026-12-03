@@ -3,9 +3,11 @@
 //! `206` for a range, and exports nothing for a stranger. Self-skips (printed reason) without prikk, bubblewrap
 //! or prlimit.
 
-#[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
+#[allow(dead_code)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -19,33 +21,6 @@ use planeter_store::{
 fn runs(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -152,7 +127,7 @@ fn start(dir: &Path, spool: Option<&Path>) -> (Child, u16) {
 
 #[test]
 fn a_real_server_advertises_and_serves_a_verified_archive_over_the_real_sandbox() {
-    if !runs("prikk") || !runs("prlimit") || !bwrap_works() {
+    if !runs("prikk") || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, prlimit and bubblewrap (with user namespaces)");
         return;
     }

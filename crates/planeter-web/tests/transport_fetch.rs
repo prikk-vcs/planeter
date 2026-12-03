@@ -2,9 +2,11 @@
 //! it). The router is driven directly; the export runs prikk for real (unconfined, except the one test that
 //! needs bubblewrap and the real sandbox with the spool-out mount).
 
-#[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
+#[allow(dead_code)]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -52,33 +54,6 @@ fn now() -> u64 {
 fn have(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -1665,7 +1640,7 @@ async fn under_the_real_sandbox_the_export_writes_into_the_spool_mount_and_nowhe
     if skip() {
         return;
     }
-    if !bwrap_works() || !have("prlimit") {
+    if !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap (with user namespaces) and prlimit");
         return;
     }
@@ -1823,7 +1798,7 @@ async fn under_the_real_sandbox_an_export_sees_its_own_working_directory_and_no_
     if skip() {
         return;
     }
-    if !bwrap_works() || !have("prlimit") {
+    if !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap (with user namespaces) and prlimit");
         return;
     }

@@ -21,6 +21,8 @@
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -38,33 +40,6 @@ use planeter_store::{
 fn runs(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -712,7 +687,7 @@ fn kill_and_recover(fx: &Fixture, tag: &str, kill_at_bytes: u64) -> Report {
 }
 
 fn needs_tools() -> bool {
-    if !runs("prikk") || !runs("prlimit") || !bwrap_works() {
+    if !runs("prikk") || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, prlimit and bubblewrap (with user namespaces)");
         return true;
     }

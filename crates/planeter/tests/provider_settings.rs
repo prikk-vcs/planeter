@@ -8,6 +8,8 @@ mod archives;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,19 +25,9 @@ const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.
 const CANARY: &str = "canary-oidc-secret-7c1e9a40";
 
-fn sandbox_works() -> bool {
-    ["bwrap", "prlimit"].iter().all(|t| {
-        Command::new(t)
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    })
-}
-
 macro_rules! need_server {
     () => {
-        if !archives::prikk_available() || !sandbox_works() {
+        if !archives::prikk_available() || !sandbox_gate::sandbox_works() {
             eprintln!("skipping: needs prikk, bubblewrap and prlimit");
             return;
         }

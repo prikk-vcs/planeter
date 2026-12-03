@@ -5,6 +5,8 @@
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -26,33 +28,6 @@ const CONTENT_CANARY: &str = "CANARY-CONTENT-7f3a";
 fn runs(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -199,7 +174,7 @@ impl Server {
 
 #[test]
 fn the_real_sandbox_serves_the_view_and_the_log_holds_no_file_name_and_no_content() {
-    if !runs("prikk") || !runs("prlimit") || !runs("bwrap") || !bwrap_works() {
+    if !runs("prikk") || !sandbox_gate::sandbox_works() {
         eprintln!("SKIPPED: prikk, prlimit or a working bubblewrap is not available");
         return;
     }

@@ -8,6 +8,8 @@
 //!
 //! Self-skips (printed reason) where bubblewrap or `prlimit` cannot run.
 
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -23,41 +25,6 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn runs(tool: &str) -> bool {
-    Command::new(tool)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
 }
 
 /// Processes of the call against `root`: the sandbox's command line names it, or it runs in it.
@@ -179,7 +146,7 @@ fn start_server(dir: &Path, bin_dir: &Path) -> (Child, u16) {
 
 #[test]
 fn a_sigkilled_server_leaves_no_bwrap_or_prikk_process_of_an_in_flight_call() {
-    if !runs("bwrap") || !runs("prlimit") || !bwrap_works() {
+    if !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap (with user namespaces) and prlimit");
         return;
     }

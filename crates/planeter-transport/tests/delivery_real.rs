@@ -4,6 +4,8 @@
 
 #[path = "support/archives.rs"]
 mod archives;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 #[path = "support/delivery_world.rs"]
 mod world;
 
@@ -671,8 +673,7 @@ fn timings_of_a_small_and_a_63_mib_delivery_end_to_end() {
 #[test]
 fn under_the_real_sandbox_the_whole_road_works_with_the_ceilings_of_the_cost_model() {
     need_prikk!();
-    if !sandbox_works() {
-        eprintln!("skipping: bubblewrap or prlimit does not work here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let fx = fixtures();

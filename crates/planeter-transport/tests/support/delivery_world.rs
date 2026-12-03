@@ -396,40 +396,6 @@ pub fn open_with(
     open_full(base, hook, Sandbox::Unconfined, None, tweak)
 }
 
-/// Whether bubblewrap and `prlimit` work here (the tests of the real sandbox say why they skip).
-pub fn sandbox_works() -> bool {
-    let bwrap = Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    bwrap
-        && Command::new("prlimit")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-}
-
 pub fn open_full(
     base: &Path,
     hook: Option<Hook>,

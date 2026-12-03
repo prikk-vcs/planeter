@@ -3,6 +3,8 @@
 //! byte more, a flood on either pipe, a child that ignores what it is told, a grandchild that holds the pipe — can be made on
 //! purpose. The table of what each verb gets, and the real prikk, are in `output_cap_table.rs`; the memory in `output_cap_memory.rs`.
 
+#[path = "common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
@@ -189,9 +191,7 @@ fn the_wall_time_bound_still_fires_beside_the_output_bound() {
 
 #[test]
 fn a_call_in_the_real_sandbox_that_floods_is_killed_and_leaves_no_process() {
-    let probe = Sandbox::default().run(OsStr::new("/usr/bin/true"), &root(), &[], CallLimits::NONE);
-    if !matches!(probe, Ok(r) if r.status.success()) {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let dir = root().join("output-cap-bwrap");

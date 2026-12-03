@@ -4,9 +4,11 @@
 //! The in-flight cases need bubblewrap (the slow request is a read in the production sandbox) and self-skip
 //! with a printed reason without it.
 
-#[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
+#[allow(dead_code)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -27,33 +29,6 @@ fn scratch(name: &str) -> PathBuf {
 fn runs(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -272,7 +247,7 @@ fn an_idle_server_stops_at_once_on_sigterm_and_on_sigint_and_removes_its_lock() 
 
 #[test]
 fn a_request_in_flight_finishes_when_sigterm_arrives_and_then_the_server_exits_cleanly() {
-    if !runs("prlimit") || !bwrap_works() {
+    if !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap (with user namespaces) and prlimit");
         return;
     }
@@ -319,7 +294,7 @@ fn a_request_in_flight_finishes_when_sigterm_arrives_and_then_the_server_exits_c
 
 #[test]
 fn a_second_signal_stops_at_once_and_so_does_the_end_of_the_drain() {
-    if !runs("prlimit") || !bwrap_works() {
+    if !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap (with user namespaces) and prlimit");
         return;
     }

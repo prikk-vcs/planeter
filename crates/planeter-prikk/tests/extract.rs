@@ -5,6 +5,8 @@
 //! (they run everywhere), and ones against the real prikk (they self-skip, printing why, without it). The real documents in the
 //! fixtures were captured from prikk 0.54.1; the two ids 0.55.0 added are provoked on a real 0.55.0 (they skip below it, saying so).
 
+#[path = "common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -692,33 +694,6 @@ fn prikk_is_0_55_or_later() -> bool {
     (major, minor) >= (0, 55)
 }
 
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
 fn prikk_in(dir: &Path, keys: &Path, args: &[&str]) -> String {
     let out = Command::new("prikk")
         .args(args)
@@ -755,7 +730,7 @@ fn client(base: &Path, blocks: usize) -> (PathBuf, PathBuf) {
 
 #[test]
 fn real_prikk_extracts_a_ref_into_the_working_directory_and_a_plan_writes_nothing() {
-    if !have_prikk() || !bwrap_works() {
+    if !have_prikk() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk >= 0.54.0 and bubblewrap (with user namespaces)");
         return;
     }
@@ -821,7 +796,7 @@ fn real_prikk_extracts_a_ref_into_the_working_directory_and_a_plan_writes_nothin
 
 #[test]
 fn real_prikk_extracts_under_the_production_sandbox_with_only_the_working_directory_writable() {
-    if !have_prikk() || !bwrap_works() {
+    if !have_prikk() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk >= 0.54.0 and bubblewrap");
         return;
     }
@@ -841,7 +816,7 @@ fn real_prikk_extracts_under_the_production_sandbox_with_only_the_working_direct
 /// Each refusal that can be provoked with a real repository, as the driver reads it. (The rest are from prikk's source.)
 #[test]
 fn real_prikk_refusals_provoked_here_read_to_their_ids() {
-    if !have_prikk() || !bwrap_works() {
+    if !have_prikk() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk >= 0.54.0 and bubblewrap (with user namespaces)");
         return;
     }

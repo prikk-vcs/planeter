@@ -10,6 +10,8 @@ mod archives;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,16 +26,6 @@ use planeter_store::{
 };
 
 const REPOS: usize = 30;
-
-fn sandbox_works() -> bool {
-    ["bwrap", "prlimit"].iter().all(|t| {
-        Command::new(t)
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    })
-}
 
 struct Fix {
     dir: PathBuf,
@@ -236,7 +228,7 @@ fn filled(db: &SqliteDb) -> usize {
 #[test]
 fn the_backfill_answers_while_it_runs_survives_a_kill_in_the_middle_and_a_second_run_does_nothing()
 {
-    if !archives::prikk_available() || !sandbox_works() {
+    if !archives::prikk_available() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, bubblewrap and prlimit");
         return;
     }

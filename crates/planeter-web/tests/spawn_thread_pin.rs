@@ -11,6 +11,8 @@
 //!
 //! Self-skips (printed reason) where the bubblewrap sandbox cannot run.
 
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -25,15 +27,6 @@ fn root(name: &str) -> PathBuf {
     dir
 }
 
-fn sandbox_works() -> bool {
-    // Not `root(..)`: the two tests run in parallel and `root` deletes and recreates its directory.
-    let here = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    matches!(
-        Sandbox::default().run(OsStr::new("/usr/bin/true"), &here, &[], CallLimits::NONE),
-        Ok(r) if r.status.success()
-    )
-}
-
 fn runtime(keep_alive: Duration) -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -45,8 +38,7 @@ fn runtime(keep_alive: Duration) -> tokio::runtime::Runtime {
 
 #[test]
 fn control_a_child_spawned_on_an_idle_pool_thread_dies_when_that_thread_expires() {
-    if !sandbox_works() {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let rt = runtime(Duration::from_millis(300));
@@ -79,8 +71,7 @@ fn control_a_child_spawned_on_an_idle_pool_thread_dies_when_that_thread_expires(
 
 #[test]
 fn a_call_longer_than_the_pool_keep_alive_completes_when_spawned_and_waited_in_one_closure() {
-    if !sandbox_works() {
-        eprintln!("skipping: the bubblewrap sandbox cannot run here");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let rt = runtime(Duration::from_millis(300));

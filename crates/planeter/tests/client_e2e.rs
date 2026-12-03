@@ -7,6 +7,8 @@
 //! target directory: `cargo test --workspace` builds them. The test skips, printing why, if they are missing or if prikk,
 //! prlimit or bubblewrap (user namespaces) are not usable.
 
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -23,33 +25,6 @@ use planeter_store::{
 fn runs(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -156,7 +131,7 @@ struct Out {
 
 #[test]
 fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
-    if !runs("prikk") || !runs("prlimit") || !bwrap_works() {
+    if !runs("prikk") || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, prlimit and bubblewrap (with user namespaces)");
         return;
     }
