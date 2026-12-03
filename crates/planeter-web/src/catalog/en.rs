@@ -401,7 +401,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.payload_too_large.hint",
-        "Send a smaller artifact, or ask the person who runs this server to raise the limit.",
+        "Ask the person who runs this server to raise the limit.",
     ),
     msg(
         "error.needs_recovery.message",
@@ -2069,7 +2069,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.timed_out.hint",
-        "Try again later, or send a smaller archive.",
+        "Try again later, or ask the person who runs this server.",
     ),
     msg(
         "delivery.reason.ceiling.message",
@@ -2077,7 +2077,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.ceiling.hint",
-        "Send a smaller archive, or ask the person who runs this server.",
+        "Ask the person who runs this server to raise the memory it allows.",
     ),
     msg(
         "delivery.reason.unavailable.message",

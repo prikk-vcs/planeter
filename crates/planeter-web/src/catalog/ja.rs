@@ -425,7 +425,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "error.payload_too_large.hint",
-        "もっと小さいアーティファクトを送るか、このサーバーを運用している人に上限の引き上げを依頼してください。",
+        "このサーバーを運用している人に、上限の引き上げを依頼してください。",
     ),
     msg(
         "error.needs_recovery.message",
@@ -2081,7 +2081,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.timed_out.hint",
-        "しばらくしてからもう一度お試しください。または、小さいアーカイブにしてください。",
+        "しばらくしてからもう一度お試しください。または、このサーバーを運用している人に相談してください。",
     ),
     msg(
         "delivery.reason.ceiling.message",
@@ -2089,7 +2089,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.ceiling.hint",
-        "小さいアーカイブにするか、このサーバーを運用している人に相談してください。",
+        "このサーバーを運用している人に、許すメモリの引き上げを依頼してください。",
     ),
     msg(
         "delivery.reason.unavailable.message",

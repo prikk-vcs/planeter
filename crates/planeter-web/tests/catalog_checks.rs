@@ -722,3 +722,57 @@ fn the_source_language_is_first_and_exactly_the_registrys_shipped_languages_are_
     assert!(shipped()[0].is_source());
     assert_eq!(catalog::EN.tag(), planeter_i18n::languages::source().tag);
 }
+
+/// IS-65: three hints of the server's answers to a delivery or a proposal that is too large, too slow or too heavy used to say "a smaller
+/// archive" / "a smaller artifact", which a reader may take as advice to split their work (prikk cannot: PK-89). Each says only what is
+/// true and what the person can do: the limit was reached, and the person who runs this server can change it.
+#[test]
+fn the_hints_of_a_refused_size_say_who_can_change_the_limit_and_never_tell_a_person_to_send_less() {
+    for def in shipped() {
+        for key in [
+            Key::ErrPayloadTooLargeHint,
+            Key::DeliveryReasonTimedOutHint,
+            Key::DeliveryReasonCeilingHint,
+        ] {
+            let text = def
+                .entries
+                .iter()
+                .find(|e| e.key == key.id())
+                .unwrap()
+                .other();
+            for bad in ["smaller", "小さい", "小さな", "less", "split", "分け"] {
+                assert!(
+                    !text.contains(bad),
+                    "{} `{}` says {bad:?}: {text}",
+                    def.tag,
+                    key.id()
+                );
+            }
+        }
+        let hint = |key: Key| {
+            def.entries
+                .iter()
+                .find(|e| e.key == key.id())
+                .unwrap()
+                .other()
+        };
+        let operator = if def.tag == "ja" {
+            "このサーバーを運用している人"
+        } else {
+            "the person who runs this server"
+        };
+        for key in [
+            Key::ErrPayloadTooLargeHint,
+            Key::DeliveryReasonTimedOutHint,
+            Key::DeliveryReasonCeilingHint,
+        ] {
+            assert!(
+                hint(key).contains(operator),
+                "{} `{}` names who can change it: {}",
+                def.tag,
+                key.id(),
+                hint(key)
+            );
+        }
+    }
+}

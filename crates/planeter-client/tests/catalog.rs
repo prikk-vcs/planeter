@@ -500,3 +500,24 @@ fn the_headline_of_a_delivery_of_one_change_says_one_change() {
         "Your delivery adds 5 changes to this repository's history."
     );
 }
+
+/// IS-65: the sentence for an archive the server will not take says that the limit was passed and who can change it; it does not tell a
+/// person to deliver "a smaller repository" (prikk cannot split work: PK-89).
+#[test]
+fn the_sentence_for_an_archive_over_the_limit_names_who_can_raise_it_and_never_says_send_less() {
+    for lang in Lang::all() {
+        let text = t(lang, Key::DeliverTooLarge)
+            .with("size", "12.0 MiB")
+            .text();
+        for bad in ["smaller", "小さい", "小さな", "less", "split", "分け"] {
+            assert!(!text.contains(bad), "{} says {bad:?}: {text}", lang.tag());
+        }
+        let operator = if lang.tag() == "ja" {
+            "このサーバーを運用している人"
+        } else {
+            "the person who runs the server"
+        };
+        assert!(text.contains(operator), "{}: {text}", lang.tag());
+        assert!(text.contains("12.0 MiB"), "{}: {text}", lang.tag());
+    }
+}

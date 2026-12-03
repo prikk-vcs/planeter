@@ -555,7 +555,7 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "deliver.too_large",
-        "The server will not take an archive of {size}. Ask the person who runs the server to raise its limit, or deliver a smaller repository.",
+        "The server will not take an archive of {size}. That is over its limit; ask the person who runs the server to raise it.",
     ),
     msg(
         "deliver.busy",

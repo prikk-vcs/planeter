@@ -437,12 +437,12 @@ fn reasons() -> Vec<(&'static str, &'static str, &'static str)> {
         (
             "timed_out",
             "Checking your archive took longer than this server allows.",
-            "Try again later, or send a smaller archive.",
+            "Try again later, or ask the person who runs this server.",
         ),
         (
             "ceiling",
             "Your archive needs more memory to check than this server allows.",
-            "Send a smaller archive, or ask the person who runs this server.",
+            "Ask the person who runs this server to raise the memory it allows.",
         ),
         (
             "unavailable",
@@ -894,7 +894,7 @@ fn a_413_is_said_in_words_with_the_size_that_was_sent() {
         413,
         "payload_too_large",
         "That proposal is larger than this server accepts.",
-        "Send a smaller artifact.",
+        "Ask the person who runs this server to raise the limit.",
     );
     let r = client(&w, &["deliver", &url(&s), "--yes"], "", false, en(), &[]);
     assert_eq!(r.code, 1, "{}", r.all());

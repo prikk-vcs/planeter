@@ -1082,6 +1082,12 @@ async fn the_repository_pages_say_who_delivered_only_when_somebody_did() {
             !delivered.contains("<li>") && !delivered.contains("Keys this repository"),
             "{delivered}"
         );
+        // No heading and no name, on purpose (IS-65, docs/accessibility.md): a section with no name is no landmark, and these are two lines of
+        // plain fact; a name would add a landmark to read out.
+        assert!(
+            !delivered.contains("<h") && !delivered.contains("aria-label"),
+            "the delivery line is nameless on purpose: {delivered}"
+        );
         let ja = page(&s, path, "ja").await.text();
         save(&s, &format!("{file}-with-delivery-ja.html"), &ja);
         rules_hold(&ja, &format!("{path} ja with a delivery"));
