@@ -20,8 +20,8 @@
 #            and `cargo test -p …` for the crates the diff touches (the whole workspace when `Cargo.toml`, `Cargo.lock`, `tools/`, `.github/`
 #            or the `Dockerfile` changed; **except `tools/i18n-sheet/`, which is its own package, `planeter-i18n-sheet`, and nothing wider**: IS-82). The crates' dependents are not run here: CI runs the whole workspace on the pushed commit.
 #   review   the architect, or a team member, on someone else's commit: **reads CI for that exact commit first** (`gh`) and refuses to go on
-#            unless it is complete and green (`--no-ci` says so loudly), then runs what CI cannot: the workspace tests **with prikk** once
-#            (`--runs N` for more), cargo-deny and cargo-audit on a **freshly fetched** advisory database (the tools pinned as the workflows
+#            unless it is complete and green (`--no-ci` says so loudly), then runs what CI cannot: **planeter-prikk's sandbox tests on
+#            this machine's own system**, once (`--runs N` for more), cargo-deny and cargo-audit on a **freshly fetched** advisory database (the tools pinned as the workflows
 #            pin them, installed once per machine into `.git-exclude/tmp/gate-tools/`; **every tool the evidence relies on is named in the log with its
 #            version and the path it resolved to, compared WHOLE with the pin of the gated commit, and a tool that is not the pin, or a prikk below the
 #            floor of the gated commit, or none, stops the tier with one sentence**: IS-79), the sheet step (**it needs no file**: it generates a Japanese
