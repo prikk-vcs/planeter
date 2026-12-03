@@ -1614,12 +1614,24 @@ fn recovery_run_twice_at_once_is_serialized_and_recovers_once() {
         let h2 = std::thread::spawn(move || s2.recover(&r2, "dave", &[]).unwrap());
         (h1.join().unwrap(), h2.join().unwrap())
     };
-    let mut outcomes = vec![a.outcome, b.outcome];
-    outcomes.sort_by_key(|o| o.code());
+    // Exactly one run recovers. The other one either finds the work done, or looks while the first one holds the repository's lease and
+    // says "not now" (`a_live_lease_holder_is_not_now_…` shows that order by itself): which of the two is up to the scheduler.
+    let (done, other) = if a.outcome == RecoveryOutcome::Recovered {
+        (a, b)
+    } else {
+        (b, a)
+    };
     assert_eq!(
-        outcomes,
-        vec![RecoveryOutcome::NothingToDo, RecoveryOutcome::Recovered],
-        "{a:?} {b:?}"
+        done.outcome,
+        RecoveryOutcome::Recovered,
+        "{done:?} {other:?}"
+    );
+    assert!(
+        matches!(
+            other.outcome,
+            RecoveryOutcome::NothingToDo | RecoveryOutcome::NotNow
+        ),
+        "{done:?} {other:?}"
     );
     assert!(!w.flagged());
     assert_eq!(locks_listed(&w.repo_path), 0);
