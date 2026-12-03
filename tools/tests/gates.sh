@@ -377,40 +377,31 @@ check "...and the run cleaned up" "$start" "$(state)"
 
 # --- the test sets of the review tier and of the docs tier are DERIVED from the sources (RFC 010 Amendment 2): a fake `cargo` and a fake tree
 ts="$tmp/ts"
-mkdir -p "$ts/bin" "$ts/root/crates/a/tests" "$ts/root/crates/d/tests/common" "$ts/root/crates/d/src" "$ts/root/crates/a/src" "$ts/root/crates/b/src" "$ts/root/crates/c/tests" "$ts/root/tools"
-printf '[package]\nname = "a-pkg"\n' > "$ts/root/crates/a/Cargo.toml"; printf '[package]\nname = "b-pkg"\n' > "$ts/root/crates/b/Cargo.toml"; printf '[package]\nname = "c-pkg"\n' > "$ts/root/crates/c/Cargo.toml"; printf '[package]\nname = "d-pkg"\n' > "$ts/root/crates/d/Cargo.toml"; echo "pub fn h() {}" > "$ts/root/crates/d/src/lib.rs"
-echo "pub fn f() {}" > "$ts/root/crates/a/src/lib.rs"; echo "pub fn g() {}" > "$ts/root/crates/b/src/lib.rs"
-cat > "$ts/root/crates/a/tests/needs_bwrap.rs" <<'RS'
-#[test] fn t() { if !ok() { eprintln!("skipping: needs prikk and bubblewrap (with user namespaces)"); return; } }
-RS
-cat > "$ts/root/crates/a/tests/asks_the_gate.rs" <<'RS'
+mkdir -p "$ts/bin" "$ts/root/crates/a/tests" "$ts/root/crates/a/src" "$ts/root/crates/p/tests/common" "$ts/root/crates/p/src" "$ts/root/tools"
+printf '[package]\nname = "a-pkg"\n' > "$ts/root/crates/a/Cargo.toml"; printf '[package]\nname = "planeter-prikk"\n' > "$ts/root/crates/p/Cargo.toml"
+echo "pub fn f() {}" > "$ts/root/crates/a/src/lib.rs"
+# the review tier's set: what asks the sandbox gate IN planeter-prikk
+cat > "$ts/root/crates/p/tests/asks_the_gate.rs" <<'RS'
 #[test] fn t() { if !sandbox_gate::sandbox_works() { return; } }
 RS
-cat > "$ts/root/crates/a/tests/needs_prikk_only.rs" <<'RS'
-#[test] fn t() { if !ok() { eprintln!("skipping: needs prikk on PATH"); return; } }
+cat > "$ts/root/crates/p/tests/only_says_so.rs" <<'RS'
+#[test] fn t() { if !ok() { eprintln!("skipping: needs prikk and bubblewrap (with user namespaces)"); return; } }
 RS
-cat > "$ts/root/crates/a/tests/plain.rs" <<'RS'
+cat > "$ts/root/crates/p/tests/plain.rs" <<'RS'
 #[test] fn t() { assert!(true); }
 RS
-cat > "$ts/root/crates/a/tests/why_form.rs" <<'RS'
-fn sandbox_unusable() -> Option<String> { Some("bwrap cannot make a user namespace".into()) }
-#[test] fn t() { if let Some(why) = sandbox_unusable() { eprintln!("skipping: {why}"); return; } }
+cat > "$ts/root/crates/p/src/lib.rs" <<'RS'
+#[cfg(test)] mod tests { #[test] fn t() { if !sandbox_gate::sandbox_works() { return; } } }
+RS
+# another crate's sandboxed test is CI's
+cat > "$ts/root/crates/a/tests/asks_elsewhere.rs" <<'RS'
+#[test] fn t() { if !sandbox_gate::sandbox_works() { return; } }
 RS
 cat > "$ts/root/crates/a/tests/reads_docs.rs" <<'RS'
 #[test] fn t() { let s = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/glossary/ja.md")).unwrap(); assert!(!s.is_empty()); }
 RS
 cat > "$ts/root/crates/a/tests/writes_a_readme.rs" <<'RS'
 #[test] fn t() { std::fs::write(repo.join("README.md"), b"# Hello\n").unwrap(); let _ = std::fs::read_to_string(repo.join("docs/old-name.md")); }
-RS
-cat > "$ts/root/crates/d/tests/common/mod.rs" <<'RS'
-pub fn nothing() { println!("SKIPPED: no sandbox here"); }
-RS
-cat > "$ts/root/crates/b/src/lib.rs" <<'RS'
-#[cfg(test)] mod tests { #[test] fn t() { eprintln!("SKIPPED: the bubblewrap sandbox cannot run
- here"); } }
-RS
-cat > "$ts/root/crates/c/tests/other_skip.rs" <<'RS'
-#[test] fn t() { eprintln!("skipping: needs python3 (with ssl) and curl"); }
 RS
 cat > "$ts/bin/cargo" <<'FAKE'
 #!/bin/sh
@@ -424,25 +415,23 @@ ts_run() { # MODE
 }
 out=$(ts_run bwrap); rc=$?
 check "the review tier's test set (bwrap): exit 0" "0" "$rc"
-contains "...a test that skips for want of bubblewrap is in it" "-p a-pkg" "$out"
-contains "...(its binary)" "--test needs_bwrap" "$out"
-contains "...a test that asks the sandbox gate is in it" "--test asks_the_gate" "$out"
-contains "...a skip whose reason is a variable, in a file that probes bwrap, is in it" "--test why_form" "$out"
-contains "...a unit test in a crate's source is its --lib" "-p b-pkg --lib" "$out"
-contains "...a helper under tests/ sends the crate's whole tests/" "-p d-pkg --tests --lib" "$out"
-absent "...a test that skips only for want of prikk is not (CI has prikk)" "needs_prikk_only" "$(cat "$tmp/tslog")"
-absent "...a test with no skip is not" "plain" "$(cat "$tmp/tslog")"
-absent "...a skip for python3 and curl is not" "other_skip" "$out"
-contains "...the set is printed with its size before anything runs" "of 8 integration-test binaries in the workspace" "$out"
+contains "...a planeter-prikk test that asks the sandbox gate is in it" "-p planeter-prikk --lib --test asks_the_gate" "$(cat "$tmp/tslog")"
+absent "...one that only says it skips is not" "only_says_so" "$(cat "$tmp/tslog")"
+absent "...a test with no sandbox is not" "plain" "$(cat "$tmp/tslog")"
+absent "...another crate's test that asks the gate is not (CI runs it)" "a-pkg" "$(cat "$tmp/tslog")"
+contains "...the set is printed with its size before anything runs" "of 6 integration-test binaries in the workspace" "$out"
+echo 'pub fn ask() -> bool { sandbox_gate::sandbox_works() }' > "$ts/root/crates/p/tests/common/mod.rs"
+out=$(ts_run bwrap); rc=$?
+contains "...a helper under planeter-prikk's tests/ that asks sends its whole tests/" "-p planeter-prikk --tests --lib" "$(cat "$tmp/tslog")"
 out=$(ts_run docs); rc=$?
 check "the docs tier's test set: exit 0" "0" "$rc"
 contains "...a test that reads docs/ is in it" "--test reads_docs" "$(cat "$tmp/tslog")"
 absent "...a test that does not is not" "plain" "$(cat "$tmp/tslog")"
 absent "...a test that only writes a README.md into a throw-away repository is not" "writes_a_readme" "$(cat "$tmp/tslog")"
-rm "$ts/root/crates/a/tests/needs_bwrap.rs" "$ts/root/crates/a/tests/asks_the_gate.rs" "$ts/root/crates/a/tests/why_form.rs" "$ts/root/crates/d/tests/common/mod.rs" "$ts/root/crates/b/src/lib.rs"; echo "pub fn g() {}" > "$ts/root/crates/b/src/lib.rs"
+rm "$ts/root/crates/p/tests/asks_the_gate.rs" "$ts/root/crates/p/tests/common/mod.rs"; echo "pub fn g() {}" > "$ts/root/crates/p/src/lib.rs"
 out=$(ts_run bwrap); rc=$?
-check "an empty bwrap set is a failure (the derivation is broken, not the tests unneeded)" "1" "$rc"
-contains "...saying so" "the derivation found no test that skips for want of bubblewrap" "$out"
+check "an empty bwrap set is a failure, whatever other crates ask (the derivation is broken, not the tests unneeded)" "1" "$rc"
+contains "...saying so" "no test binary of planeter-prikk that asks the sandbox gate" "$out"
 absent "...and running nothing" "cargo test" "$(cat "$tmp/tslog")"
 
 # --- the release tier refuses a shared target (and cleans up what it had made)

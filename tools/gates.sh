@@ -330,8 +330,9 @@ case "$tier" in
       plan sheet-check "cargo run -q --locked -p planeter-i18n-sheet -- --lang ja --out \"\$GATES_SHEET_OUT\" && cargo run -q --locked -p planeter-i18n-sheet -- --lang ja --check \"\$GATES_SHEET_OUT\""
       plan tests-that-read-documents 'sh "$GATES_TESTSET" docs'
     else
-    # The tests this tier runs are the ones CI cannot: the test binaries that hold a test which skips in CI for want of bubblewrap (derived from the skip
-    # marker the tests print; see the step's own output). CI runs the whole workspace, so the rest is CI's evidence; the release tier runs everything.
+    # The tests this tier runs are what CI cannot: the real sandbox on this machine's own system. They are the test binaries of planeter-prikk that ask
+    # the sandbox gate (derived from the sources; see the step's own output). CI runs the whole workspace, sandboxed tests included (RFC 010 Amendment 3, C);
+    # the release tier runs everything.
     i=1
     while [ "$i" -le "$runs_with" ]; do plan "tests-ci-cannot-$i" 'sh "$GATES_TESTSET" bwrap'; i=$((i + 1)); done
     plan deny "cargo deny check"
@@ -382,7 +383,7 @@ print_header() {
       if [ "$docs_tier" = 1 ]; then
         say "the DOCS tier is NOT a release tier: the diff from the evidence commit $(echo "$base" | cut -c1-8) names only documents; it reads CI for the commit and checks what a document change can break, on a shared target"
       else
-        say "a review's green is NOT a release's evidence: it reads CI for the commit and runs what CI cannot (the test binaries that skip in CI for want of bubblewrap), on a shared target (CARGO_INCREMENTAL=0)"
+        say "a review's green is NOT a release's evidence: it reads CI for the commit and runs what CI cannot (planeter-prikk's sandbox tests, on this machine's own system), on a shared target (CARGO_INCREMENTAL=0)"
       fi
       ;;
     release) say "a clean worktree and an empty target; everything it makes is removed at the end" ;;
@@ -458,9 +459,8 @@ PKEYS
 fi
 if [ "$tier" = review ]; then
   # The test set of the review tier and of the docs tier, DERIVED from the sources of the worktree (no list is kept by hand).
-  #   bwrap: the test binaries that hold a sandboxed test: they ask `sandbox_gate::sandbox_works()`, or print a skip marker ("skipping: ..." or
-  #          "SKIPPED: ...") whose reason names bubblewrap or the sandbox. CI runs them on Ubuntu (RFC 010 Amendment 3); this run is where they run
-  #          on the reviewer's own system and its own layout of `/lib`, `/lib64` and `/bin`.
+  #   bwrap: the test binaries of planeter-prikk that ask `sandbox_gate::sandbox_works()`. CI runs every sandboxed test on Ubuntu (RFC 010 Amendment 3,
+  #          C); these run the real `bwrap` through the one layout function on the reviewer's own system, with its own `/lib`, `/lib64` and `/bin`.
   #   docs:  the test binaries whose sources read a file under docs/ or rfcs/, or the CHANGELOG, README or ROADMAP, from the crate's directory (CARGO_MANIFEST_DIR
   #          and a way up).
   # It prints the set and its size before it runs anything, runs `cargo test` for each crate with only those targets, and fails if any does. An empty
@@ -474,11 +474,7 @@ total=$(grep -c '/tests/[^/]*\.rs$' "$tmpd/files")
 selected() { # FILE
   case "$mode" in
     bwrap)
-      grep -qF 'sandbox_gate::sandbox_works()' "$1" 2> /dev/null && return 0
-      m=$(grep -A2 -E '(eprintln|println)!\("(skipping|SKIPPED)' "$1" 2> /dev/null) || return 1
-      printf '%s\n' "$m" | grep -qiE 'bubblewrap|bwrap|sandbox' && return 0
-      printf '%s\n' "$m" | grep -q '{why}' && grep -qiE 'bubblewrap|bwrap|Sandbox' "$1" && return 0
-      return 1
+      grep -qF 'sandbox_gate::sandbox_works()' "$1" 2> /dev/null
       ;;
     docs)
       # A test that reads the project's own documents finds them from its crate's directory (`CARGO_MANIFEST_DIR` and a way up), then reads a file;
@@ -497,6 +493,7 @@ while read -r f; do
   d=$(dirname "$f")
   while [ ! -f "$d/Cargo.toml" ]; do d=$(dirname "$d"); done
   pkg=$(sed -n '/^\[package\]/,/^\[/s/^name *= *"\(.*\)".*/\1/p' "$d/Cargo.toml" | head -1)
+  [ "$mode" != bwrap ] || [ "$pkg" = planeter-prikk ] || continue
   rel=${f#"$d"/}
   case "$rel" in
     tests/*/*) echo "--tests" ;;
@@ -509,7 +506,7 @@ while read -r f; do
   n=$((n + 1))
 done < "$tmpd/files"
 if [ "$n" -eq 0 ]; then
-  if [ "$mode" = bwrap ]; then echo "testset: bwrap: the derivation found no test that skips for want of bubblewrap: it is broken; nothing was run"; exit 1; fi
+  if [ "$mode" = bwrap ]; then echo "testset: bwrap: the derivation found no test binary of planeter-prikk that asks the sandbox gate: it is broken; nothing was run"; exit 1; fi
   echo "testset: $mode: no test reads those files; nothing to run"; exit 0
 fi
 echo "testset: $mode: $n source file(s) select test targets, in $(ls "$tmpd" | grep -c '^pkg-') crate(s), of $total integration-test binaries in the workspace:"
