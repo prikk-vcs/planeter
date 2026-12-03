@@ -16,6 +16,14 @@
 //!    only locks of the kinds an accept leaves, inside the repository's own `.prikk` directory;
 //! 5. both outputs are of a shape the strict readers know — otherwise the procedure stops with prikk's text kept.
 //!
+//! **An unattended run looks again before it gives up.** A process that is only just exiting is in the process table for a moment
+//! more, and may refuse to be inspected while it goes: the child of a server that was killed, another sandbox of the host. So at each
+//! of an unattended run's looks at the witnesses (the one that decides whether to run, the first of the run and the one under the
+//! lease), when something stands in the way and **all** of it is `foreign_process` or `processes_uninspected`, it looks again every
+//! 250 ms, for at most 2 s at that look, and then decides on what it last saw. Nothing is decided differently: a run acts only on a look
+//! that found no blocker, a process that stays stops it, and any other blocker is not waited for. An administrator's run, and a plan
+//! that is only read, look once.
+//!
 //! **`unlock`'s liveness line is never used** (inside our PID namespace it is wrong, U-16): the decision rests on the
 //! witnesses above. The procedure takes the repository's **W lease** (so it cannot race an accept), re-reads the
 //! witnesses under it, clears each listed lock with `unlock --lock <path> --force`, runs `doctor`'s repairs only for
@@ -25,7 +33,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use planeter_core::admission::{ReadVerb, ceiling_for, store_size};
 use planeter_core::{CallLimits, HostingService, LeaseClass, LeaseError, LeaseManager};
@@ -50,6 +58,11 @@ pub const OUR_CAUSES: [&str; 7] = [
 
 /// The kinds of lock an accept leaves behind. A lock of any other kind is evidence we do not have.
 pub const KNOWN_LOCK_KINDS: [&str; 2] = ["active", "container:object-store"];
+
+/// An unattended run that finds only processes in its way looks again this often, and goes on doing so for at most this long
+/// at each of its looks (see the module documentation).
+const LOOK_AGAIN_EVERY: Duration = Duration::from_millis(250);
+const LOOK_AGAIN_FOR: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------------------------------------ the process table
 
@@ -823,6 +836,29 @@ impl RecoveryService {
         })
     }
 
+    /// One look at the witnesses, and what it comes to. For an `unattended` run, a look at which only processes stand in
+    /// the way is taken again for a short while (see the module documentation); the last one taken is the answer.
+    fn look(
+        &self,
+        record: &RepositoryRecord,
+        driver: &planeter_prikk::CliPrikkRepo,
+        own_holder: Option<&str>,
+        unattended: bool,
+    ) -> Result<(Gathered, Plan), RecoveryError> {
+        let mut g = self.gather(record, driver, own_holder)?;
+        let mut plan = self.plan_from(record, &g);
+        let since = Instant::now();
+        while unattended
+            && only_processes(&plan.blockers)
+            && since.elapsed() + LOOK_AGAIN_EVERY <= LOOK_AGAIN_FOR
+        {
+            std::thread::sleep(LOOK_AGAIN_EVERY);
+            g = self.gather(record, driver, own_holder)?;
+            plan = self.plan_from(record, &g);
+        }
+        Ok((g, plan))
+    }
+
     fn plan_from(&self, record: &RepositoryRecord, g: &Gathered) -> Plan {
         let dir = record.path.to_string_lossy().into_owned();
         let now = (self.now_unix)();
@@ -1064,8 +1100,7 @@ impl RecoveryService {
 
         // 1. the witnesses, before anything is taken.
         let s = rec.begin("witnesses")?;
-        let g = self.gather(record, driver, None)?;
-        let plan = self.plan_from(record, &g);
+        let (g, plan) = self.look(record, driver, None, !admin)?;
         rec.end(
             s,
             if plan.blockers.is_empty() {
@@ -1110,8 +1145,7 @@ impl RecoveryService {
 
         // 3. the witnesses again, under the lease (another run may have finished first; a holder may have appeared).
         let s = rec.begin("witnesses-under-lease")?;
-        let g = self.gather(record, driver, lease.holder_id())?;
-        let plan = self.plan_from(record, &g);
+        let (g, plan) = self.look(record, driver, lease.holder_id(), !admin)?;
         rec.end(
             s,
             if plan.blockers.is_empty() {
@@ -1414,19 +1448,8 @@ impl RecoveryService {
             set: &self.running,
             repo: record.repo_id.clone(),
         };
-        // A child that was just killed may take a moment to disappear from the process table: the only disagreement
-        // that is given a little time is a foreign process.
-        let mut plan = self.plan(record).ok()?;
-        for _ in 0..8 {
-            if plan.blockers.iter().all(|b| b.code == "foreign_process")
-                && !plan.blockers.is_empty()
-            {
-                std::thread::sleep(Duration::from_millis(250));
-                plan = self.plan(record).ok()?;
-            } else {
-                break;
-            }
-        }
+        let driver = self.driver(record).ok()?;
+        let (_, plan) = self.look(record, &driver, None, true).ok()?;
         if !plan.flagged {
             return None;
         }
@@ -1481,6 +1504,14 @@ impl Drop for RunningGuard<'_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&self.repo);
     }
+}
+
+/// Something stands in the way, and all of it is a process, which a moment may take away.
+fn only_processes(blockers: &[Blocker]) -> bool {
+    !blockers.is_empty()
+        && blockers
+            .iter()
+            .all(|b| matches!(b.code, "foreign_process" | "processes_uninspected"))
 }
 
 /// The blocker that stops this run, if any (an administrator's run overrides only the overridable ones).

@@ -7,8 +7,9 @@
 mod sandbox_gate;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -412,6 +413,20 @@ impl W {
     fn steps_of_last(&self) -> Vec<(String, Option<String>)> {
         let r = self.recoveries.recent(&repo_id(), 1).unwrap();
         r[0].steps
+            .iter()
+            .map(|s| (s.name.clone(), s.outcome.clone()))
+            .collect()
+    }
+
+    /// The steps of one run's record. (The clock of these tests stands still, so with two runs "the last" is not
+    /// told apart by its time.)
+    fn steps_of(&self, run: &planeter_transport::RecoveryResult) -> Vec<(String, Option<String>)> {
+        let id = run.recovery_id.as_deref().expect("the run has a record");
+        self.recoveries
+            .get(id)
+            .unwrap()
+            .expect("the record")
+            .steps
             .iter()
             .map(|s| (s.name.clone(), s.outcome.clone()))
             .collect()
@@ -2148,4 +2163,246 @@ fn a_process_that_cannot_be_inspected_is_a_stated_warning_that_stops_an_unattend
         "{}",
         rec.steps[0].detail
     );
+}
+
+// ------------------------------------------------------------------------------------------------ a second look
+
+/// A process table with entries that are there at the looks a test names (the first look is 1), counting the looks.
+#[derive(Default)]
+struct Passing {
+    there: Mutex<Vec<ProcessInfo>>,
+    from_to: Mutex<(usize, usize)>,
+    looks: AtomicUsize,
+}
+
+impl ProcessTable for Passing {
+    fn processes(&self) -> Vec<ProcessInfo> {
+        let n = self.looks.fetch_add(1, Ordering::SeqCst) + 1;
+        let (from, to) = *self.from_to.lock().unwrap();
+        if (from..=to).contains(&n) {
+            self.there.lock().unwrap().clone()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+impl Passing {
+    /// Be there from look `from` to look `to`, counting from now.
+    fn at(&self, from: usize, to: usize) {
+        *self.from_to.lock().unwrap() = (from, to);
+        self.looks.store(0, Ordering::SeqCst);
+    }
+    fn looks(&self) -> usize {
+        self.looks.load(Ordering::SeqCst)
+    }
+}
+
+/// The two kinds of process that can be in the way.
+const IN_THE_WAY: [&str; 2] = ["processes_uninspected", "foreign_process"];
+
+/// A repository as a killed accept leaves it, on a host whose process table holds one process of the kind `code` (when
+/// the test says so).
+fn passing_world(name: &str, code: &str) -> (W, Arc<Passing>) {
+    let table = Arc::new(Passing::default());
+    let w = world(
+        name,
+        Opts {
+            processes: Some(table.clone()),
+            ..Opts::default()
+        },
+    );
+    w.killed_accept();
+    let entry = match code {
+        // a sandbox that is not ours and will not be looked into, as one that is exiting reads on some hosts
+        "processes_uninspected" => ProcessInfo {
+            pid: 93_001,
+            parent: 1,
+            argv: vec!["/usr/bin/bwrap".into()],
+            inspection: planeter_transport::Inspection {
+                cwd: None,
+                open_files: Vec::new(),
+                complete: false,
+            },
+        },
+        // a prikk that is not ours and names the repository
+        "foreign_process" => ProcessInfo::new(
+            93_002,
+            1,
+            vec![
+                "prikk".into(),
+                "log".into(),
+                w.repo_path.display().to_string(),
+            ],
+        ),
+        other => panic!("{other}"),
+    };
+    table.there.lock().unwrap().push(entry);
+    (w, table)
+}
+
+fn codes(plan: &planeter_transport::RecoveryPlan) -> Vec<&'static str> {
+    plan.blockers.iter().map(|b| b.code).collect()
+}
+
+#[test]
+fn a_process_that_is_gone_at_the_next_look_does_not_stop_an_unattended_run_at_any_of_its_looks() {
+    if skip() {
+        return;
+    }
+    for code in IN_THE_WAY {
+        // `auto`'s look before the run, the run's first look, the run's look under the lease; and how many looks the
+        // whole run takes when none is taken twice (the last one is the plan returned with the result).
+        for (name, by_auto, at, looks_without) in [
+            ("before", true, 1, 4),
+            ("first", false, 1, 3),
+            ("leased", false, 2, 3),
+        ] {
+            let (w, table) = passing_world(&format!("passing-{name}-{code}"), code);
+            table.at(at, at);
+            let r = if by_auto {
+                w.svc.auto(&w.record)
+            } else {
+                Some(w.svc.recover(&w.record, "automatic", &[]).unwrap())
+            };
+            let r = r.unwrap_or_else(|| panic!("{name} {code}: left to an administrator"));
+            assert_eq!(
+                r.outcome,
+                RecoveryOutcome::Recovered,
+                "{name} {code}: {r:?}"
+            );
+            assert!(!w.flagged(), "{name} {code}");
+            assert_eq!(locks_listed(&w.repo_path), 0, "{name} {code}");
+            assert_eq!(
+                table.looks(),
+                looks_without + 1,
+                "{name} {code}: one look more"
+            );
+            let steps = w.steps_of_last();
+            for step in ["witnesses", "witnesses-under-lease"] {
+                assert!(
+                    steps.contains(&(step.to_owned(), Some("ok".to_owned()))),
+                    "{name} {code}: the step records what the last look saw: {steps:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_process_that_stays_still_stops_an_unattended_run_after_a_bounded_wait() {
+    if skip() {
+        return;
+    }
+    for code in IN_THE_WAY {
+        let (w, table) = passing_world(&format!("staying-{code}"), code);
+        let fp = w.fingerprint();
+        // A look is taken again every 250 ms for at most 2 s: at most nine looks, and no fewer than 1.75 s spent.
+        let check = |looks_before: usize, since: Instant, what: &str| {
+            let looks = table.looks() - looks_before;
+            assert!((2..=9).contains(&looks), "{what} {code}: {looks} looks");
+            assert!(
+                since.elapsed() >= Duration::from_millis(1750),
+                "{what} {code}: {:?}",
+                since.elapsed()
+            );
+        };
+
+        table.at(1, usize::MAX);
+        let since = Instant::now();
+        assert!(w.svc.auto(&w.record).is_none(), "{code}");
+        check(0, since, "auto");
+        assert!(w.flagged(), "{code}");
+
+        table.at(1, usize::MAX);
+        let since = Instant::now();
+        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        check(0, since, "the first look");
+        assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
+        assert_eq!(codes(&r.plan), vec![code]);
+        assert!(r.stopped.as_deref().unwrap().starts_with(code));
+        assert_eq!(
+            w.steps_of(&r),
+            vec![("witnesses".to_owned(), Some("disagree".to_owned()))]
+        );
+
+        // It appears when the lease has been taken: the first look agrees, the look under the lease does not.
+        table.at(2, usize::MAX);
+        let since = Instant::now();
+        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        check(1, since, "the look under the lease");
+        assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
+        assert_eq!(codes(&r.plan), vec![code]);
+        assert_eq!(
+            w.steps_of(&r),
+            vec![
+                ("witnesses".to_owned(), Some("ok".to_owned())),
+                ("lease".to_owned(), Some("ok".to_owned())),
+                (
+                    "witnesses-under-lease".to_owned(),
+                    Some("disagree".to_owned())
+                ),
+            ]
+        );
+
+        assert!(w.flagged(), "{code}");
+        assert_eq!(locks_listed(&w.repo_path), 2, "{code}: no lock was touched");
+        assert_eq!(w.records.list().unwrap().len(), 1, "{code}");
+        assert_eq!(fp, w.fingerprint(), "{code}");
+    }
+}
+
+#[test]
+fn nothing_is_waited_for_when_something_other_than_a_process_is_also_in_the_way() {
+    if skip() {
+        return;
+    }
+    for code in IN_THE_WAY {
+        let (w, table) = passing_world(&format!("beside-{code}"), code);
+        w.changes
+            .set_needs_recovery(&repo_id(), "the operator said so", now())
+            .unwrap();
+        table.at(1, usize::MAX);
+        let plan = w.svc.plan(&w.record).unwrap();
+        let mut seen = codes(&plan);
+        seen.sort_unstable();
+        let mut both = vec!["cause_not_ours", code];
+        both.sort_unstable();
+        assert_eq!(seen, both);
+
+        table.at(1, usize::MAX);
+        assert!(w.svc.auto(&w.record).is_none(), "{code}");
+        assert_eq!(table.looks(), 1, "{code}: auto looked once");
+        table.at(1, usize::MAX);
+        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
+        assert_eq!(table.looks(), 1, "{code}: the run looked once");
+        assert!(w.flagged(), "{code}");
+    }
+}
+
+#[test]
+fn an_administrators_run_and_a_plan_that_is_only_read_look_once() {
+    if skip() {
+        return;
+    }
+    // A foreign process stops an administrator at once.
+    let (w, table) = passing_world("admin-foreign", "foreign_process");
+    table.at(1, usize::MAX);
+    assert_eq!(
+        codes(&w.svc.plan(&w.record).unwrap()),
+        vec!["foreign_process"]
+    );
+    assert_eq!(table.looks(), 1, "a plan");
+    table.at(1, usize::MAX);
+    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    assert_eq!(r.outcome, RecoveryOutcome::Stopped);
+    assert_eq!(table.looks(), 1, "an administrator's run does not wait");
+    // One that cannot be inspected does not stop an administrator, who is not kept waiting for it either: the first
+    // look, the look under the lease and the plan of the result.
+    let (w, table) = passing_world("admin-uninspected", "processes_uninspected");
+    table.at(1, usize::MAX);
+    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
+    assert_eq!(table.looks(), 3);
 }

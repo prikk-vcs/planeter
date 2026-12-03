@@ -15,6 +15,10 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 - **Running the container image needs other options than we advised.** The advice (`seccomp=unconfined`, and `--cap-add SYS_ADMIN`) did not work. [`docs/container.md`](docs/container.md) has the command for Docker, for Docker on an Ubuntu host and for rootless Podman, each option measured, with what it loosens. **No option adds a capability.**
 - **How it will not happen again:** CI runs the sandboxed tests on Ubuntu and fails any that would skip for want of the sandbox; before an image is published, the release starts it with the documented options, creates a repository and reads it.
 
+### An unattended recovery waits a moment for a process that is going
+
+- A repository flagged `needs_recovery` could be left to an administrator because of a process that was only just exiting (`processes_uninspected`, most likely right after a server was killed and started again). The server's own recovery now looks again for up to 2 seconds at each of its looks when processes are all that stand in the way, as it already did once for `foreign_process`. It still acts only on a look that finds nothing in the way.
+
 ### The prikk floor moves to 0.62.0, and a repository keeps its format
 
 - **Breaking, first: prikk 0.62.0 or later is required.** The floor was 0.60.0. A server started with an older prikk refuses to start and names the floor (`unsupported prikk version X; planeter requires >= 0.62.0`); `planeter-client` names the same floor. **The container image carries prikk 0.62.0** (checked against the release's own `.sha256` while the image is built). **planeter 0.11.0 is tested with prikk 0.60.0 only**: do not put it on a host whose prikk you have upgraded (see the next point).
