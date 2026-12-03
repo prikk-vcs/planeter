@@ -59,7 +59,7 @@ Today a person **cannot become an account, cannot get a token, and cannot change
 
 - **Step 1 — 0.10.0:** D-2 (the rule and the check), D-3 (the operator family **including the operator's token commands**), D-4 (**with the normalization**), D-5, D-6, D-7 (the events), D-11 (the allowance); `docs/accounts.md` (the operator's half); the schema changes (accounts: `created_at`, `disabled_at`, `disabled_reason`, `password_changed_at`; the events table; **tokens: `id`, `name`, `created_at`, `last_used_at`** added idempotently, existing tokens named "(created before 0.10.0)"); the sui-id interoperability handoff **may run beside it** (D-12). A real person can then be given an account, a role **and a token** without SQLite, while the server keeps running.
 - **Step 2 — 0.12.0 (was planned for 0.11.0; Amendment 2 cuts it to the pages, no account API, no chosen-repository tokens):** D-8, D-9 (the settings pages and the account API), the rest of `docs/accounts.md`, the Japanese for the owner (the reading is the largest of the three: about 80 messages, to be sized by the handoff).
-- **Step 3 — the release after step 2 (was planned for 0.12.0):** D-10 (provisioning, the collaborators page).
+- **Step 3 — the release after step 2 (was planned for 0.12.0):** D-10 (provisioning, the collaborators page). **Since 2026-12-04 (SCHEDULE D-169) it follows the storage work, RFC 016 stages 1 and 2 (PostgreSQL).**
 Each step is its own set of handoffs, its own review, its own security pass and its own release; the owner may stop after any.
 
 ## What the review changed (the first draft's defects, each found by checking it against the code or against the philosophy)

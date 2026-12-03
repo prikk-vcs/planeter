@@ -1,6 +1,6 @@
 # RFC 016 — Storage: one interface of whole operations, and more than one database behind it
 
-**Status.** **Proposed 2026-12-04.** The direction is decided by the owner (2026-12-04, SCHEDULE D-168): PostgreSQL is added and SQLite stays; **MariaDB is a recorded future plan, high among them**; one strong server is the first aim and **several server instances are a recorded future plan, lower**; the storage work comes before RFC 014 step 3. The design below awaits the owner's acceptance. (Number 015 is spoken for by the organizations RFC that RFC 014 names.)
+**Status.** **Accepted 2026-12-04** (the owner: "RFC 016 is accepted.", and **yes** to PostgreSQL before RFC 014 step 3; SCHEDULE D-169). The direction was decided by the owner the same day (D-168): PostgreSQL is added and SQLite stays; **MariaDB is a recorded future plan, high among them**; one strong server is the first aim and **several server instances are a recorded future plan, lower**; the storage work comes before RFC 014 step 3. (Number 015 is spoken for by the organizations RFC that RFC 014 names.)
 **Tracks.** Requirements OPS-1; RFC 001 IQ-4 and D-1 (layering); RFC 004 D-7 (one process per store); internal design IQ-4.
 **Touches.** `planeter-store`, a new `planeter-store-sqlite` (later `planeter-store-postgres`), `planeter-auth` (its SQL leaves it), `planeter-core`, `planeter-transport`, `planeter-web`, `planeter` (start-up and the operator commands).
 **Evidence.** The code as read on 2026-12-04. **Nothing about load has been measured.**
@@ -41,7 +41,7 @@ A race that the single lock hid (D-1, D-4: the main risk of this work); a migrat
 ## Phasing and releases
 
 1. **Stage 1, the first release after 0.12.0, before RFC 014 step 3. SQLite only, no change of behaviour.** First an audit: every place that holds the lock over more than one statement or reads and then writes, each with its atomic operation. Then the interface (D-1, D-2), the conformance suite (D-4), versioned migrations (D-5), the call inventory (D-6). **Then, as its own step, more than one connection**: measured before and after, and only after every sequence of the audit is atomic without the lock.
-2. **Stage 2: PostgreSQL** (D-7), the suite in CI against a real server, and **a documented, verified way to move an existing installation** from SQLite.
+2. **Stage 2, also before RFC 014 step 3: PostgreSQL** (D-7), the suite in CI against a real server, and **a documented, verified way to move an existing installation** from SQLite.
 3. **Planned later, each with its own decision:** MariaDB (D-8, higher), several instances (D-9, lower).
 
 ## Dependencies
@@ -50,5 +50,5 @@ A PostgreSQL client, a connection pool and later a MariaDB client are new depend
 
 ## Open questions
 
-1. **The order of stage 2 and RFC 014 step 3** (stage 1 comes first either way). *Recommendation: stage 2 first.* Every table step 3 adds would otherwise be ported afterwards, and a second engine is what proves the interface.
+1. ~~The order of stage 2 and RFC 014 step 3.~~ **Settled by the owner on 2026-12-04: stage 2 first.** Every table step 3 adds would otherwise be ported afterwards, and a second engine is what proves the interface.
 2. **The oldest PostgreSQL (and later MariaDB) we support.** To settle in stage 2 from what is then maintained upstream.
