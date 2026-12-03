@@ -517,7 +517,7 @@ jobs:
             on { print }
           ' CHANGELOG.md > release-notes.md
           test -s release-notes.md || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
-          printf '\n---\n**Runtime prerequisites:** prikk >= %s, bubblewrap, prlimit (util-linux) and (for SSO) curl on the host — or use the container image `ghcr.io/prikk-vcs/planeter:%s`, which bundles all three. How to run the image (it needs flags of its own): https://github.com/prikk-vcs/planeter/blob/%s/docs/container.md\n' "$PRIKK_VERSION" "$TAG" "$TAG" >> release-notes.md
+          printf '\n---\n**Runtime prerequisites:** prikk >= %s, bubblewrap, prlimit (util-linux) and (for SSO) curl on the host — or use the container image `ghcr.io/prikk-vcs/planeter:%s`, which bundles them all. How to run the image (it needs flags of its own): https://github.com/prikk-vcs/planeter/blob/%s/docs/container.md\n' "$PRIKK_VERSION" "$TAG" "$TAG" >> release-notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

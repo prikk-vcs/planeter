@@ -90,7 +90,10 @@ as outside a container. No option adds a capability, and `--privileged` is not n
 A system-call filter written for planeter would be narrower than `seccomp=unconfined`. planeter does not ship or test one.
 
 **Measured** on 2026-12-03, on `amd64` and `arm64`: Docker 28.0.4 and rootless Podman 4.9.3 on Ubuntu 24.04 (each option left out in turn;
-for the Docker command without a profile, with the host's restriction lifted, as on a host that has none). **Not measured:** hosts with
+for the Docker command without a profile, with the host's restriction lifted, as on a host that has none). Rootless Podman 6.2.1, the same
+day, on one `amd64` host (CachyOS, kernel 7.3.7): without options and with `seccomp=unconfined` alone the sandbox cannot start; with
+`unmask=/proc/*`, alone or beside `seccomp=unconfined` (also as `unmask=ALL`), it can; adding `--cap-add SYS_ADMIN` makes `bwrap` refuse;
+and with the command's option an account and a token were made and a repository was created and read. **Not measured:** hosts with
 SELinux (Fedora, RHEL), Docker Desktop, rootless Docker, rootful Podman and Kubernetes.
 
 The release workflow starts each image with the Docker options for an Ubuntu host before it publishes it, then makes an account and a
