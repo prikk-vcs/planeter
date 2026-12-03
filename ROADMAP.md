@@ -144,6 +144,17 @@ export, all-or-nothing import). **De-risked:** prikk RFC 114 §5.2 already requi
 format 6 has held since 0.20.0 with none planned. planeter's adoption gate aligns with prikk's. Gated on
 the prikk binary; required before 1.0.
 
+## Storage and scale (the owner's direction, 2026-12-04; SCHEDULE D-168)
+
+In order of intent. **No version numbers are promised beyond the first.**
+
+1. **The first release after 0.12.0, before RFC 014 step 3:** all persistence behind one interface of whole operations, versioned schema migrations, still SQLite, no change of behaviour; then more than one database connection, measured (RFC 016 stage 1).
+2. **PostgreSQL** beside SQLite, with a verified way to move an installation across (RFC 016 stage 2). SQLite stays the default.
+3. **Planned, high:** **MariaDB**.
+4. **Planned, lower:** **several server instances.** One strong server is the first aim. A shared database is only a part of it (RFC 016 D-9).
+
+---
+
 ## Later — deferred frontier (post-1.0)
 Per forge-commons verdicts, and only when their triggers are met: **federation** (pilot ForgeFed
 read/announce; defer cross-instance writes), **AI** (passive conventions only — no autonomous authority,

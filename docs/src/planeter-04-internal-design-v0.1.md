@@ -342,7 +342,7 @@ own `rfcs/` directory and `ROADMAP.md` set up first** — IQ-5):
   gap meanwhile.
 - **IQ-3 (→ UD-4) — prikk local-locking sufficiency** beneath CR-transport's per-repo serialization
   (CON-1) — confirm in the transport RFC.
-- **IQ-4 — Database choice and the store abstraction** (OPS-1): SQLite-first with a PostgreSQL path;
+- **IQ-4 — Database choice and the store abstraction** (OPS-1; **taken up again by RFC 016, 2026-12-04**: the traits as built do not contain the persistence): SQLite-first with a PostgreSQL path;
   fix the abstraction boundary so the choice is deferrable.
 - **IQ-5 — Set up planeter's `rfcs/` (five-folder lifecycle) and `ROADMAP.md`** before NR-* begin, per
   project rules.

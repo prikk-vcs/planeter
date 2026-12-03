@@ -9,6 +9,12 @@
 | Not | a design, an API, a schema, or code. Where a decision belongs to a human, it is named in §9/§10 and left there. |
 | ID scheme | `PU-` purpose · `NG-` non-goal · `CAP-` forge capability · `STD-` standards conformance · `SEC-` security & trust · `INT-` prikk integration · `OPS-` operational · `DEF-` deferred frontier · `UD-` prikk-side dependency · `OQ-` open question |
 
+## Revision, 2026-12-04: OPS-1 is rewritten on the owner's direction
+
+The owner (2026-12-04, SCHEDULE D-168): the project's purpose and the way it wants to deliver its service come first, and the present size of use is not the main factor. **OPS-1, as it now reads** (it replaces the v0.1 sentence in the body below, which stays as the record):
+
+- **OPS-1 — Simple to deploy, and built to serve several people at once on the database its operator trusts.** A Rust service that starts as one server with SQLite and local storage, **one strong server being the first aim**, and runs on **PostgreSQL** as well (RFC 016). **Planned:** **MariaDB** (high among the plans) and **several server instances** (lower), each by its own decision; object storage for artifacts as before. The clause "only against measured need" no longer applies to the choice of database; measurement still decides how anything is made faster.
+
 ## Revision v0.2 (2026-09-24) — the baseline after 0.2.0
 
 The body below is the v0.1 contract, accepted as the baseline when RFC 001–003 were accepted
