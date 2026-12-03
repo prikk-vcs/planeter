@@ -5,6 +5,8 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 
 ## [Unreleased] — a person's own pages begin with their tokens, and sign-ins are kept as hashes
 
+**Known fault, found on 2026-12-03 and not fixed yet:** on Debian- and Ubuntu-based x86_64 systems, **the published container image included** (measured on `0.11.0`), planeter's sandbox cannot start `prikk` or `curl` (`bwrap: execvp …: No such file or directory`), so no repository can be created or read and no sign-in provider can be reached there.
+
 ### The prikk floor moves to 0.62.0, and a repository keeps its format
 
 - **Breaking, first: prikk 0.62.0 or later is required.** The floor was 0.60.0. A server started with an older prikk refuses to start and names the floor (`unsupported prikk version X; planeter requires >= 0.62.0`); `planeter-client` names the same floor. **The container image carries prikk 0.62.0** (checked against the release's own `.sha256` while the image is built). **planeter 0.11.0 is tested with prikk 0.60.0 only**: do not put it on a host whose prikk you have upgraded (see the next point).
