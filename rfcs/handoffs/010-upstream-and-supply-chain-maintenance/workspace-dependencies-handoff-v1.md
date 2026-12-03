@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | `[workspace.dependencies]` is empty: `rusqlite` is declared in two crates, `serde` in six, `serde_json` in seven, and the internal crates repeat `version = "0.11.0"` in 28 places. The owner wants them declared once at the root and inherited (2026-12-04). **A change of how things are written, not of what is built.** |
-| Status | Written 2026-12-04. **Start after the IS-87 package is reviewed, and finish before the 0.12.0 candidate.** |
+| Status | Written 2026-12-04. **Start after the sandbox follow-ups and the sui-id run (D-170), and finish before the 0.12.0 candidate.** |
 | Basis | SCHEDULE D-168; `docs/dependency-policy.md`; `planeter-pin-check`; `docs/RELEASING.md` (the version bump). |
 | Audience | Dev team. **Heat: no build is needed to show most of it; one commit tier through the runner; CI is the whole-suite run.** |
 

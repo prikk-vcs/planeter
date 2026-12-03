@@ -194,6 +194,9 @@ change to prikk. **Not** a Git transport (NG-1).
     publication. Every `doctor` repair's run id is recorded (`--recovery-restore` can undo it). Automatic
     recovery runs only when the open intent record, the lease table and the process table agree; otherwise
     the repository stays in `needs-recovery` for an operator, with the exact commands in the message.
+  - *Note of 2026-12-04 (D-170, IS-92).* A witness that disagrees only because of a process that is exiting is looked at again for a short,
+    bounded time (a foreign process, or one that cannot be inspected), at every look an unattended run takes. The run acts only when the
+    last look finds nothing: the rule above is unchanged.
   - Accepts are idempotent, so retry after recovery is safe and the prefix state is harmless to prikk
     (dependency-ordered writes, 0.49.0); what the prefix would corrupt is only a *derived* record, which D-3
     never derives from an incomplete run.
