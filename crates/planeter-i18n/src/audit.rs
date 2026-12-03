@@ -84,18 +84,29 @@ impl Options {
     };
 }
 
-/// Whether the entry has exactly the forms its language declares, with `{count}` in each when it is counted.
+/// The names a count may go by besides `count`: a sentence that counts time keeps the time's name (renaming a placeholder would change
+/// every translation of the sentence). Such a message is counted when it is written with more than one form.
+const TIME_COUNTS: [&str; 2] = ["seconds", "minutes"];
+
+/// Whether the entry has exactly the forms its language declares, with the count's placeholder in each when it is counted: `{count}`, or
+/// one of [`TIME_COUNTS`] in a message written with several forms.
 fn forms_agree(lang: &Language, e: &Entry, plurals: bool) -> bool {
-    let counted = plurals && e.forms().any(|(_, t)| placeholders(t).contains(&"count"));
+    let has = |name: &str| e.forms().any(|(_, t)| placeholders(t).contains(&name));
+    let several = e.forms().count() > 1;
+    let count = if has("count") {
+        Some("count")
+    } else {
+        TIME_COUNTS.into_iter().find(|n| several && has(n))
+    };
     let have: Vec<Category> = e.forms().map(|(c, _)| c).collect();
-    if !counted {
+    let Some(count) = count.filter(|_| plurals) else {
         return have == [Category::Other];
-    }
+    };
     let want: Vec<Category> = Category::ALL
         .into_iter()
         .filter(|c| lang.categories.contains(c))
         .collect();
-    have == want && e.forms().all(|(_, t)| placeholders(t).contains(&"count"))
+    have == want && e.forms().all(|(_, t)| placeholders(t).contains(&count))
 }
 
 /// The checks over `catalogs` (the source language first; the others are compared with it), against `keys` — every identifier the
@@ -191,6 +202,30 @@ mod tests {
     use crate::{msg, plural, plural_msg};
 
     const KEYS: &[&str] = &["a.plain", "a.counted", "a.named"];
+
+    /// A count of time keeps the time's name: several forms of it are a counted message (each form names it), one form is a plain one.
+    #[test]
+    fn a_count_of_seconds_or_minutes_may_have_the_plural_forms() {
+        let ok = |e: &Entry, lang: &Language| forms_agree(lang, e, true);
+        for name in TIME_COUNTS {
+            let one: &'static str = format!("{{{name}}} one").leak();
+            let many: &'static str = format!("{{{name}}} many").leak();
+            assert!(ok(&plural_msg("a.counted", one, many), &EN), "{name}");
+            assert!(ok(&msg("a.counted", many), &EN), "{name}");
+            assert!(ok(&msg("a.counted", many), &JA), "{name}");
+            // A form that drops the number disagrees; so does a program without plural forms.
+            assert!(!ok(&plural_msg("a.counted", "one", many), &EN), "{name}");
+            assert!(
+                !forms_agree(&EN, &plural_msg("a.counted", one, many), false),
+                "{name}"
+            );
+        }
+        // Several forms of something that is no count are still refused.
+        assert!(!ok(
+            &plural_msg("a.counted", "{name} one", "{name} many"),
+            &EN
+        ));
+    }
 
     fn en() -> Vec<Entry> {
         vec![

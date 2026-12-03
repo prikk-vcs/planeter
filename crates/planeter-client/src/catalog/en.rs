@@ -152,12 +152,14 @@ pub static CATALOG: &[Entry] = &[
         "server.sign_in",
         "The server did not accept the token. Check that it is current and that it was made for this server.",
     ),
-    msg(
+    plural_msg(
         "server.rate_limited",
+        "The server is asked too often from here. Wait {seconds} second, then try again.",
         "The server is asked too often from here. Wait {seconds} seconds, then try again.",
     ),
-    msg(
+    plural_msg(
         "server.busy",
+        "The server is busy. Wait {seconds} second, then run the same command again.",
         "The server is busy. Wait {seconds} seconds, then run the same command again.",
     ),
     msg(
@@ -479,8 +481,9 @@ pub static CATALOG: &[Entry] = &[
         "deliver.step.checking",
         "{server} is checking your archive…",
     ),
-    msg(
+    plural_msg(
         "deliver.still_working",
+        "Still working… {seconds} second so far.",
         "Still working… {seconds} seconds so far.",
     ),
     msg(
@@ -582,8 +585,9 @@ pub static CATALOG: &[Entry] = &[
         "deliver.confirm_unknown",
         "Your confirmation may or may not have reached the server. Look at the delivery before you run the command again: {url}",
     ),
-    msg(
+    plural_msg(
         "deliver.wait_over",
+        "The delivery is still going after {minutes} minute. It continues on the server; look at it here: {url}",
         "The delivery is still going after {minutes} minutes. It continues on the server; look at it here: {url}",
     ),
     msg(

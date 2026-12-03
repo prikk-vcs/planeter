@@ -345,9 +345,32 @@ fn a_signed_off_language_has_the_messages_as_signed_and_the_program_counts_what_
     assert!(unreviewed_count("en").is_none());
 }
 
-/// Every message of the client that carries a count (found by its `{count}` placeholder, never listed by hand for the search), with
+/// The names a count goes by.
+const COUNT_NAMES: [&str; 3] = ["count", "seconds", "minutes"];
+
+/// Every message of the client that carries a count (found by its `{count}`, `{seconds}` or `{minutes}` placeholder, never listed by hand for the search), with
 /// its English singular and plural. A new counted message is a failure of this test until it is listed, with its forms.
-const COUNTED: [(&str, &str, &str); 10] = [
+const COUNTED: [(&str, &str, &str); 14] = [
+    (
+        "server.rate_limited",
+        "The server is asked too often from here. Wait {seconds} second, then try again.",
+        "The server is asked too often from here. Wait {seconds} seconds, then try again.",
+    ),
+    (
+        "server.busy",
+        "The server is busy. Wait {seconds} second, then run the same command again.",
+        "The server is busy. Wait {seconds} seconds, then run the same command again.",
+    ),
+    (
+        "deliver.still_working",
+        "Still working… {seconds} second so far.",
+        "Still working… {seconds} seconds so far.",
+    ),
+    (
+        "deliver.wait_over",
+        "The delivery is still going after {minutes} minute. It continues on the server; look at it here: {url}",
+        "The delivery is still going after {minutes} minutes. It continues on the server; look at it here: {url}",
+    ),
     (
         "propose.step.declare",
         "{count} patch is new, on top of {base}.",
@@ -412,7 +435,9 @@ fn key_of(id: &str) -> Key {
 fn filled(lang: Lang, id: &str, n: usize) -> String {
     let mut m = t(lang, key_of(id)).n(n);
     for name in placeholders(raw(Lang::SOURCE, key_of(id)).unwrap()) {
-        if name != "count" {
+        if COUNT_NAMES[1..].contains(&name) {
+            m = m.with(Box::leak(name.to_owned().into_boxed_str()), n);
+        } else if name != "count" {
             m = m.with(
                 Box::leak(name.to_owned().into_boxed_str()),
                 format!("<{name}>"),
@@ -429,7 +454,7 @@ fn the_counted_messages_are_exactly_the_ones_with_a_count_and_each_has_its_forms
         .iter()
         .filter(|e| {
             e.forms()
-                .any(|(_, text)| placeholders(text).contains(&"count"))
+                .any(|(_, text)| placeholders(text).iter().any(|p| COUNT_NAMES.contains(p)))
         })
         .map(|e| e.key)
         .collect();
@@ -461,7 +486,10 @@ fn a_counted_message_reads_right_at_0_1_2_and_a_large_number_in_english_and_at_1
 {
     for (id, one, other_form) in COUNTED {
         let fill = |template: &str, n: usize| {
-            let mut s = template.replace("{count}", &n.to_string());
+            let mut s = template.to_owned();
+            for name in COUNT_NAMES {
+                s = s.replace(&format!("{{{name}}}"), &n.to_string());
+            }
             for name in placeholders(template) {
                 s = s.replace(&format!("{{{name}}}"), &format!("<{name}>"));
             }

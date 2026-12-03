@@ -179,11 +179,10 @@ fn refusal(
         "not_your_proposal" => Some(t(l, Key::ProposeNotYours).text()),
         "unknown_proposal" => Some(t(l, Key::ProposeUnknownProposal).text()),
         "no_new_content" => Some(t(l, Key::ProposeNoPatches).with("ref", "").text()),
-        "intent_pending" => Some(
-            t(l, Key::ServerBusy)
-                .with("seconds", a.retry_after.unwrap_or(30))
-                .text(),
-        ),
+        "intent_pending" => {
+            let wait = a.retry_after.unwrap_or(30);
+            Some(t(l, Key::ServerBusy).n(wait).with("seconds", wait).text())
+        }
         "accept_refused" => Some(
             t(l, Key::ProposeAcceptRefused)
                 // prikk's own refusal, which is several lines: shown as a block

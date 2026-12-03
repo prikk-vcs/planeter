@@ -496,6 +496,7 @@ fn wait(
             return Err(Failure::new(
                 NETWORK,
                 t(ctx.lang, Key::DeliverWaitOver)
+                    .n(minutes)
                     .with("minutes", minutes)
                     .with("url", api_url(url, &id))
                     .text(),
@@ -520,9 +521,11 @@ fn wait(
         }
         if !finished(&view) && last_line.elapsed() >= pace.still {
             last_line = Instant::now();
+            let seconds = started.elapsed().as_secs();
             ctx.say(
                 t(ctx.lang, Key::DeliverStillWorking)
-                    .with("seconds", started.elapsed().as_secs())
+                    .n(seconds)
+                    .with("seconds", seconds)
                     .text(),
             );
         }

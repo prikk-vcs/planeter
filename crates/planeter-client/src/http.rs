@@ -630,8 +630,14 @@ fn server_failure(lang: Lang, a: &Answer) -> Failure {
         (404, _) => t(lang, Key::ServerNotFound).text(),
         (401, _) => t(lang, Key::ServerSignIn).text(),
         (403, _) => t(lang, Key::ServerForbidden).text(),
-        (429, _) => t(lang, Key::ServerRateLimited).with("seconds", wait).text(),
-        (503, Some("busy")) => t(lang, Key::ServerBusy).with("seconds", wait).text(),
+        (429, _) => t(lang, Key::ServerRateLimited)
+            .n(wait)
+            .with("seconds", wait)
+            .text(),
+        (503, Some("busy")) => t(lang, Key::ServerBusy)
+            .n(wait)
+            .with("seconds", wait)
+            .text(),
         (503, Some("transport_off")) => t(lang, Key::ServerOff).text(),
         (413, _) | (422, Some("too_large")) => t(lang, Key::ServerTooLarge).text(),
         (503, _) => t(lang, Key::ServerUnavailable).text(),
