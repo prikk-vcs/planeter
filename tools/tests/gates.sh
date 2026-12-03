@@ -383,6 +383,9 @@ echo "pub fn f() {}" > "$ts/root/crates/a/src/lib.rs"; echo "pub fn g() {}" > "$
 cat > "$ts/root/crates/a/tests/needs_bwrap.rs" <<'RS'
 #[test] fn t() { if !ok() { eprintln!("skipping: needs prikk and bubblewrap (with user namespaces)"); return; } }
 RS
+cat > "$ts/root/crates/a/tests/asks_the_gate.rs" <<'RS'
+#[test] fn t() { if !sandbox_gate::sandbox_works() { return; } }
+RS
 cat > "$ts/root/crates/a/tests/needs_prikk_only.rs" <<'RS'
 #[test] fn t() { if !ok() { eprintln!("skipping: needs prikk on PATH"); return; } }
 RS
@@ -423,19 +426,20 @@ out=$(ts_run bwrap); rc=$?
 check "the review tier's test set (bwrap): exit 0" "0" "$rc"
 contains "...a test that skips for want of bubblewrap is in it" "-p a-pkg" "$out"
 contains "...(its binary)" "--test needs_bwrap" "$out"
+contains "...a test that asks the sandbox gate is in it" "--test asks_the_gate" "$out"
 contains "...a skip whose reason is a variable, in a file that probes bwrap, is in it" "--test why_form" "$out"
 contains "...a unit test in a crate's source is its --lib" "-p b-pkg --lib" "$out"
 contains "...a helper under tests/ sends the crate's whole tests/" "-p d-pkg --tests --lib" "$out"
 absent "...a test that skips only for want of prikk is not (CI has prikk)" "needs_prikk_only" "$(cat "$tmp/tslog")"
 absent "...a test with no skip is not" "plain" "$(cat "$tmp/tslog")"
 absent "...a skip for python3 and curl is not" "other_skip" "$out"
-contains "...the set is printed with its size before anything runs" "of 7 integration-test binaries in the workspace" "$out"
+contains "...the set is printed with its size before anything runs" "of 8 integration-test binaries in the workspace" "$out"
 out=$(ts_run docs); rc=$?
 check "the docs tier's test set: exit 0" "0" "$rc"
 contains "...a test that reads docs/ is in it" "--test reads_docs" "$(cat "$tmp/tslog")"
 absent "...a test that does not is not" "plain" "$(cat "$tmp/tslog")"
 absent "...a test that only writes a README.md into a throw-away repository is not" "writes_a_readme" "$(cat "$tmp/tslog")"
-rm "$ts/root/crates/a/tests/needs_bwrap.rs" "$ts/root/crates/a/tests/why_form.rs" "$ts/root/crates/d/tests/common/mod.rs" "$ts/root/crates/b/src/lib.rs"; echo "pub fn g() {}" > "$ts/root/crates/b/src/lib.rs"
+rm "$ts/root/crates/a/tests/needs_bwrap.rs" "$ts/root/crates/a/tests/asks_the_gate.rs" "$ts/root/crates/a/tests/why_form.rs" "$ts/root/crates/d/tests/common/mod.rs" "$ts/root/crates/b/src/lib.rs"; echo "pub fn g() {}" > "$ts/root/crates/b/src/lib.rs"
 out=$(ts_run bwrap); rc=$?
 check "an empty bwrap set is a failure (the derivation is broken, not the tests unneeded)" "1" "$rc"
 contains "...saying so" "the derivation found no test that skips for want of bubblewrap" "$out"

@@ -40,8 +40,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # RFC 010 (CI with prikk): the tests that need prikk (the real-server, kill-point, delivery and creation tests) run here with the pinned prikk the
-      # `client` job installs: the same variable, the same asset, the same checksum check, the same place on PATH. The tests that need bubblewrap with user
-      # namespaces still skip on this runner (it has no `bwrap`) and say so; nothing else is skipped for want of prikk.
+      # `client` job installs: the same variable, the same asset, the same checksum check, the same place on PATH. Nothing is skipped for want of prikk.
       - name: Install prikk (the floor, checksum verified)
         run: |
           set -euo pipefail
@@ -57,13 +56,33 @@ jobs:
           ls -l "$RUNNER_TEMP/prikk-bin"
           echo "$RUNNER_TEMP/prikk-bin" >> "$GITHUB_PATH"
 
+      # RFC 010 Amendment 3, C: the sandboxed tests run here, on the system family the image is built from. Ubuntu 24.04 lets a program create
+      # user namespaces with capabilities only where an AppArmor profile says so (kernel.apparmor_restrict_unprivileged_userns=1). The profile
+      # below says so for /usr/bin/bwrap and for nothing else; the kernel setting stays as it is. The runner is used for this one job and then
+      # destroyed, and bwrap is what the tests are there to run.
+      - name: bubblewrap, and the user namespaces it needs
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          ls -l /lib64 /usr/lib64 | head -n 5
+
       - name: prikk and the sandbox tools on this runner
         run: |
           prikk --version
           for t in bwrap prlimit script stty python3 curl git; do if command -v "$t" >/dev/null 2>&1; then echo "$t: present"; else echo "$t: absent"; fi; done
+          bwrap --version
 
-      - name: Test (includes the layering gate; with prikk)
-        run: cargo test --workspace --locked
+      # PLANETER_REQUIRE_SANDBOX: a test that would skip for want of the sandbox fails here (crates/planeter-prikk/tests/common/sandbox_gate.rs).
+      # --no-fail-fast: one run names every failure.
+      - name: Test (includes the layering gate; with prikk and the sandbox)
+        env:
+          PLANETER_REQUIRE_SANDBOX: "1"
+        run: cargo test --workspace --locked --no-fail-fast
 
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.

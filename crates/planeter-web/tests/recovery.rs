@@ -3,6 +3,8 @@
 //! recorded. These tests use real prikk (they self-skip without it) and stale locks written exactly as prikk writes
 //! them; the real-binary kill tests are in `crates/planeter/tests/propose_kill.rs`.
 
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -54,44 +56,12 @@ fn skip() -> bool {
     false
 }
 
-/// A bubblewrap that can make the sandbox planeter's reads run in (user namespaces allowed): CI's runner has none, and says so by not having `bwrap`.
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
 /// The tests that go through the real bubblewrap sandbox (the default one): skipped, saying so, where prikk or a working bubblewrap is missing.
 fn skip_sandboxed() -> bool {
     if skip() {
         return true;
     }
-    if !bwrap_works() {
-        eprintln!("skipping: needs bubblewrap (with user namespaces)");
-        return true;
-    }
-    false
+    !sandbox_gate::sandbox_works()
 }
 
 fn scratch(name: &str) -> PathBuf {

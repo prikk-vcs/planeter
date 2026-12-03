@@ -5,6 +5,8 @@
 //! The keyed "client" repository builds artifacts with `sync build` against the forge's `sync have`, exactly as a
 //! client does; the forge is a keyless repository that adopted the client's key by an archive import.
 
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -65,39 +67,7 @@ fn skip_sandboxed() -> bool {
     if skip() {
         return true;
     }
-    if !bwrap_works() {
-        eprintln!("skipping: needs bubblewrap (with user namespaces)");
-        return true;
-    }
-    false
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-        && runs("prlimit")
+    !sandbox_gate::sandbox_works()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -2264,7 +2234,7 @@ fn sandboxed(name: &str, standin_body: Option<&str>, config: ProposeConfig) -> W
 #[tokio::test]
 async fn under_the_real_sandbox_the_accept_sees_its_own_two_directories_and_nothing_else_of_the_store()
  {
-    if skip() || !bwrap_works() {
+    if skip() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap and prlimit");
         return;
     }
@@ -2357,7 +2327,7 @@ async fn under_the_real_sandbox_the_accept_sees_its_own_two_directories_and_noth
 
 #[tokio::test]
 async fn an_accept_past_its_deadline_is_killed_and_is_incomplete() {
-    if skip() || !bwrap_works() {
+    if skip() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap and prlimit");
         return;
     }
@@ -2394,7 +2364,7 @@ async fn an_accept_past_its_deadline_is_killed_and_is_incomplete() {
 #[tokio::test]
 async fn under_the_real_sandbox_with_real_prikk_a_proposal_is_taken_in_and_an_over_bound_artifact_is_refused_by_prikk()
  {
-    if skip() || !bwrap_works() {
+    if skip() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap and prlimit");
         return;
     }
@@ -2917,7 +2887,7 @@ async fn a_single_blob_of_a_bound_raised_to_256_mib_by_configuration_is_accepted
 }
 
 async fn largest_blob_end_to_end(name: &str, config: ProposeConfig) {
-    if skip() || !bwrap_works() {
+    if skip() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap and prlimit");
         return;
     }
@@ -2952,7 +2922,7 @@ async fn largest_blob_end_to_end(name: &str, config: ProposeConfig) {
 #[tokio::test]
 async fn an_artifact_one_patch_over_the_object_bound_is_refused_by_prikk_and_one_at_the_bound_is_taken_in()
  {
-    if skip() || !bwrap_works() {
+    if skip() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs bubblewrap and prlimit");
         return;
     }

@@ -4,9 +4,10 @@
 //! script) inside the production vector and shows what it can and cannot do; it self-skips, printing why, where
 //! bubblewrap cannot run (no user namespaces).
 
+#[path = "common/sandbox_gate.rs"]
+mod sandbox_gate;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use planeter_prikk::Sandbox;
 use planeter_prikk::sandbox::{BwrapConfig, CallLimits, ExtraMounts, MountError};
@@ -175,40 +176,6 @@ fn run_refuses_a_bad_mount_before_spawning_anything() {
 
 // ----------------------------------------------------------------------------------------------- real bwrap
 
-fn bwrap_works() -> Result<(), String> {
-    let out = Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map_err(|e| format!("bwrap cannot be run: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "bwrap cannot create a sandbox here: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    }
-}
-
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mounts-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -261,8 +228,7 @@ fn outcomes(sb: &Sandbox, script: &Path, root: &Path, ops: &[(&str, &Path)]) -> 
 
 #[test]
 fn under_real_bwrap_artifact_in_reads_spool_out_writes_and_nothing_else_does() {
-    if let Err(why) = bwrap_works() {
-        eprintln!("skipping: {why}");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let base = scratch("real");
@@ -358,8 +324,7 @@ fn under_real_bwrap_artifact_in_reads_spool_out_writes_and_nothing_else_does() {
 
 #[test]
 fn without_the_mounts_the_same_directories_are_invisible_and_unwritable() {
-    if let Err(why) = bwrap_works() {
-        eprintln!("skipping: {why}");
+    if !sandbox_gate::sandbox_works() {
         return;
     }
     let base = scratch("default");

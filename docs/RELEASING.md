@@ -15,9 +15,10 @@ published until M4. **Tagging and publishing are owner-authorized.**
    supply-chain pair may also be run as a checkpoint with the manual `supply-chain.yml` workflow.
    **What CI runs (the `build` job) includes the tests that need prikk**: it installs the pinned prikk (`PRIKK_VERSION`, the floor; the same step and the
    same checksum check as the `client` job) and runs `cargo test --workspace` with it, so a commit's real-prikk tests (the real-server, kill-point,
-   delivery and creation tests that use no bubblewrap) run on the runner. **What CI cannot run is the tests that need bubblewrap with user
-   namespaces**: the runner has no `bwrap`, those tests skip there and say so ("skipping: needs bubblewrap …"), and they are run locally by the review
-   tier. A green CI is therefore a green run **without bubblewrap**; it is not a release's evidence.
+   delivery and creation tests that use no bubblewrap) run on the runner. **CI runs the tests that need bubblewrap too** (RFC 010 Amendment 3):
+   the `build` job installs `bubblewrap`, lets `/usr/bin/bwrap` and no other program create the user namespaces that Ubuntu 24.04 otherwise
+   withholds (an AppArmor profile), and sets `PLANETER_REQUIRE_SANDBOX`, with which a test that would skip for want of the sandbox fails. CI's
+   system is Ubuntu, the family the image is built from. A green CI is still not a release's evidence.
    **The gates have four tiers and one script, `tools/gates.sh --tier commit|review|docs|release` (RFC 010 Amendment 1; the development-machine
    budget).** The budget limits what *running the project's tests and gates* may take from a developer's computer; it says nothing about what the
    server uses when it serves (RFC 011's cost model and the server's own admission settings, such as `PLANETER_PRIKK_MEMORY_BUDGET_MB`, govern
@@ -31,7 +32,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
      its own package (`planeter-i18n-sheet`) and nothing wider**: a message's context line is a data file of that directory and every package that adds a message
      touches it; the touched crates' dependents are CI's to run). **The commit follows the tier's exit in one command** (`tools/gates.sh --tier commit && git commit …`).
    * **review** (the architect, or a team member, on someone else's commit): it **reads CI for that exact commit and refuses to go on unless it
-     is complete and green** (`--no-ci` says so loudly), then runs only what CI cannot: **the test binaries that hold a test which skips in CI for want of bubblewrap** (derived, never listed by hand: the script reads the skip markers the tests print, "skipping: …" or "SKIPPED: …" with a reason that names bubblewrap or the sandbox, from the sources of the worktree, and runs `cargo test` for exactly those binaries; it prints the set and its size first, and an empty set is a failure because the derivation is then broken; CI runs the whole workspace on the same commit, so what the reduced set leaves out is CI's evidence; a test that skips *silently* is not found by it, and the release tier, which runs everything, is where that would show), cargo-deny and
+     is complete and green** (`--no-ci` says so loudly), then runs **the test binaries that hold a sandboxed test, on the reviewer's own system** (CI runs them on Ubuntu; another layout of `/lib`, `/lib64` and `/bin` is what this run adds. Derived, never listed by hand: the script reads, from the sources of the worktree, the calls of `sandbox_gate::sandbox_works()` and the skip markers the tests print, "skipping: …" or "SKIPPED: …" with a reason that names bubblewrap or the sandbox, and runs `cargo test` for exactly those binaries; it prints the set and its size first, and an empty set is a failure because the derivation is then broken; CI runs the whole workspace on the same commit, so what the reduced set leaves out is CI's evidence; a test that skips *silently* is not found by it, and the release tier, which runs everything, is where that would show), cargo-deny and
      cargo-audit on a freshly fetched advisory database, the sheet step, and what the change touches (`doc`, the 1.89.0 check and the publish
      dry run, ENF-2 and pin-check, by the diff). **The sheet step needs no file**: it generates a Japanese sheet from the worktree's own catalogs and checks
      it; `--sheet FILE` adds a check of that file (the reading sheet someone keeps), and a stale one is reported as "the supplied sheet does not match the

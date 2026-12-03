@@ -188,25 +188,28 @@ fn sources(part: &str) -> Vec<PathBuf> {
 
 #[test]
 fn no_other_source_file_links_a_system_directory_into_a_sandbox() {
-    let all = sources("src");
+    // The tests' own helpers had a copy of the list each, and so asked a different question than the sandbox answers.
+    let mut all = sources("src");
+    all.extend(sources("tests"));
     assert!(
-        all.len() > 50,
+        all.len() > 150,
         "the walk found only {} files: it looks in the wrong place",
         all.len()
     );
     let naming: Vec<String> = all
         .iter()
+        .filter(|p| !p.ends_with("src/system_layout.rs") && !p.ends_with("tests/system_layout.rs"))
         .filter(|p| {
             std::fs::read_to_string(p)
                 .unwrap()
                 .contains(r#""--symlink""#)
         })
-        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|p| p.display().to_string())
         .collect();
     assert_eq!(
         naming,
-        ["system_layout.rs"],
-        "a second copy of the layout: both sandboxes call `planeter_prikk::system_layout`"
+        Vec::<String>::new(),
+        "a second copy of the layout: ask `planeter_prikk::system_layout`"
     );
     // And both sandboxes call it.
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

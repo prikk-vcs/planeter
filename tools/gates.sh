@@ -458,8 +458,9 @@ PKEYS
 fi
 if [ "$tier" = review ]; then
   # The test set of the review tier and of the docs tier, DERIVED from the sources of the worktree (no list is kept by hand).
-  #   bwrap: the test binaries that print a skip marker ("skipping: ..." or "SKIPPED: ...") whose reason names bubblewrap or the sandbox: the tests CI
-  #          cannot run (its runner has no `bwrap`). CI runs the whole workspace and these skip there; this run is where they run.
+  #   bwrap: the test binaries that hold a sandboxed test: they ask `sandbox_gate::sandbox_works()`, or print a skip marker ("skipping: ..." or
+  #          "SKIPPED: ...") whose reason names bubblewrap or the sandbox. CI runs them on Ubuntu (RFC 010 Amendment 3); this run is where they run
+  #          on the reviewer's own system and its own layout of `/lib`, `/lib64` and `/bin`.
   #   docs:  the test binaries whose sources read a file under docs/ or rfcs/, or the CHANGELOG, README or ROADMAP, from the crate's directory (CARGO_MANIFEST_DIR
   #          and a way up).
   # It prints the set and its size before it runs anything, runs `cargo test` for each crate with only those targets, and fails if any does. An empty
@@ -473,6 +474,7 @@ total=$(grep -c '/tests/[^/]*\.rs$' "$tmpd/files")
 selected() { # FILE
   case "$mode" in
     bwrap)
+      grep -qF 'sandbox_gate::sandbox_works()' "$1" 2> /dev/null && return 0
       m=$(grep -A2 -E '(eprintln|println)!\("(skipping|SKIPPED)' "$1" 2> /dev/null) || return 1
       printf '%s\n' "$m" | grep -qiE 'bubblewrap|bwrap|sandbox' && return 0
       printf '%s\n' "$m" | grep -q '{why}' && grep -qiE 'bubblewrap|bwrap|Sandbox' "$1" && return 0

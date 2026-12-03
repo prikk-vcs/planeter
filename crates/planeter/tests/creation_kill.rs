@@ -14,12 +14,14 @@ mod archives;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 
 use reaped::{Reaped, server_command};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,43 +32,8 @@ use planeter_store::{
     SqliteRepositoryStore, SqliteStageStore, StageStore, UserId,
 };
 
-fn runs(tool: &str) -> bool {
-    Command::new(tool)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-fn bwrap_works() -> bool {
-    Command::new("bwrap")
-        .args([
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--unshare-all",
-            "/usr/bin/true",
-        ])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
 fn can_run() -> bool {
-    if !archives::prikk_available() || !runs("prlimit") || !bwrap_works() {
+    if !archives::prikk_available() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, prlimit and a working bubblewrap");
         return false;
     }

@@ -17,6 +17,8 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
+#[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
+mod sandbox_gate;
 #[path = "../../planeter-transport/tests/support/delivery_world.rs"]
 mod world;
 
@@ -305,7 +307,7 @@ impl Out {
 
 #[test]
 fn a_maintainer_delivers_with_the_real_client_and_everything_after_it_works() {
-    if !world::prikk_ok() || !world::sandbox_works() {
+    if !world::prikk_ok() || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, bubblewrap and prlimit");
         return;
     }
