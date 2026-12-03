@@ -4,7 +4,8 @@
 //! * A value that is one word or one line is made visible **where it enters**: [`crate::catalog::Msg::with`] does it for every value put
 //!   into a message, and the server's fields that are printed without a message are done where the answer is read. The newline is made
 //!   visible too, so that such a value cannot write a line of its own.
-//! * A value shown as a block (prikk's own text, the `--verbose` detail) keeps its newlines ([`visible_block`]).
+//! * A value shown as a block (prikk's refusal as a server passes it on, the `--verbose` detail) keeps its newlines, and every line after
+//!   its first is indented ([`indented_block`]), so that none of them can pass for a line the program wrote.
 //! * What leaves by [`crate::Ctx::say`] and by the report of a failure passes [`visible_block`] once more: whatever was missed above still
 //!   moves no cursor and sets no colour.
 
@@ -40,6 +41,14 @@ pub fn visible_block(text: &str) -> String {
         }
     }
     out
+}
+
+/// A block that follows the program's own words on their line (`…: {reason}`, `(detail) …`): [`visible_block`], without the newlines at
+/// its end, and every line after the first indented by two spaces.
+pub fn indented_block(text: &str) -> String {
+    visible_block(text)
+        .trim_end_matches('\n')
+        .replace('\n', "\n  ")
 }
 
 /// A server's one-word value (a `reason`): visible, and no longer than 64 characters.

@@ -553,7 +553,7 @@ fn the_sentence_for_an_archive_over_the_limit_names_who_can_raise_it_and_never_s
 /// IS-83: what is put into a message is made visible there (the newline too), a block keeps its lines, and a server's one word is cut at 64.
 #[test]
 fn a_value_put_into_a_message_carries_no_control_character_and_only_a_block_keeps_its_lines() {
-    use planeter_client::text::{visible, visible_block, word};
+    use planeter_client::text::{indented_block, visible, visible_block, word};
     let hostile = "a\u{1b}\u{7f}\u{9b}\t\r\nb";
     for lang in Lang::all() {
         let line = t(lang, Key::ProposeAcceptRefused)
@@ -570,6 +570,12 @@ fn a_value_put_into_a_message_carries_no_control_character_and_only_a_block_keep
     }
     assert_eq!(visible("x\n\u{1b}é"), "x\\u{a}\\u{1b}é");
     assert_eq!(visible_block("x\r\ny\rz\n"), "x\ny\\u{d}z\n");
+    // a block follows words of the program on their line: no later line of it starts where a line of the program's starts
+    assert_eq!(
+        indented_block("x\r\ny\n\nz\u{7}\n\n"),
+        "x\n  y\n  \n  z\\u{7}"
+    );
+    assert_eq!(indented_block("one line"), "one line");
     assert_eq!(visible(&visible(hostile)), visible(hostile));
     assert_eq!(word(&"é".repeat(70)).chars().count(), 64);
 }

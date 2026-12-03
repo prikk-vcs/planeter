@@ -1579,8 +1579,9 @@ fn a_refusal_of_your_own_prikk_still_reads_as_lines_under_verbose_and_carries_no
         );
         if verbose {
             assert!(
-                r.err
-                    .contains("the worktree has changes\\u{1b}[31m\n  src/a.rs\n  src/b.rs\\u{7}"),
+                r.err.contains(
+                    "the worktree has changes\\u{1b}[31m\n    src/a.rs\n    src/b.rs\\u{7}"
+                ),
                 "prikk's block reads as lines: {}",
                 r.err
             );

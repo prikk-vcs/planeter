@@ -1907,12 +1907,41 @@ fn a_refusal_of_prikk_on_the_server_still_reads_as_lines_and_carries_no_control_
         common::assert_tame(&r.out, &r.err, what);
         assert!(
             r.err.contains(
-                "error: the artifact does not apply\n  patch 1 of 2\\u{1b}[2J\n  stopped here\\u{7}"
+                "error: the artifact does not apply\n    patch 1 of 2\\u{1b}[2J\n    stopped here\\u{7}"
             ),
             "{what}: prikk's refusal reads as lines: {}",
             r.err
         );
     }
+}
+
+#[test]
+fn a_servers_detail_cannot_pose_as_a_line_of_the_programs_own() {
+    // the program's own sentence for "nothing to propose", sent by the server as the second line of its account of a refusal
+    let forged = "Nothing on heads/main is new to the server. There is nothing to propose.";
+    let reply = serde_json::json!({
+        "code": "accept_refused", "message": "m", "hint": "h",
+        "detail": format!("error: no\n{forged}\r\n\n{forged}\n")
+    });
+    let Some((quiet, loud)) = hostile_propose("forged-line", 422, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        assert!(
+            r.err
+                .contains(&format!("error: no\n  {forged}\n  \n  {forged}")),
+            "{what}: the detail arrives indented: {}",
+            r.err
+        );
+        for line in r.out.lines().chain(r.err.lines()) {
+            assert!(
+                !line.starts_with("Nothing on"),
+                "{what}: a server's line passes for the program's: {line:?}"
+            );
+        }
+    }
+    assert!(loud.err.contains("(detail)"), "{}", loud.err);
 }
 
 #[test]

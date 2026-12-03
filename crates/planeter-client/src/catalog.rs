@@ -349,10 +349,10 @@ impl Msg {
         self
     }
 
-    /// Fill the placeholder `{name}` with a value shown as a block (prikk's own text): newlines are kept, other control characters made
-    /// visible.
+    /// Fill the placeholder `{name}` with a value shown as a block (prikk's own text): newlines are kept and every line after the first is
+    /// indented, other control characters made visible.
     pub fn block(mut self, name: &'static str, value: &str) -> Msg {
-        self.args.push((name, crate::text::visible_block(value)));
+        self.args.push((name, crate::text::indented_block(value)));
         self
     }
 

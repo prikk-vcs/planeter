@@ -117,7 +117,7 @@ fn report(ctx: &mut Ctx<'_>, f: &Failure) -> i32 {
     if ctx.verbose
         && let Some(d) = &f.detail
     {
-        let _ = writeln!(ctx.err, "(detail) {}", text::visible_block(d));
+        let _ = writeln!(ctx.err, "(detail) {}", text::indented_block(d));
     }
     f.code
 }
