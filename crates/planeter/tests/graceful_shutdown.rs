@@ -194,6 +194,19 @@ fn procs_of(root: &Path) -> Vec<u32> {
     found
 }
 
+/// Whether **the request's own call** is running: `prikk log`, the history that [`slow_request`] asks for. Any sandbox process against
+/// `root` is not evidence of it: right after listening the server also reads each repository on a thread of its own (RFC 013's record of
+/// the trusted keys, `prikk trust maintainer list`), and that call is as slow. Waiting for "a process" let a signal reach a server that
+/// had not yet taken the request, which then stopped at once, as an idle server does.
+fn request_in_flight(root: &Path) -> bool {
+    procs_of(root).iter().any(|pid| {
+        let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        String::from_utf8_lossy(&cmd)
+            .replace('\0', " ")
+            .contains("/prikk log ")
+    })
+}
+
 fn wait_for(limit: Duration, mut ok: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     while Instant::now() < end {
@@ -261,7 +274,7 @@ fn a_request_in_flight_finishes_when_sigterm_arrives_and_then_the_server_exits_c
     let (mut server, port) = start(&dir, &bin, None);
     let client = slow_request(port);
     assert!(
-        wait_for(Duration::from_secs(15), || !procs_of(&repo).is_empty()),
+        wait_for(Duration::from_secs(15), || request_in_flight(&repo)),
         "the read never reached the sandbox"
     );
     signal(&server, "TERM");
@@ -308,7 +321,9 @@ fn a_second_signal_stops_at_once_and_so_does_the_end_of_the_drain() {
     let repo = seed(&dir);
     let (mut server, port) = start(&dir, &bin, None);
     let client = slow_request(port);
-    assert!(wait_for(Duration::from_secs(15), || !procs_of(&repo).is_empty()));
+    assert!(wait_for(Duration::from_secs(15), || request_in_flight(
+        &repo
+    )));
     signal(&server, "TERM");
     std::thread::sleep(Duration::from_millis(300));
     assert!(server.try_wait().unwrap().is_none());
@@ -333,7 +348,9 @@ fn a_second_signal_stops_at_once_and_so_does_the_end_of_the_drain() {
     let repo = seed(&dir);
     let (mut server, port) = start(&dir, &bin, Some("1"));
     let client = slow_request(port);
-    assert!(wait_for(Duration::from_secs(15), || !procs_of(&repo).is_empty()));
+    assert!(wait_for(Duration::from_secs(15), || request_in_flight(
+        &repo
+    )));
     signal(&server, "INT");
     // The drain is one second and the slow call would last a minute: a server that stopped with the deadline's status (1) within twenty-five
     // seconds was stopped by the end of the drain, not by the call (a guard no loaded host reaches; the old limit was four seconds in all).
