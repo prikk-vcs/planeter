@@ -521,3 +521,27 @@ fn the_sentence_for_an_archive_over_the_limit_names_who_can_raise_it_and_never_s
         assert!(text.contains("12.0 MiB"), "{}: {text}", lang.tag());
     }
 }
+
+/// IS-83: what is put into a message is made visible there (the newline too), a block keeps its lines, and a server's one word is cut at 64.
+#[test]
+fn a_value_put_into_a_message_carries_no_control_character_and_only_a_block_keeps_its_lines() {
+    use planeter_client::text::{visible, visible_block, word};
+    let hostile = "a\u{1b}\u{7f}\u{9b}\t\r\nb";
+    for lang in Lang::all() {
+        let line = t(lang, Key::ProposeAcceptRefused)
+            .with("reason", hostile)
+            .text();
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        let block = t(lang, Key::ProposeAcceptRefused)
+            .block("reason", hostile)
+            .text();
+        assert!(
+            block.chars().filter(|c| c.is_control()).eq(['\n']),
+            "{block:?}"
+        );
+    }
+    assert_eq!(visible("x\n\u{1b}é"), "x\\u{a}\\u{1b}é");
+    assert_eq!(visible_block("x\r\ny\rz\n"), "x\ny\\u{d}z\n");
+    assert_eq!(visible(&visible(hostile)), visible(hostile));
+    assert_eq!(word(&"é".repeat(70)).chars().count(), 64);
+}

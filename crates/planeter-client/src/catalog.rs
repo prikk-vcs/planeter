@@ -342,9 +342,17 @@ pub fn t(lang: Lang, key: Key) -> Msg {
 }
 
 impl Msg {
-    /// Fill the placeholder `{name}`.
+    /// Fill the placeholder `{name}` with a value of one line: its control characters, newlines among them, are made visible (IS-83).
     pub fn with(mut self, name: &'static str, value: impl std::fmt::Display) -> Msg {
-        self.args.push((name, value.to_string()));
+        self.args
+            .push((name, crate::text::visible(&value.to_string())));
+        self
+    }
+
+    /// Fill the placeholder `{name}` with a value shown as a block (prikk's own text): newlines are kept, other control characters made
+    /// visible.
+    pub fn block(mut self, name: &'static str, value: &str) -> Msg {
+        self.args.push((name, crate::text::visible_block(value)));
         self
     }
 

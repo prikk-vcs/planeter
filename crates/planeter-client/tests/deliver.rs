@@ -53,6 +53,7 @@ case "$1" in
     echo '{{"schema_version":"log-report-v1","blocks":[{{"block_id":"b1","patch_messages":[]}}]}}' ;;
   archive)
     if [ "$2" = export ]; then
+      if [ -f "{dir}/export-says" ]; then cat "{dir}/export-says" >&2; exit 1; fi
       if [ -f "{dir}/export-fails" ]; then echo "error: worktree has changes against the baseline" >&2; exit 1; fi
       printf '%s' '{archive}' > "$3"
       echo "$3" >> "{dir}/exported"
@@ -1488,6 +1489,101 @@ fn a_report_of_one_of_each_is_read_in_the_singular() {
             }
         } else {
             assert!(out.out.contains("1 件"), "{}", out.out);
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ a server's text and the terminal (IS-83)
+
+/// Run a delivery against `server`, quietly and under `--verbose`, and check both streams of both runs.
+fn tame(name: &str, server: &Server, args: &[&str]) -> (Run, Run) {
+    let run = |verbose: bool| {
+        let w = world(&format!("{name}-{verbose}"));
+        let u = url(server);
+        let mut a = vec!["deliver", u.as_str()];
+        a.extend_from_slice(args);
+        if verbose {
+            a.push("--verbose");
+        }
+        let r = client(&w, &a, "", false, en(), &[]);
+        common::assert_tame(&r.out, &r.err, &format!("{name}, verbose {verbose}"));
+        r
+    };
+    (run(false), run(true))
+}
+
+#[test]
+fn a_hostile_message_and_hint_of_a_report_and_of_a_done_delivery_reach_no_terminal() {
+    let h = common::HOSTILE;
+    let first = view("reported", h, h, report("acceptable", None), None);
+    let last = view("done", h, h, report("acceptable", None), None);
+    let s = road(first, last);
+    let (quiet, _) = tame("hostile-done", &s, &["--yes"]);
+    assert_eq!(quiet.code, 0, "{}", quiet.all());
+    assert!(
+        quiet.out.contains("INJECTED line"),
+        "still said: {}",
+        quiet.out
+    );
+}
+
+#[test]
+fn a_hostile_refused_report_and_a_hostile_failed_delivery_reach_no_terminal() {
+    let h = common::HOSTILE;
+    let refused = view("failed", h, h, report("refused", Some(h)), Some(h));
+    let s = road(refused.clone(), refused.clone());
+    let (quiet, loud) = tame("hostile-refused", &s, &["--yes"]);
+    assert_eq!((quiet.code, loud.code), (1, 1), "{}", quiet.all());
+    let s = road(
+        view("reported", "m", "h", report("acceptable", None), None),
+        refused,
+    );
+    let (quiet, _) = tame("hostile-failed", &s, &["--yes"]);
+    assert_eq!(quiet.code, 1, "{}", quiet.all());
+}
+
+#[test]
+fn a_hostile_answer_to_the_upload_and_a_hostile_id_reach_no_terminal() {
+    let h = common::HOSTILE;
+    let s = stub(Arc::new(move |_: &Req| error_reply(409, h, h, h)));
+    let (quiet, _) = tame("hostile-upload", &s, &["--yes"]);
+    assert_eq!(quiet.code, 1, "{}", quiet.all());
+    let mut first = view("reported", "m", "h", report("acceptable", None), None);
+    first["id"] = json!(h);
+    let s = road(first.clone(), first);
+    tame("hostile-id", &s, &["--yes"]);
+}
+
+#[test]
+fn a_refusal_of_your_own_prikk_still_reads_as_lines_under_verbose_and_carries_no_control_character()
+{
+    let w = world("prikk-lines");
+    std::fs::write(
+        w.dir.join("export-says"),
+        "error: the worktree has changes\u{1b}[31m\n  src/a.rs\n  src/b.rs\u{7}\n",
+    )
+    .unwrap();
+    let s = road(reported(), done());
+    for verbose in [false, true] {
+        let u = url(&s);
+        let mut a = vec!["deliver", u.as_str(), "--yes"];
+        if verbose {
+            a.push("--verbose");
+        }
+        let r = client(&w, &a, "", false, en(), &[]);
+        common::assert_tame(&r.out, &r.err, "prikk's own text");
+        assert!(
+            r.err.contains("the worktree has changes\\u{1b}[31m"),
+            "{}",
+            r.err
+        );
+        if verbose {
+            assert!(
+                r.err
+                    .contains("the worktree has changes\\u{1b}[31m\n  src/a.rs\n  src/b.rs\\u{7}"),
+                "prikk's block reads as lines: {}",
+                r.err
+            );
         }
     }
 }

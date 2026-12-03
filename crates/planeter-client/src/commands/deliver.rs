@@ -22,6 +22,7 @@ use crate::commands::{client, local, parse_url, progress_line};
 use crate::exit::{Failure, NETWORK, REFUSED, USAGE};
 use crate::http::{Answer, Http, HttpError, Posted};
 use crate::prikk::Prikk;
+use crate::text::{visible, word};
 use crate::url::RepoUrl;
 
 /// The framing of an upload, as the import's: the magic, an 8-byte big-endian length of the metadata, the metadata (`{}`), the archive.
@@ -208,7 +209,8 @@ struct View {
 impl View {
     fn parse(body: &[u8]) -> Option<View> {
         let v: Value = serde_json::from_slice(body).ok()?;
-        let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+        // The server's own words, made visible where they enter (IS-83): they are printed as they stand.
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(visible);
         Some(View {
             id: text("id")?,
             state: text("state")?,
@@ -222,7 +224,7 @@ impl View {
                 .get("failure")
                 .and_then(|f| f.get("reason"))
                 .and_then(Value::as_str)
-                .map(str::to_owned),
+                .map(word),
             report: v.get("report").cloned().unwrap_or(Value::Null),
         })
     }
@@ -246,25 +248,12 @@ fn bad_answer(ctx: &Ctx<'_>, what: &str) -> Failure {
     Failure::new(NETWORK, t(ctx.lang, Key::NetBadAnswer).text()).with_detail(what.to_owned())
 }
 
-/// A server text shown to a person: control characters (a terminal escape in a proposal's title, say) are made visible, not obeyed.
-pub fn visible(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_control() {
-            out.push_str(&format!("\\u{{{:x}}}", c as u32));
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 /// The first twelve characters of an id, for a line a person reads.
 fn short(id: &str) -> String {
     id.chars().take(12).collect()
 }
 
-/// `#id "title"` for each `{id, title}` of a list in the report, visibly escaped, joined by `; `.
+/// `#id "title"` for each `{id, title}` of a list in the report, joined by `; ` (made visible where it is put into a message).
 fn proposal_list(list: &Value) -> (usize, String) {
     let items = list.as_array().cloned().unwrap_or_default();
     let parts: Vec<String> = items
@@ -272,7 +261,7 @@ fn proposal_list(list: &Value) -> (usize, String) {
         .map(|p| {
             let id = p.get("id").and_then(Value::as_str).unwrap_or("?");
             let title = p.get("title").and_then(Value::as_str).unwrap_or("");
-            format!("#{} \"{}\"", visible(id), visible(title))
+            format!("#{id} \"{title}\"")
         })
         .collect();
     (items.len(), parts.join("; "))
@@ -583,10 +572,10 @@ fn present_report(ctx: &mut Ctx<'_>, view: &View) {
     if let Some(n) = r.get("new_blocks").and_then(Value::as_u64) {
         ctx.say(t(ctx.lang, Key::DeliverReportAdds).n(n).text());
     }
-    let refs: Vec<String> = r
+    let refs: Vec<&str> = r
         .get("refs_added")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(visible).collect())
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     if !refs.is_empty() {
         ctx.say(
@@ -638,11 +627,11 @@ fn report_refused(ctx: &mut Ctx<'_>, view: &View) -> Result<(), Failure> {
                     t(ctx.lang, Key::DeliverKeyLine)
                         .with(
                             "key_id",
-                            visible(k.get("key_id").and_then(Value::as_str).unwrap_or("?")),
+                            k.get("key_id").and_then(Value::as_str).unwrap_or("?"),
                         )
                         .with(
                             "fingerprint",
-                            visible(k.get("fingerprint").and_then(Value::as_str).unwrap_or("")),
+                            k.get("fingerprint").and_then(Value::as_str).unwrap_or(""),
                         )
                         .text()
                 ));

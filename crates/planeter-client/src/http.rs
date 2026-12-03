@@ -19,6 +19,7 @@ use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
 use crate::catalog::{Key, Lang, size as show_size, t};
 use crate::exit::{Failure, LOCAL, NETWORK, REFUSED, USAGE};
+use crate::text::{visible, word};
 use crate::token::Token;
 
 /// The most a small JSON answer (an advertisement, a report) may be.
@@ -65,7 +66,7 @@ impl ApiError {
     pub fn verbatim(&self, status: u16) -> String {
         let mut s = format!("{} ({}): {} {}", self.code, status, self.message, self.hint);
         if let Some(r) = self.raw.get("reason").and_then(|r| r.as_str()) {
-            s.push_str(&format!(" [reason: {r}]"));
+            s.push_str(&format!(" [reason: {}]", word(r)));
         }
         s
     }
@@ -321,9 +322,9 @@ impl Http {
             .and_then(|raw| {
                 let text = |k: &str| raw.get(k).and_then(|v| v.as_str()).map(str::to_owned);
                 Some(ApiError {
-                    code: text("code")?,
-                    message: text("message").unwrap_or_default(),
-                    hint: text("hint").unwrap_or_default(),
+                    code: visible(&text("code")?),
+                    message: visible(&text("message").unwrap_or_default()),
+                    hint: visible(&text("hint").unwrap_or_default()),
                     raw,
                 })
             });

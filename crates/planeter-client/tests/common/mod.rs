@@ -239,3 +239,33 @@ pub fn scratch(name: &str) -> PathBuf {
 pub fn ca() -> PathBuf {
     fixtures().join("ca.pem")
 }
+
+/// What a hostile server puts in a field that is one word or one line: a colour escape, a line of its own, a carriage return, a C1
+/// control and a bell (IS-83).
+#[allow(dead_code)]
+pub const HOSTILE: &str = "A\u{1b}[31mB\nINJECTED line\rC\u{9b}D\u{7}E";
+
+/// Nothing the program printed carries a control character except the newline.
+#[allow(dead_code)]
+pub fn assert_no_control(stream: &str, text: &str, what: &str) {
+    let found: Vec<char> = text
+        .chars()
+        .filter(|c| c.is_control() && *c != '\n')
+        .collect();
+    assert!(
+        found.is_empty(),
+        "{what}: {stream} carries {found:?}: {text:?}"
+    );
+}
+
+/// Neither stream carries a control character, and no line of either was started by the server.
+#[allow(dead_code)]
+pub fn assert_tame(out: &str, err: &str, what: &str) {
+    for (name, text) in [("stdout", out), ("stderr", err)] {
+        assert_no_control(name, text, what);
+        assert!(
+            !text.lines().any(|l| l.trim_start().starts_with("INJECTED")),
+            "{what}: the server wrote a line of its own on {name}: {text:?}"
+        );
+    }
+}

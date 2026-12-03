@@ -1809,3 +1809,127 @@ fn a_reason_the_client_maps_to_a_sentence_is_never_the_unknown_one_and_a_strange
         );
     }
 }
+
+// ------------------------------------------------------------------------------------------------ a server's text and the terminal (IS-83)
+
+/// One propose run against a server that answers with `reply`, quietly and under `--verbose`.
+fn hostile_propose(name: &str, status: u16, reply: serde_json::Value) -> Option<(Run, Run)> {
+    if !have_prikk() {
+        eprintln!("skipping: needs prikk on PATH");
+        return None;
+    }
+    let (w, server, _, _) = setup_propose(
+        name,
+        Box::new(move |_| {
+            full(
+                status,
+                &[("Content-Type", "application/json")],
+                reply.to_string().as_bytes(),
+            )
+        }),
+    );
+    w.commit(1, "work");
+    let (state, tok) = (w.dir.join("state"), token_file(&w.dir));
+    let run = |verbose: bool| {
+        let u = url(&server);
+        let mut a = vec![
+            "propose",
+            u.as_str(),
+            "--title",
+            "T",
+            "--token-file",
+            tok.to_str().unwrap(),
+        ];
+        if verbose {
+            a.push("--verbose");
+        }
+        client(&a, &w.maintainer, &w.keys, &state, "", false, &[])
+    };
+    Some((run(false), run(true)))
+}
+
+#[test]
+fn a_hostile_reason_message_and_hint_of_a_refused_request_reach_no_terminal() {
+    let reply = serde_json::json!({"code": "invalid_request", "message": common::HOSTILE, "hint": common::HOSTILE, "reason": common::HOSTILE});
+    let Some((quiet, loud)) = hostile_propose("hostile-reason", 400, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        common::assert_tame(&r.out, &r.err, what);
+        // the word is still said, made visible
+        assert!(
+            r.err.contains("A\\u{1b}[31mB\\u{a}INJECTED"),
+            "{what}: {}",
+            r.err
+        );
+    }
+}
+
+#[test]
+fn a_reason_word_is_shown_at_most_sixty_four_characters() {
+    let long = "x".repeat(200);
+    let reply =
+        serde_json::json!({"code": "invalid_request", "message": "m", "hint": "h", "reason": long});
+    let Some((quiet, loud)) = hostile_propose("long-reason", 400, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert!(r.err.contains(&"x".repeat(64)), "{what}: {}", r.err);
+        assert!(!r.err.contains(&"x".repeat(65)), "{what}: {}", r.err);
+    }
+}
+
+#[test]
+fn a_hostile_code_message_and_hint_of_a_refusal_the_client_does_not_word_reach_no_terminal() {
+    let reply = serde_json::json!({"code": common::HOSTILE, "message": common::HOSTILE, "hint": common::HOSTILE});
+    let Some((quiet, loud)) = hostile_propose("hostile-code", 409, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        common::assert_tame(&r.out, &r.err, what);
+        assert!(
+            r.err.contains("INJECTED line"),
+            "{what}: still said: {}",
+            r.err
+        );
+    }
+}
+
+#[test]
+fn a_refusal_of_prikk_on_the_server_still_reads_as_lines_and_carries_no_control_character() {
+    let reply = serde_json::json!({
+        "code": "accept_refused", "message": common::HOSTILE, "hint": common::HOSTILE,
+        "detail": "error: the artifact does not apply\n  patch 1 of 2\u{1b}[2J\n  stopped here\u{7}"
+    });
+    let Some((quiet, loud)) = hostile_propose("hostile-detail", 422, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        common::assert_tame(&r.out, &r.err, what);
+        assert!(
+            r.err.contains(
+                "error: the artifact does not apply\n  patch 1 of 2\\u{1b}[2J\n  stopped here\\u{7}"
+            ),
+            "{what}: prikk's refusal reads as lines: {}",
+            r.err
+        );
+    }
+}
+
+#[test]
+fn a_hostile_success_answer_reaches_no_terminal() {
+    let reply = serde_json::json!({
+        "proposal_id": common::HOSTILE, "revision": {"seq": 1}, "created_proposal": true, "message": common::HOSTILE
+    });
+    let Some((quiet, loud)) = hostile_propose("hostile-success", 201, reply) else {
+        return;
+    };
+    for (r, what) in [(&quiet, "quiet"), (&loud, "verbose")] {
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        common::assert_tame(&r.out, &r.err, what);
+    }
+    assert!(loud.out.contains("(server) A\\u{1b}"), "{}", loud.out);
+}

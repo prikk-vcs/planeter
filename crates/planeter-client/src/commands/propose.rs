@@ -12,6 +12,7 @@ use crate::exit::{Failure, LOCAL, NETWORK, REFUSED, USAGE};
 use crate::http::{Answer, HttpError, Posted};
 use crate::prikk::Prikk;
 use crate::state;
+use crate::text::{visible, word};
 
 /// The first bytes of a proposal's body (`docs/propose.md`).
 const MAGIC: &[u8] = b"PLANETER-PROPOSE-1\n";
@@ -121,7 +122,7 @@ pub fn reason_key(reason: &str) -> Key {
 
 fn reason_sentence(l: crate::catalog::Lang, reason: &str, git_ref: &str) -> String {
     t(l, reason_key(reason))
-        .with("reason", reason)
+        .with("reason", word(reason))
         .with("ref", git_ref)
         .text()
 }
@@ -185,7 +186,8 @@ fn refusal(
         ),
         "accept_refused" => Some(
             t(l, Key::ProposeAcceptRefused)
-                .with(
+                // prikk's own refusal, which is several lines: shown as a block
+                .block(
                     "reason",
                     raw.and_then(|r| r.get("detail"))
                         .and_then(|d| d.as_str())
@@ -472,7 +474,7 @@ pub fn run(ctx: &mut Ctx<'_>, args: &ProposeArgs) -> Result<(), Failure> {
             if ctx.verbose
                 && let Some(m) = v.get("message").and_then(|m| m.as_str())
             {
-                ctx.say(format!("(server) {m}"));
+                ctx.say(format!("(server) {}", visible(m)));
             }
             Ok(())
         }

@@ -14,6 +14,7 @@ pub mod exit;
 pub mod http;
 pub mod prikk;
 pub mod state;
+pub mod text;
 pub mod token;
 pub mod url;
 
@@ -46,9 +47,9 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// One whole line on stdout.
+    /// One whole line on stdout (or a block of lines); no control character but the newline leaves by here.
     pub fn say(&mut self, line: impl AsRef<str>) {
-        let _ = writeln!(self.out, "{}", line.as_ref());
+        let _ = writeln!(self.out, "{}", text::visible_block(line.as_ref()));
     }
 }
 
@@ -112,11 +113,11 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>) -> i32 {
 
 /// Print a failure: its sentence(s) on stderr, and the raw detail only under `--verbose`.
 fn report(ctx: &mut Ctx<'_>, f: &Failure) -> i32 {
-    let _ = writeln!(ctx.err, "{}", f.message);
+    let _ = writeln!(ctx.err, "{}", text::visible_block(&f.message));
     if ctx.verbose
         && let Some(d) = &f.detail
     {
-        let _ = writeln!(ctx.err, "(detail) {d}");
+        let _ = writeln!(ctx.err, "(detail) {}", text::visible_block(d));
     }
     f.code
 }
