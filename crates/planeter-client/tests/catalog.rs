@@ -530,7 +530,7 @@ fn the_headline_of_a_delivery_of_one_change_says_one_change() {
 }
 
 /// IS-65: the sentence for an archive the server will not take says that the limit was passed and who can change it; it does not tell a
-/// person to deliver "a smaller repository" (prikk cannot split work: PK-89).
+/// person to deliver "a smaller repository".
 #[test]
 fn the_sentence_for_an_archive_over_the_limit_names_who_can_raise_it_and_never_says_send_less() {
     for lang in Lang::all() {

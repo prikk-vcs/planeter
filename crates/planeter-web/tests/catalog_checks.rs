@@ -724,7 +724,7 @@ fn the_source_language_is_first_and_exactly_the_registrys_shipped_languages_are_
 }
 
 /// IS-65: three hints of the server's answers to a delivery or a proposal that is too large, too slow or too heavy used to say "a smaller
-/// archive" / "a smaller artifact", which a reader may take as advice to split their work (prikk cannot: PK-89). Each says only what is
+/// archive" / "a smaller artifact", which a reader may take as advice to split their work. Each says only what is
 /// true and what the person can do: the limit was reached, and the person who runs this server can change it.
 #[test]
 fn the_hints_of_a_refused_size_say_who_can_change_the_limit_and_never_tell_a_person_to_send_less() {
