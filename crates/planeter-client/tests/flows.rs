@@ -413,6 +413,15 @@ fn a_key_typed_whole_is_trusted_a_wrong_one_is_told_so_an_empty_line_skips_and_t
         "{}",
         r.out
     );
+    // one key reads in the singular (IS-64), at the call sites
+    assert!(
+        r.out.contains(
+            "This repository carries 1 maintainer key. Only a key you type here is trusted;"
+        ) && r.out.contains("Key 1 of 1:")
+            && r.out.contains("1 of 1 key is trusted"),
+        "{}",
+        r.out
+    );
     assert!(prikk(&dest, &home, &["trust", "maintainer", "list"]).contains(&w.key_id));
     // An empty line skips the key: nothing is trusted, the clone still lands (as received copies).
     let skipped = w.dir.join("clone-skipped");
@@ -1188,6 +1197,13 @@ fn a_token_file_other_users_can_read_is_not_used_and_without_a_token_a_send_is_n
     );
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     assert!(r.out.contains("Dry run: nothing was sent"), "{}", r.out);
+    // one new patch reads in the singular (IS-64), at the call sites: the step line and the dry run's line
+    assert!(
+        r.out.contains("1 patch is new, on top of")
+            && r.out.contains("This would propose 1 patch ("),
+        "{}",
+        r.out
+    );
 }
 
 /// The metadata of the one propose request a stub saw (the JSON between the framing's length and the artifact).

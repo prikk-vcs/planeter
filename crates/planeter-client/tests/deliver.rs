@@ -1455,3 +1455,39 @@ fn the_deliver_module_never_calls_seal_merge_branch_close_allow_non_fast_forward
     let planted = "prikk.run(\"x\", &[\"seal\", \"--allow-no-audit\"]);";
     assert!(planted.contains("\"seal\""));
 }
+
+/// IS-64 at the call site: a report of one change, one proposal that stays, one that lands and one that cannot be kept reads in the singular
+/// in English, and in the same words as before in Japanese.
+#[test]
+fn a_report_of_one_of_each_is_read_in_the_singular() {
+    let mut r = report("acceptable", None);
+    r["new_blocks"] = json!(1);
+    r["proposals_stay"] = json!([{"id": "c-14f3338b03b15378e8dfcc19", "title": "P3"}]);
+    r["proposals_cannot_be_kept"] = json!([{"id": "c-aaaaaaaaaaaaaaaaaaaaaaaa", "title": "P9"}]);
+    let first = view(
+        "reported",
+        OWNERS_SENTENCE,
+        "To carry it out, confirm it.",
+        r.clone(),
+        None,
+    );
+    let last = view("done", "The delivery is done.", "", r, None);
+    for (lang, tag) in [(en(), "en"), (ja(), "ja")] {
+        let w = world(&format!("one-of-each-{tag}"));
+        let s = road(first.clone(), last.clone());
+        let out = client(&w, &["deliver", &url(&s)], "y\n", true, lang, &[]);
+        assert_eq!(out.code, 0, "{}", out.all());
+        if tag == "en" {
+            for want in [
+                "Your delivery adds 1 change to this repository's history.",
+                "Open proposal that stays as it is: 1 (",
+                "Proposal whose work is already in your branch, so it will show as landed: 1 (",
+                "Proposal that cannot be kept, because its files were removed: 1 (",
+            ] {
+                assert!(out.out.contains(want), "missing {want:?} in:\n{}", out.out);
+            }
+        } else {
+            assert!(out.out.contains("1 件"), "{}", out.out);
+        }
+    }
+}
