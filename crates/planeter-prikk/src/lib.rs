@@ -22,6 +22,7 @@ pub mod model;
 pub mod output_cap;
 pub mod repo;
 pub mod sandbox;
+pub mod system_layout;
 
 pub use cli::CliPrikkRepo;
 pub use error::{PrikkError, Result};
@@ -30,3 +31,4 @@ pub use format::{NEW_REPOSITORY_FORMAT, RepositoryFormat};
 pub use output_cap::output_too_large_total;
 pub use repo::PrikkRepo;
 pub use sandbox::{CallLimits, OutputLimit, OutputStream, Sandbox};
+pub use system_layout::system_layout;

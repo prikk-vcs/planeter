@@ -443,15 +443,8 @@ impl BwrapConfig {
 
         // A read-only view of the system so prikk finds its libraries and binary...
         c.arg("--ro-bind").arg("/usr").arg("/usr");
-        // ...with the usr-merge symlinks a dynamically-linked binary needs.
-        for (target, link) in [
-            ("usr/lib", "/lib"),
-            ("usr/lib", "/lib64"),
-            ("usr/bin", "/bin"),
-            ("usr/bin", "/sbin"),
-        ] {
-            c.arg("--symlink").arg(target).arg(link);
-        }
+        // ...with `/lib`, `/lib64`, `/bin` and `/sbin` as this host has them: the loader and the libraries are found through them.
+        c.args(crate::system_layout(Path::new("/")));
         // The prikk binary itself (in case it lives outside /usr, e.g. ~/.cargo/bin).
         c.arg("--ro-bind").arg(&prikk).arg(&prikk);
         // Minimal /proc and /dev.

@@ -25,22 +25,15 @@ fn the_default_vector_is_pinned_byte_for_byte() {
         &["status", "--json"],
     );
     assert_eq!(c.get_program(), OsStr::new("bwrap"));
-    let golden = [
-        "--ro-bind",
-        "/usr",
-        "/usr",
-        "--symlink",
-        "usr/lib",
-        "/lib",
-        "--symlink",
-        "usr/lib",
-        "/lib64",
-        "--symlink",
-        "usr/bin",
-        "/bin",
-        "--symlink",
-        "usr/bin",
-        "/sbin",
+    // The system directories besides `/usr` are the host's own, read at each call (IS-87); `tests/system_layout.rs` pins how they are
+    // read. Everything else is pinned here, word for word.
+    let layout: Vec<String> = planeter_prikk::system_layout(Path::new("/"))
+        .into_iter()
+        .map(|a| a.into_string().unwrap())
+        .collect();
+    let mut golden: Vec<String> = ["--ro-bind", "/usr", "/usr"].map(str::to_owned).to_vec();
+    golden.extend(layout);
+    let rest = [
         "--ro-bind",
         "/opt/prikk",
         "/opt/prikk",
@@ -65,6 +58,7 @@ fn the_default_vector_is_pinned_byte_for_byte() {
         "status",
         "--json",
     ];
+    golden.extend(rest.map(str::to_owned));
     assert_eq!(vector(&c), golden);
     // With the incoming bounds set (an existing option) the environment pairs follow, as before.
     let cfg = BwrapConfig {

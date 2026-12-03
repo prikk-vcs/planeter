@@ -9,6 +9,7 @@
 //! The [`HttpsFetcher`] trait lets callers be tested with a mock and keeps the subprocess in one place.
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::Command;
 
 use crate::egress::{EgressError, EgressGuard, ResolvedTarget};
@@ -199,21 +200,15 @@ impl CurlFetcher {
                 // A read-only system view, the CA bundle, network shared, nothing else.
                 let mut c = Command::new(bwrap);
                 c.arg("--ro-bind").arg("/usr").arg("/usr");
-                for (target, link) in [
-                    ("usr/lib", "/lib"),
-                    ("usr/lib", "/lib64"),
-                    ("usr/bin", "/bin"),
-                    ("usr/bin", "/sbin"),
-                ] {
-                    c.arg("--symlink").arg(target).arg(link);
-                }
+                // `/lib`, `/lib64`, `/bin` and `/sbin` as this host has them, the same function as prikk's sandbox.
+                c.args(planeter_prikk::system_layout(Path::new("/")));
                 for ca in [
                     "/etc/ssl",
                     "/etc/ca-certificates",
                     "/etc/pki",
                     "/etc/resolv.conf",
                 ] {
-                    if std::path::Path::new(ca).exists() {
+                    if Path::new(ca).exists() {
                         c.arg("--ro-bind").arg(ca).arg(ca);
                     }
                 }
