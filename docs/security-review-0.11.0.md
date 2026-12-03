@@ -6,6 +6,8 @@
 | Date | 2026-12-02. Basis: threat model v0.11 (C-17d, C-20j), the candidate review request (`release-0-11-0-candidate-review-request.md`) and the tag-commit package, ledger PK-96, SCHEDULE D-156…D-158; the release tier on `8748c80` (all 17 steps, 1,710 tests in each of four runs; I verified the log), CI on the commit tagged, the dry run of `release.yml` (`46646663837`), my own whole-suite run against prikk 0.60.0 on 0.10.0's code (1,692 passed, 5 failed: the reason for this release). |
 | Verdict | **No open finding blocks 0.11.0.** One compatibility defect of 0.10.0 on prikk 0.60.0 (IS-78) is fixed; it was a behaviour change, not a security hole (nothing unverified was ever published as a branch, and the delivery rule refused any received ref). |
 
+**Correction, 2026-12-03 (IS-87).** This review, and those before it, did not find that planeter's sandbox cannot start `prikk` or `curl` on Debian- or Ubuntu-based x86_64 systems, **the published container image included**; every release from 0.1.0 carries the fault. Statements here that rest on the image running (the dry run's image gate "starts it") are weaker than they read: that gate ran `--version` only. The fault fails closed: no confinement was weakened. See RFC 010 Amendment 3.
+
 ## Surfaces
 
 | Surface | What it defends against | Controls and evidence |

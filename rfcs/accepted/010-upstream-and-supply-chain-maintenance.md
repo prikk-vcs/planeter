@@ -296,3 +296,19 @@ On acceptance the architect derives these handoffs (their state is inherited fro
 **Until the tool lands (interim, by the architect's order, effective now).** No heavy job without `tools/run-capped.sh`; no heavy job while another runs (look at `uptime` and `ps` first); the dev team **does not run a release tier or a review tier twice on the same commit** and runs a release tier only for a release candidate, a fix round that changed Rust files, and the tag commit; the architect **verifies dev logs instead of re-running them** and says so.
 
 **What changes.** `heat-and-duty-handoff-v1` (the lock, the sampler, the derived review tier, the docs-only tier, the paragraph of `docs/RELEASING.md`); the dev team's and the architect's habits as above; SCHEDULE D-154.
+
+## Amendment 3 (2026-12-03): what is shipped is what is tested
+
+**Why.** Both sandboxes (`planeter-prikk`, `planeter-core`'s fetcher; RFC 001 D-3) linked `/lib64` to `usr/lib`. That is where an Arch-like system keeps the x86_64 program loader. Debian and Ubuntu keep it under `usr/lib64`, so there **`bwrap` cannot start `prikk` or `curl` at all** (IS-87): every release from 0.1.0 to 0.11.0 carries the line and every image was built on a Debian base (reproduced on the published 0.11.0 image). It fails closed. Three gates could not see it, each for its own reason: CI's runner had no `bwrap`, so the sandboxed tests skipped; the release workflow's image gate ran only `--version`; and the sandboxed tests ran on one Arch-like development machine. **The review, release and security passes of every release were mine, and none asked that the shipped image do real work.**
+
+**A. The sandbox's system layout is read from the host, never assumed.** For each of `/lib`, `/lib64`, `/bin`, `/sbin`: a symbolic link into `/usr` is recreated as it is; a real directory (a system without a merged `/usr`) is bound read-only; anything else, or nothing, adds nothing. One function, in `planeter-prikk`, used by both sandboxes. No other path is added: these are the system's own libraries and programs, read-only, the same class as `/usr`.
+
+**B. The server proves its sandbox before it listens.** It runs `prikk --version` through the very sandbox, `prlimit` and flags it will use, and, when an identity provider is configured, `curl --version` through the fetcher's. If a sandbox cannot run its program the server **refuses to start** and says which program and what `bwrap` said. A deployment fault is found at start, by the operator, not by the first person who asks for a page. (A missing `prikk` is treated as before.)
+
+**C. CI runs the sandboxed tests.** The Linux test job has `bubblewrap` and the user namespaces it needs, and **a test that would skip for want of the sandbox fails there.** CI costs the development machine no heat (Amendment 2); the review tier's list of "what CI cannot" shrinks to what it really cannot.
+
+**D. The release gate runs the product in the image it ships,** on both architectures, before any push or attestation: the server starts with the documented flags, a repository is created and read. `--version` is not evidence that a thing works.
+
+**E. The documented way to run the image is measured:** the narrowest flags that work, each shown necessary, on Docker and on rootless Podman, in one page a person can follow, with what those flags loosen said plainly.
+
+**Rule from this.** For every artifact a release publishes, a gate does the thing a person would do with it.
