@@ -5,7 +5,15 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 
 ## [Unreleased] — a person's own pages begin with their tokens, and sign-ins are kept as hashes
 
-**Known fault, found on 2026-12-03 and not fixed yet:** on Debian- and Ubuntu-based x86_64 systems, **the published container image included** (measured on `0.11.0`), planeter's sandbox cannot start `prikk` or `curl` (`bwrap: execvp …: No such file or directory`), so no repository can be created or read and no sign-in provider can be reached there.
+### Fixed first: planeter works on Debian and Ubuntu, the published image included
+
+- **What failed:** planeter's sandbox could not start `prikk` or `curl` (`bwrap: execvp …: No such file or directory`), so **no repository could be created or read and no sign-in provider could be reached**. It failed closed: nothing ran unconfined and nothing stored was harmed.
+- **Where:** Debian- and Ubuntu-based **x86_64** systems, **the published container image included** (measured on `0.11.0`). The sandbox linked `/lib64` to `usr/lib`; those systems keep the x86_64 program loader under `usr/lib64`. Arch-like systems, where all of the tests had run, and `arm64`, whose loader is elsewhere, did not show it.
+- **Since when:** **every release, 0.1.0 to 0.11.0.**
+- **Fixed:** the sandbox no longer assumes a layout. For each of `/lib`, `/lib64`, `/bin` and `/sbin` it takes what the host has: a link into `/usr` is made again as it is, a real directory is mounted read-only, anything else adds nothing.
+- **New: the server proves its sandbox before it listens, and refuses to start if it cannot work.** It runs `prikk --version`, and with a sign-in provider configured `curl --version`, inside the sandbox it will use. A refusal is one line naming the program, what was said, and where it is documented. **A server that started before and then failed on every repository now does not start.**
+- **Running the container image needs other options than we advised.** The advice (`seccomp=unconfined`, and `--cap-add SYS_ADMIN`) did not work. [`docs/container.md`](docs/container.md) has the command for Docker, for Docker on an Ubuntu host and for rootless Podman, each option measured, with what it loosens. **No option adds a capability.**
+- **How it will not happen again:** CI runs the sandboxed tests on Ubuntu and fails any that would skip for want of the sandbox; before an image is published, the release starts it with the documented options, creates a repository and reads it.
 
 ### The prikk floor moves to 0.62.0, and a repository keeps its format
 
