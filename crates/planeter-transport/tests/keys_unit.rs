@@ -57,7 +57,7 @@ fn standin(name: &str, keys: &[u8]) -> (CliPrikkRepo, PathBuf) {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then echo '{{\"schema_version\":\"trust-list-v1\",\"keys\":[{}]}}'; exit 0; fi\necho \"stand-in: unexpected $*\" >&2; exit 2\n",
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.63.0'; exit 0; fi\nif [ \"$1 $2 $3\" = \"trust maintainer list\" ]; then echo '{{\"schema_version\":\"trust-list-v1\",\"keys\":[{}]}}'; exit 0; fi\necho \"stand-in: unexpected $*\" >&2; exit 2\n",
             list.join(",")
         ),
     )
@@ -229,7 +229,7 @@ fn a_prikk_that_cannot_answer_is_an_error_not_an_empty_list() {
     let (driver, dir) = standin("broken", &[1]);
     std::fs::write(
         dir.join("prikk"),
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi\nexit 3\n",
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.63.0'; exit 0; fi\nexit 3\n",
     )
     .unwrap();
     let store = InMemoryKeyEventStore::new();

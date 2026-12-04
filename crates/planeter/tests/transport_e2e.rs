@@ -274,7 +274,7 @@ fn without_a_spool_the_routes_say_so() {
     }
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("prikk"), "#!/bin/sh\necho 'prikk 0.62.0'\n").unwrap();
+    std::fs::write(bin.join("prikk"), "#!/bin/sh\necho 'prikk 0.63.0'\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("prikk"), std::fs::Permissions::from_mode(0o755)).unwrap();
     exec_wait::wait_until_runs(&bin.join("prikk"));

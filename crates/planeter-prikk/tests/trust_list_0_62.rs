@@ -19,7 +19,7 @@ fn stand_in(name: &str, document: &str) -> CliPrikkRepo {
     std::fs::write(
         &bin,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi\ncat {}\n",
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.63.0'; exit 0; fi\ncat {}\n",
             doc.display()
         ),
     )

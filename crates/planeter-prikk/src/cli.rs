@@ -3,7 +3,7 @@
 //! It shells out to the prikk binary against one repository directory (the one holding `.prikk`),
 //! parses `--format json` output into the [`crate::model`] types after checking the `schema_version`,
 //! and maps a non-zero exit to a typed [`PrikkError`] (never a panic). The version pin (D-3) refuses a
-//! prikk older than planeter's floor (PK-26/PK-42: planeter requires prikk ≥ 0.62.0). Confinement of the
+//! prikk older than planeter's floor (PK-26/PK-42: planeter requires prikk ≥ 0.63.0). Confinement of the
 //! subprocess (sandbox) is layered on in T4 — this module invokes prikk directly.
 
 use std::ffi::OsString;
@@ -48,14 +48,17 @@ use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 /// 0.62.0 gives the two things planeter needs to keep a repository's format: `init --repository-format 8|9` and `prikk format show [path] [--format json]`
 /// (schema `format-show-v1`). A floor at 0.61.0 would admit exactly the prikk that makes every new stage a format-9 repository (a delivery installs the stage over
 /// the live repository); 0.60.0 and 0.61.0 are no longer supported.
-pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 62, 0);
+/// Raised to 0.63.0 (2026-12-04, the 0.12.0 package `prikk-0-63-0-floor`, ledger PK-100 and PK-101; RFC 013 addendum 3): 0.63.0 adds **format 10**, a
+/// second witness of the trust chain outside `.prikk/trust/` (`.prikk/anchor/`); it is what planeter now names for a new repository, and what
+/// `prikk format upgrade` moves a repository to, so planeter must read, make a stage in and refuse around it. 0.62.0 is no longer supported.
+pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 63, 0);
 
 /// What the start-up probe of the prikk binary found ([`probe_binary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProbe {
     /// This version, at or above [`MIN_PRIKK_VERSION`].
     Supported(String),
-    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.62.0`).
+    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.63.0`).
     Unsupported(String),
     /// There is no such program. Reported as it always was: when a repository is first opened.
     Missing,
@@ -883,8 +886,10 @@ mod tests {
 
     #[test]
     fn version_ordering_meets_the_floor() {
-        assert!((0, 62, 0) >= MIN_PRIKK_VERSION);
-        assert!((0, 62, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 63, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 63, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 62, 9) < MIN_PRIKK_VERSION);
+        assert!((0, 62, 0) < MIN_PRIKK_VERSION);
         assert!((1, 0, 0) >= MIN_PRIKK_VERSION);
         assert!((0, 59, 9) < MIN_PRIKK_VERSION);
         assert!((0, 59, 0) < MIN_PRIKK_VERSION);

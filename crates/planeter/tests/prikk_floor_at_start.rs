@@ -118,8 +118,8 @@ fn a_prikk_below_the_floor_refuses_to_start_with_the_pins_sentence() {
         return;
     }
     for version in [
-        "0.61.0", "0.60.0", "0.59.0", "0.58.1", "0.58.0", "0.57.1", "0.57.0", "0.56.0", "0.55.0",
-        "0.54.0", "0.46.0",
+        "0.62.0", "0.61.0", "0.60.0", "0.59.0", "0.58.1", "0.58.0", "0.57.1", "0.57.0", "0.56.0",
+        "0.55.0", "0.54.0", "0.46.0",
     ] {
         let dir = scratch(&format!("below-{version}"));
         let bin = stand_in_bin(&dir, &format!("prikk {version}"));
@@ -128,7 +128,7 @@ fn a_prikk_below_the_floor_refuses_to_start_with_the_pins_sentence() {
         assert_eq!(
             lines,
             vec![format!(
-                "planeter: refusing to start: unsupported prikk version {version}; planeter requires >= 0.62.0"
+                "planeter: refusing to start: unsupported prikk version {version}; planeter requires >= 0.63.0"
             )],
             "one plain sentence, nothing else, no 'listening'"
         );
@@ -141,7 +141,7 @@ fn the_floor_itself_and_a_newer_prikk_start() {
         eprintln!("skipping: needs prlimit");
         return;
     }
-    for version in ["0.62.0", "0.62.1", "0.62.3", "1.0.0"] {
+    for version in ["0.63.0", "0.63.1", "0.63.3", "1.0.0"] {
         let dir = scratch(&format!("ok-{version}"));
         let bin = stand_in_bin(&dir, &format!("prikk {version}"));
         let (lines, code) = start(&dir, &format!("{}:/usr/bin:/bin", bin.display()));

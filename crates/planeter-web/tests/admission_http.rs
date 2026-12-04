@@ -474,7 +474,7 @@ async fn each_call_runs_under_the_documented_ceiling() {
     let script = root.join("prikk");
     std::fs::write(
         &script,
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.62.0';; *) grep 'Max data size' /proc/self/limits | awk '{print $4}' > \"$PWD/.prikk/observed\"; exit 1;; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.63.0';; *) grep 'Max data size' /proc/self/limits | awk '{print $4}' > \"$PWD/.prikk/observed\"; exit 1;; esac\n",
     )
     .unwrap();
     {
@@ -543,7 +543,7 @@ async fn reads_are_all_admitted_while_a_writer_creates_and_removes_files_in_the_
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.62.0';; *) echo x >> '{}'; exit 1;; esac\n",
+            "#!/bin/sh\ncase \"$1\" in --version) echo 'prikk 0.63.0';; *) echo x >> '{}'; exit 1;; esac\n",
             reached.display()
         ),
     )

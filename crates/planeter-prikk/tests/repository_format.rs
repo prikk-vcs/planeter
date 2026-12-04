@@ -21,7 +21,7 @@ fn stand_in(name: &str, show: &str, show_exit: i32) -> (PathBuf, PathBuf, PathBu
     let bin = dir.join("prikk");
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = --version ]; then echo 'prikk 0.62.0'; exit 0; fi
+if [ "$1" = --version ]; then echo 'prikk 0.63.0'; exit 0; fi
 echo "$*" >> {log}
 if [ "$1" = init ]; then
   n=10

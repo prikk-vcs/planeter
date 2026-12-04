@@ -54,7 +54,7 @@ pub const CONTENT_MAX_BYTES: u64 = 4 * MIB;
 
 /// The prikk version the cost table was measured on (`MIN_PRIKK_VERSION` when the floor was last raised).
 ///
-/// The floor is 0.62.0 (2026-12-02, the 0.12.0 package `prikk-0-62-0-floor`; 0.60.0 for release 0.11.0). The table was first measured on **0.54.1** (the same code as 0.54.0, an installer fix)
+/// The floor is 0.63.0 (2026-12-04, the 0.12.0 package `prikk-0-63-0-floor`; 0.62.0 before it, never released; 0.60.0 for release 0.11.0). The table was first measured on **0.54.1** (the same code as 0.54.0, an installer fix)
 /// at the 0.54 re-baseline: the seven read verbs on the eleven fixtures of the investigation (nothing tripped its 1.5 × ceiling), and `extract` anew;
 /// re-validated on **0.55.0** (2026-10-29) with the same script (nothing tripped; `extract` moved by at most 1 MiB).
 ///
@@ -89,7 +89,15 @@ pub const CONTENT_MAX_BYTES: u64 = 4 * MIB;
 /// ceiling. `extract`, 42 shapes: the same file counts and bytes; 2 figures moved by more than 5 %, both downwards and both of a plan-only shape under 1 MiB (`deep70`,
 /// `tree1000x10k`); the worst `VmData` / largest-file ratio is again **8.87** (`deepedit4x63`), under the 9.5 × (plus 8 MiB) of the rule. So the table and the 9.5 × rule stand
 /// and only the version they were measured on moves. Logs: `prikk-0-62-0-floor-logs/remeasure/` of the review request.
-pub const MEASURED_ON: (u64, u64, u64) = (0, 62, 0);
+///
+/// **Re-validated on 0.63.0** (2026-12-04, the 0.12.0 floor move to it; ledger PK-100, PK-101) with the same scripts and the eleven fixtures rebuilt by 0.63.0 (a
+/// format-10 repository by default): all 77 rows fit their cost and **none tripped its ceiling**; the highest peak RSS / ceiling is 0.725 (`files10k`/`tree`; 0.62.0:
+/// 0.693, `files10k`/`cat`) and the highest smallest working `RLIMIT_DATA` / ceiling 0.815 (the same row as since 0.58.0, `bin64one`/`verify`). 2 of the 154 figures
+/// moved by more than 5 %, both a peak RSS and both upwards (`files10k`/`tree` +11.8 %, back to about its 0.60.0 figure; `hist1000`/`verify` +7.9 %, from 0.533 to 0.576
+/// of its ceiling), and neither is near its ceiling. `extract`, 42 shapes: the same file counts and bytes, and **no figure moved by more than 5 %**; the worst `VmData` /
+/// largest-file ratio is again **8.87** (`deepedit4x63`), under the 9.5 × (plus 8 MiB) of the rule. So the table and the 9.5 × rule stand and only the version they were
+/// measured on moves. Logs: `prikk-0-63-0-floor-logs/remeasure/` of the review request.
+pub const MEASURED_ON: (u64, u64, u64) = (0, 63, 0);
 
 /// The most entries a store walk will visit before giving up (a sane store has about forty files).
 pub const MAX_STORE_ENTRIES: usize = 100_000;

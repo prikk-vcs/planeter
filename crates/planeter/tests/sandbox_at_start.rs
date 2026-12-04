@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const DOCUMENT: &str = "https://github.com/prikk-vcs/planeter/blob/main/docs/container.md";
-const GOOD_PRIKK: &str = "echo 'prikk 0.62.0'";
+const GOOD_PRIKK: &str = "echo 'prikk 0.63.0'";
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("atstart-{name}"));
@@ -273,7 +273,7 @@ fn the_check_goes_through_the_real_sandbox_and_not_merely_past_it() {
     script(
         &dir,
         "prikk",
-        "[ -e /etc/passwd ] && { echo 'prikk 0.62.0'; exit 0; }; echo 'stand-in: inside the sandbox' >&2; exit 7",
+        "[ -e /etc/passwd ] && { echo 'prikk 0.63.0'; exit 0; }; echo 'stand-in: inside the sandbox' >&2; exit 7",
     );
     let path = format!("{}:/usr/bin:/bin", dir.join("bin").display());
     refused(

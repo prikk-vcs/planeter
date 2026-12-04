@@ -31,7 +31,7 @@ fn stand_in_bin(dir: &Path) -> PathBuf {
     let bin_dir = dir.join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let script = bin_dir.join("prikk");
-    std::fs::write(&script, "#!/bin/sh\necho 'prikk 0.62.0'\n").unwrap();
+    std::fs::write(&script, "#!/bin/sh\necho 'prikk 0.63.0'\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     // The server proves its sandbox before it listens; this test's subject is not the sandbox.
