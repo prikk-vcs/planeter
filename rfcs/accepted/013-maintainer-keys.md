@@ -85,3 +85,11 @@ prikk 0.62.0 answers the question of Amendment 2's addendum: **`init --repositor
 2. **A delivery's stage is made at the live repository's own format** (read with `format show`, never from `.prikk/FORMAT`); a stage that differs is refused before anything is installed; **a live format planeter does not know is refused, not guessed**.
 3. **planeter never runs `prikk format upgrade`.** It is the operator's explicit act on one repository (D-5's "explicit per repository" is now enforceable, not only written). The floor moves to 0.62.0 in planeter 0.12.0 for this (handoff `010…/prikk-0-62-0-floor-handoff-v1.md`).
 **D-3 by prikk's statements is unblocked on prikk's side.** Its design (Amendment 3) is the architect's, **after** reading 0.61.0's CHANGELOG and measuring `trust export`/`import` and `trust statement`/`apply` against a real repository, and **before** any build; it needs the floor of 0.62.0 and is not part of 0.12.0.
+
+## Addendum 3 (2026-12-04: prikk 0.63.0 is released; new repositories are format 10)
+
+prikk 0.63.0 adds **repository format 10**: a second witness of the trust chain, `.prikk/anchor/`, outside `.prikk/trust/` (ledger PK-100, PK-101). Bundles and archives still declare format 8; 0.62.0 and earlier refuse a format-10 repository at open; `format upgrade` now moves 6 to 9 to **10**, with no way back. Addendum 2's three rules stand. What changes, in planeter 0.12.0:
+1. **The floor is 0.63.0**, and **`NEW_REPOSITORY_FORMAT` is 10**. The anchor refuses a lost or partly restored trust chain, which a server whose directories are restored from backups is exposed to; every supported prikk reads it; and no release of planeter has yet made format 9, so operators move once.
+2. **Formats 8, 9 and 10 are hosted; a delivery keeps the live format.** Above 10 is unknown and refused.
+3. **planeter still never upgrades a repository.**
+The anchor does not change D-3: a delivery's fresh stage still does not carry the live chain's history (Amendment 2, addendum B), now with a fresh anchor as well; Amendment 3's design must keep both. Handoff `010…/prikk-0-63-0-floor-handoff-v1.md`.
