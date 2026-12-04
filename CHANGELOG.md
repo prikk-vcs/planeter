@@ -15,9 +15,14 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 - **Running the container image needs other options than we advised.** The advice (`seccomp=unconfined`, and `--cap-add SYS_ADMIN`) did not work. [`docs/container.md`](docs/container.md) has the command for Docker, for Docker on an Ubuntu host and for rootless Podman, each option measured, with what it loosens. **No option adds a capability.**
 - **How it will not happen again:** CI runs the sandboxed tests on Ubuntu and fails any that would skip for want of the sandbox; before an image is published, the release starts it with the documented options, creates a repository and reads it.
 
-### Known: a sign-in through a provider may not complete in a browser at the first try
+### Fixed: a sign-in through a provider on another site now completes in a browser at the first try
 
-- Tried once with a running server and sui-id 0.96.0: sign-in, tokens, the password and sign-ins pages and an unlinked identity behaved with a client that applies no browser rules, but **in Chromium the first sign-in did not complete**: the provider's `form-action 'self'` stops the way back and, with that header set aside, a provider **on another site than planeter** meets planeter's `SameSite=Strict` cookie, which the browser withholds (400). **Nothing in planeter changed.**
+- **What failed:** with the sign-in provider on **another site** than planeter, the **first** sign-in could be refused: after a provider's own page (a password, a consent, a second factor) sent the person back, planeter answered 400, "The sign-in could not be matched to the request that started it". A second try usually worked, with the person by then signed in at the provider, which hid it. A provider on the same site was not affected; one that sends the person back without a page of its own was not affected in Chromium (other browsers were not tried).
+- **Since when:** **0.2.0**, every release to 0.11.0. The one-time cookie of a sign-in was `SameSite=Strict`, which a browser does not send on a navigation that another site's page started.
+- **Fixed:** that one cookie is `SameSite=Lax` (still `HttpOnly` and `Secure`; it holds only the one-time state, which is used once). **The answer to a successful sign-in is now a page, not a redirect** ("Signed in", which moves on by itself to the same place as before, with a link): a redirect would still have been part of the other site's navigation, and the new sign-in would not have been seen. The session and CSRF cookies are `SameSite=Strict` as before; failure answers are unchanged. A client of ours that expected `303` from `/login/oidc/callback` now gets `200`.
+- **How it will not happen again:** CI signs in, in a real headless Chromium, through a stand-in provider with a password page, on another site and on one site, and must see the signed-in page at the first try (`tools/browser-gate`).
+- **Not fixed by this, and not planeter's:** **sui-id 0.96.0** stops a browser earlier, on its own page (`form-action 'self'`); [`docs/accounts.md`](docs/accounts.md) says what was measured with it. planeter was not run with sui-id again after this fix.
+- **Japanese:** the 4 new messages (the page a sign-in through a provider now answers with) are **not yet read by a reviewer**.
 
 ### An unattended recovery waits a moment for a process that is going
 

@@ -476,8 +476,61 @@ fn the_page_says_how_to_end_the_password_sign_ins_that_exist_when_passwords_go_o
 const TESTED_SENTENCE: &str =
     "planeter's sign-in code was tested with sui-id 0.92.0 on 2026-11-27.";
 
+/// The section about the one run of another release (ledger ID-14): `0.96.0` may be named there and **nowhere else**, and the section carries
+/// its limits. It is a record of a run, never a "tested with" claim.
+const RUN_HEADING: &str = "#### sui-id 0.96.0 through a running server";
+const RUN_VERSION: &str = "0.96.0";
+const RUN_LIMITS: &[&str] = &[
+    "Run once, on 2026-12-04",
+    "applies none of a browser's cookie or content-security rules",
+    "The first sign-in stops on the provider's page",
+    "It was not run with sui-id again",
+    "**not measured** were other browsers, `prompt`, `max_age`, consent, a second factor, key rotation, and deleting or disabling a person",
+    "It is not a statement that planeter is tested with this release",
+];
+
+/// `text` as two parts: everything outside the section of the run, and that section (its heading to the next heading; empty if absent).
+fn split_off_the_run(text: &str) -> Result<(String, String), String> {
+    let (mut outside, mut section) = (String::new(), String::new());
+    let (mut inside, mut found) = (false, 0);
+    for line in text.lines() {
+        if line.starts_with('#') {
+            inside = line == RUN_HEADING;
+            found += usize::from(inside);
+        }
+        let part = if inside { &mut section } else { &mut outside };
+        part.push_str(line);
+        part.push('\n');
+    }
+    if found > 1 {
+        return Err("two sections about the run".into());
+    }
+    Ok((outside, section))
+}
+
+/// Every release named right after "sui-id" in `text`.
+fn sui_id_releases(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    lower
+        .match_indices("sui-id")
+        .filter_map(|(i, _)| {
+            let mut rest = lower[i + "sui-id".len()..]
+                .trim_start_matches([' ', '`'])
+                .chars()
+                .peekable();
+            if rest.peek() == Some(&'v') {
+                rest.next();
+            }
+            rest.peek()
+                .is_some_and(char::is_ascii_digit)
+                .then(|| rest.take(6).collect())
+        })
+        .collect()
+}
+
 /// Every claim of the form "tested with sui-id …" in `text` must name exactly the version and date of the ledger's measurement and have its limits in the
-/// sentences that follow; and no other release of sui-id may be named at all. `Err` says what is wrong.
+/// sentences that follow; no other release of sui-id may be named, but for the one of the run, inside its section and with that section's
+/// limits. `Err` says what is wrong.
 fn tested_with_claims_ok(text: &str) -> Result<(), String> {
     let lower = text.to_lowercase();
     let claims: Vec<usize> = lower
@@ -508,19 +561,27 @@ fn tested_with_claims_ok(text: &str) -> Result<(), String> {
             }
         }
     }
-    // No other release is named, anywhere on the page.
-    for (i, _) in lower.match_indices("sui-id") {
-        let mut rest = lower[i + "sui-id".len()..]
-            .trim_start_matches(' ')
-            .chars()
-            .peekable();
-        if rest.peek() == Some(&'v') {
-            rest.next();
+    // No other release is named, but for the run's, in its section.
+    let (outside, section) = split_off_the_run(text)?;
+    if outside.contains(RUN_VERSION) {
+        return Err(format!(
+            "{RUN_VERSION} named outside the section of the run"
+        ));
+    }
+    for version in sui_id_releases(&outside) {
+        if version != "0.92.0" {
+            return Err(format!("sui-id followed by another version: {version:?}"));
         }
-        if rest.peek().is_some_and(char::is_ascii_digit) {
-            let version: String = rest.take(6).collect();
-            if version != "0.92.0" {
-                return Err(format!("sui-id followed by another version: {version:?}"));
+    }
+    for version in sui_id_releases(&section) {
+        if version != "0.92.0" && version != RUN_VERSION {
+            return Err(format!("sui-id followed by another version: {version:?}"));
+        }
+    }
+    if !section.is_empty() {
+        for limit in RUN_LIMITS {
+            if !section.contains(limit) {
+                return Err(format!("the section of the run lacks its limit {limit:?}"));
             }
         }
     }
@@ -554,6 +615,16 @@ fn the_ledger_rows_it_cites_exist_and_nothing_stronger_than_they_say_is_claimed(
         "ID-11 says what it measured"
     );
     assert!(row(12).contains("MEASURED"), "ID-12 is MEASURED");
+    // The run of another release: the ledger's row, what the ledger lets the documents say of it, and the page's citation of the row.
+    assert!(
+        row(14).contains("**MEASURED on `0.96.0` for exactly the above**"),
+        "ID-14 is MEASURED"
+    );
+    assert!(ledger.contains(
+        "**For `0.96.0` the documents may say only what ID-14 holds, in a section of its own with its limits; no \"tested with\" sentence.**"
+    ));
+    let (_, section) = split_off_the_run(&doc).unwrap();
+    assert!(section.contains("(ledger ID-14)"), "{section}");
     for n in [8, 9] {
         assert!(row(n).contains("TOLD"), "ID-{n} is TOLD");
         assert!(
@@ -638,6 +709,58 @@ fn the_tested_with_check_fails_on_another_version_no_date_or_no_limit() {
             "mutation {i} was accepted"
         );
     }
+}
+
+#[test]
+fn the_run_of_another_release_is_named_only_in_its_section_and_with_its_limits() {
+    let doc = doc();
+    assert_eq!(tested_with_claims_ok(&doc), Ok(()));
+    let refused = |text: &str, why: &str| {
+        assert_ne!(text, doc, "{why}: the mutation changed something");
+        assert!(tested_with_claims_ok(text).is_err(), "{why} was accepted");
+    };
+    // outside the section: before it, after the last one, and as a bare number
+    refused(
+        &doc.replacen(
+            "## What an account is",
+            "## What an account is\n\nsui-id 0.96.0 works.",
+            1,
+        ),
+        "named before the section",
+    );
+    refused(
+        &format!("{doc}\n\nsui-id 0.96.0 works.\n"),
+        "named after it",
+    );
+    refused(
+        &format!("{doc}\n\nAll of it works with 0.96.0.\n"),
+        "the number alone",
+    );
+    // each limit, one at a time
+    for limit in RUN_LIMITS {
+        refused(&doc.replace(limit, ""), limit);
+    }
+    // another release inside the section, or the section made into one about another release
+    refused(
+        &doc.replace("sui-id 0.96.0 (tag", "sui-id 0.97.0 (tag"),
+        "another release inside",
+    );
+    refused(
+        &doc.replace("sui-id 0.96.0 (tag", "sui-id `0.97.0` (tag"),
+        "another release in code",
+    );
+    refused(
+        &doc.replace(RUN_HEADING, "#### sui-id 0.97.0 through a running server"),
+        "another heading",
+    );
+    // a "tested with" claim for it, inside its own section
+    refused(
+        &doc.replace(
+            "It is not a statement that planeter is tested with this release.",
+            "It is not a statement that planeter is tested with this release. planeter was tested with sui-id 0.96.0 on 2026-12-04.",
+        ),
+        "a second claim",
+    );
 }
 
 #[test]

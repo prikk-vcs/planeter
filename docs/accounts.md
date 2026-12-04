@@ -355,7 +355,7 @@ Three more are about how it behaves:
 
 #### What the provider told us, what was measured, and what planeter does about it
 
-This is the provider planeter prefers, sui-id. Two kinds of fact follow: what its architect **told** us from its source, and what planeter **measured** (the ledger's rows ID-1 to ID-12 hold each fact with its status and its limits). planeter's sign-in code was tested with sui-id 0.92.0 on 2026-11-27. That sentence has limits, and they are part of it: the test ran planeter's own provider code, in process, against a local build of that one release behind a throw-away certificate authority, **not through a running planeter server** (its pages, its cookies and the confined `curl` were not exercised; for a private certificate authority, see *A provider on a private address*, below); it says nothing about any other release; and **not shown** were: that a deleted person's identifier is never reused, the values of `acr` and `amr` for a second factor (none was set up), that a new key is published "not before" it becomes the signer, the provider's promise of stability and its embeddable form. A provider other than sui-id works if it speaks OpenID Connect the same way; planeter claims nothing about one it has not tested.
+This is the provider planeter prefers, sui-id. Two kinds of fact follow: what its architect **told** us from its source, and what planeter **measured** (the ledger's rows ID-1 to ID-12 hold each fact with its status and its limits). planeter's sign-in code was tested with sui-id 0.92.0 on 2026-11-27. That sentence has limits, and they are part of it: the test ran planeter's own provider code, in process, against a local build of that one release behind a throw-away certificate authority, **not through a running planeter server** (its pages, its cookies and the confined `curl` were not exercised; for a private certificate authority, see *A provider on a private address*, below); it says nothing about any other release; and **not shown** were: that a deleted person's identifier is never reused, the values of `acr` and `amr` for a second factor (none was set up), that a new key is published "not before" it becomes the signer, the provider's promise of stability and its embeddable form. A provider other than sui-id works if it speaks OpenID Connect the same way; planeter claims nothing about one it has not tested. **One later release was run once through a running server, and in a browser its sign-in did not complete at the first try:** it has a section of its own below; read it before you rely on the rest.
 
 **What the nine checks showed**, each against sui-id 0.92.0:
 
@@ -383,6 +383,29 @@ How each told fact stands, and what planeter does about it:
 * **ID-10. Done.** The interoperability test ran against a **tagged release**, with the two added checks (`prompt=login` is not read as a recent sign-in; a person disabled at the provider: the planeter sign-in continues until its length ends, as above).
 * **ID-11.** The measurement itself: the nine checks above, their evidence and their limits, which travel with the sentence at the top of this section.
 * **ID-12.** Three differences from what planeter had assumed (next), and the email rule of ID-1.
+
+#### sui-id 0.96.0 through a running server
+
+Run once, on 2026-12-04: sui-id 0.96.0 (tag `0.96.0`, commit `4ec647e`, built from source) with a confidential client, and planeter's container image built from `main` (planeter 0.11.0, commit `49e75c8`) on rootless Podman 6.2.1, both behind TLS with a throw-away certificate authority added to the image's store (*A provider on a private address*, below). What ran:
+
+**With a client that keeps cookies and follows redirects, but applies none of a browser's cookie or content-security rules**, all of this worked:
+
+* a linked account signed in through the provider and reached `/account`;
+* it made a token on the tokens page, and with the token it made a private repository (201) and read it back (200); without the token the same two requests got 403 and 404;
+* the password page said that it does not apply;
+* the sign-ins page listed the sign-in, and signing out ended it (the old cookie value, played again, was refused);
+* an identity linked to no account was refused (401, with the sentence above).
+
+**The ID token of sui-id 0.96.0 carries `auth_time`** (0.92.0's did not, above). planeter does not read it: its "recent sign-in" of 15 minutes is a sign-in **to planeter**. With the sign-in at the provider moved 20 minutes into the past, a new sign-in to planeter asked for no password at the provider, the token said the provider's sign-in was 20 minutes old, and planeter offered the form to make a token. (sui-id's own change notes say that 0.96.0 honours `prompt` and `max_age`; that was not measured, and planeter sends neither.)
+
+**In a browser (headless Chromium 158; no other browser was tried with sui-id) it did not go as well:**
+
+* **The first sign-in stops on the provider's page.** sui-id 0.96.0 sends `Content-Security-Policy: form-action 'self'`, and Chromium applies it to the redirect that follows the provider's password form, so the browser is not sent back to planeter. Choosing the provider sign-in on planeter's page again, with the person by then signed in at the provider, completed the sign-in. This is the provider's, and nothing in planeter changes it.
+* **With the provider on another site, planeter refused the redirect that a provider's own page starts.** This was seen in an experiment in which the browser was told to ignore that header. With the two hosts on different sites (`idp.test`, `forge.test`) the browser did not send planeter's `SameSite=Strict` cookie with the redirect back, and planeter answered 400 ("The sign-in could not be matched to the request that started it."). With both hosts on one site (`idp.rig.test`, `forge.rig.test`) the same sign-in completed. **That was planeter's fault, in the releases from 0.2.0 to 0.11.0, and it is fixed since this run:** the one-time cookie of a provider sign-in is `SameSite=Lax`, and the answer to the provider's redirect is a page of planeter's own that moves on by itself ("You are signed in."). The fix is shown in headless Chromium **with a stand-in provider** whose sign-in is a password page, on another site and on one site, at the first try (`tools/browser-gate`, which planeter's checks run on every change). **It was not run with sui-id again.**
+
+**A provider sign-in that is still live also satisfies "sign in again".** When planeter asks for a recent sign-in (to make a token), a person who is still signed in at the provider is sent straight back without a password: planeter sends neither `prompt` nor `max_age` and reads no `auth_time`.
+
+**The limits of this run** (ledger ID-14): it was run once; with sui-id, only the client above and headless Chromium; **not measured** were other browsers, `prompt`, `max_age`, consent, a second factor, key rotation, and deleting or disabling a person. It is not a statement that planeter is tested with this release.
 
 #### If you use sui-id
 
