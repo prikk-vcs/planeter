@@ -30,3 +30,55 @@ license = "Apache-2.0"
 authors = ["nabbisen"]
 repository = "https://github.com/prikk-vcs/planeter"
 readme = "README.md"
+
+# Every dependency of every member is declared here, once, and inherited with `workspace = true` (IS-89; `planeter-pin-check` refuses a member
+# entry with a `version`, `path` or `git` of its own). Here: the source and version (and `path`), and `default-features`. A member names the
+# features it needs. The one exception is a feature that is a decision of the project and not a crate's need: it is named here, with its reason.
+#
+# A release changes the version in two places of this file and nowhere else: `[workspace.package] version`, and the internal entries below.
+[workspace.dependencies]
+planeter-auth = { path = "crates/planeter-auth", version = "0.11.0" }
+planeter-ci = { path = "crates/planeter-ci", version = "0.11.0" }
+planeter-client = { path = "crates/planeter-client", version = "0.11.0" }
+planeter-core = { path = "crates/planeter-core", version = "0.11.0" }
+planeter-i18n = { path = "crates/planeter-i18n", version = "0.11.0" }
+planeter-prikk = { path = "crates/planeter-prikk", version = "0.11.0" }
+planeter-registry = { path = "crates/planeter-registry", version = "0.11.0" }
+planeter-store = { path = "crates/planeter-store", version = "0.11.0" }
+planeter-transport = { path = "crates/planeter-transport", version = "0.11.0" }
+planeter-web = { path = "crates/planeter-web", version = "0.11.0" }
+
+ammonia = "4"
+argon2 = "0.5"
+# The default features are trimmed on purpose (IS-42): `config` (askama.toml) pulls `basic-toml`, which carries
+# RUSTSEC-2026-0374, and planeter has no `askama.toml`. Re-enable `config` only if an `askama.toml` is needed
+# and the advisory is resolved.
+askama = { version = "0.13", default-features = false }
+axum = { version = "0.8", default-features = false }
+base64ct = "1"
+futures-core = "0.3"
+html5ever = "0.40"
+icu_normalizer = { version = "2", default-features = false }
+# OIDC ID-token verification: jsonwebtoken on the `aws_lc_rs` backend (D-50, 2026-10-29, by the owner's
+# delegation; it reversed the 2026-09-24 "RustCrypto backend" ruling). The RustCrypto backend pulled `rsa`
+# (RUSTSEC-2023-0071, an ignore) and `crypto-bigint` (RUSTSEC-2026-0387); this one removes both crates from
+# the tree, and the client helper uses the same provider. Switching the backend back needs the architect.
+# The behaviour is pinned by crates/planeter-auth/tests/oidc_algorithms.rs, which passes on either backend.
+jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }
+pulldown-cmark = { version = "0.12", default-features = false }
+# Bundled SQLite (compiled from the vendored amalgamation; public-domain SQLite, MIT bindings), so that a deployment
+# needs no system library: a decision of the project, whichever crate opens a database.
+rusqlite = { version = "0.41", features = ["bundled"] }
+# D-50 (2026-10-29): the client's HTTP/TLS stack is ureq 3 + rustls with the aws-lc-rs provider + the compiled-in webpki-roots,
+# https only. No cookies, gzip, json or platform verifier. `rustls` is named so that the provider can be installed (ureq's
+# `rustls-no-provider` leaves the choice to the program); it adds no crate to the tree (ureq already depends on it).
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls-pki-types = "1"
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = "1"
+tower = "0.5"
+url = "2"

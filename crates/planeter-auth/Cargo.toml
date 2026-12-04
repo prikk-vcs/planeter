@@ -13,34 +13,30 @@ description = "planeter's authentication: accounts, sessions, login throttles, O
 exclude = ["tests/fixtures/"]
 
 [dependencies]
-planeter-core = { path = "../planeter-core", version = "0.11.0" }
-planeter-store = { path = "../planeter-store", version = "0.11.0" }
+planeter-core = { workspace = true }
+planeter-store = { workspace = true }
 
 # RFC 002 T2 crypto behind the seams (STD-2), owner-approved supply-chain review 2026-09-23.
 # Argon2id password hashing (PHC string format; OS-random salt via password-hash's rand_core).
-argon2 = { version = "0.5", features = ["std"] }
+argon2 = { workspace = true, features = ["std"] }
 # Token hashing: SHA-256 of a high-entropy token + constant-time comparison (no KDF needed).
-sha2 = "0.10"
-subtle = "2"
+sha2 = { workspace = true }
+subtle = { workspace = true }
 # OpenSSH ed25519 public-key parsing + SHA-256 fingerprints is hand-rolled (see sshkey.rs) over sha2 +
 # base64ct: the `ssh-key` crate was rejected in review because it locks the unfixable RUSTSEC-2023-0071
 # `rsa` crate into Cargo.lock (trips cargo-audit) for an algorithm planeter never uses.
-base64ct = { version = "1", features = ["alloc"] }
-# OIDC ID-token verification: jsonwebtoken on the `aws_lc_rs` backend (D-50, 2026-10-29, by the owner's
-# delegation; it reversed the 2026-09-24 "RustCrypto backend" ruling). The RustCrypto backend pulled `rsa`
-# (RUSTSEC-2023-0071, an ignore) and `crypto-bigint` (RUSTSEC-2026-0387); this one removes both crates from
-# the tree, and the client helper uses the same provider. Switching the backend back needs the architect.
-# The behaviour is pinned by tests/oidc_algorithms.rs, which passes on either backend.
-jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+base64ct = { workspace = true, features = ["alloc"] }
+# OIDC ID-token verification. The backend (`aws_lc_rs`, D-50) is chosen in the root's [workspace.dependencies].
+jsonwebtoken = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 # SQLite account/credential stores over planeter-store's shared SqliteDb (same crate, no new tree).
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { workspace = true }
 
 # RFC 014 D-4: Unicode NFKC for the password rule, so one Japanese password typed through different input methods is one password. Already in the
 # lock (url -> idna -> idna_adapter -> icu_normalizer), so the crate count does not change; the ledger in docs/dependency-policy.md has the row.
-icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+icu_normalizer = { workspace = true, features = ["compiled_data"] }
 
 [dev-dependencies]
 # Tests sign ES256 tokens from a PEM fixture; production verifies with JWKs only, so PEM parsing is test-only.
-jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+jsonwebtoken = { workspace = true, features = ["use_pem"] }
