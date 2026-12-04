@@ -57,6 +57,11 @@
 //!   has read its line, and it does so at random (the 0.8.0 tag run's arm64 glibc step). The output is read **whole**, then the first line is taken
 //!   from the variable.
 //!
+//! - a member manifest that declares a dependency's source or version itself (IS-89): any `Cargo.toml` but the root's whose dependency entry, in any
+//!   kind of table (`dependencies`, `dev-dependencies`, `build-dependencies`, each also under `target.<cfg>`), has a `version`, a `path` or a `git`
+//!   of its own, in whatever TOML form it is written. A dependency is declared once, in the root's `[workspace.dependencies]`, and a member says
+//!   `workspace = true`.
+//!
 //! It has no allow-list. It reads text only, so it understands the shapes this repository uses, and
 //! says so: `cargo install` is read only in the closed form above, and the tools' own dependencies are
 //! covered by `--locked` (the tool's own `Cargo.lock`), not by this check.
@@ -134,7 +139,9 @@ pub fn check(root: &Path) -> io::Result<Report> {
             || name.starts_with("Dockerfile.")
             || name.ends_with(".Dockerfile");
         let is_toolchain = name == "rust-toolchain" || name == "rust-toolchain.toml";
-        if !(is_workflow || is_docker || is_toolchain) {
+        // every manifest but the workspace's own
+        let is_member = name == "Cargo.toml" && rel_str != "Cargo.toml";
+        if !(is_workflow || is_docker || is_toolchain || is_member) {
             continue;
         }
         let text = fs::read_to_string(root.join(&rel))?;
@@ -159,6 +166,8 @@ pub fn check(root: &Path) -> io::Result<Report> {
             hits
         } else if is_docker {
             scan_dockerfile(&text)
+        } else if is_member {
+            scan_member_manifest(&text)
         } else {
             scan_toolchain_file(&text)
         };
@@ -178,6 +187,195 @@ pub fn check(root: &Path) -> io::Result<Report> {
         .extend(tool_version_disagreements(root, &workflows)?);
     report.findings.sort();
     Ok(report)
+}
+
+/// The tables that declare dependencies (the underscore spellings are cargo's older ones).
+const DEPENDENCY_TABLES: [&str; 5] = [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "dev_dependencies",
+    "build_dependencies",
+];
+
+/// The keys of a dependency entry that name its source or version: the root's to say (IS-89).
+const SOURCE_KEYS: [&str; 3] = ["version", "path", "git"];
+
+/// The statements of a TOML document as `(first line, text)`: comments removed, and a value that runs over lines (an array, an inline table, a
+/// multi-line string) kept in one statement.
+fn toml_statements(text: &str) -> Vec<(usize, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let (mut line, mut start, mut depth) = (1usize, 1usize, 0i32);
+    // inside a string: its quote character, and whether it is a triple-quoted one
+    let mut quote: Option<(char, bool)> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let triple = |q: char| {
+            chars
+                .get(i..i + 3)
+                .is_some_and(|s| s.iter().all(|&x| x == q))
+        };
+        if current.trim().is_empty() {
+            start = line;
+        }
+        let mut taken = 1;
+        match quote {
+            Some((q, long)) => {
+                current.push(c);
+                if c == '\\' && q == '"' {
+                    if let Some(&next) = chars.get(i + 1) {
+                        current.push(next);
+                        line += usize::from(next == '\n');
+                        taken = 2;
+                    }
+                } else if long && triple(q) {
+                    current.push(q);
+                    current.push(q);
+                    quote = None;
+                    taken = 3;
+                } else if !long && c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '#' => {
+                    while chars.get(i + taken).is_some_and(|&x| x != '\n') {
+                        taken += 1;
+                    }
+                }
+                '"' | '\'' => {
+                    let long = triple(c);
+                    quote = Some((c, long));
+                    taken = if long { 3 } else { 1 };
+                    current.extend(std::iter::repeat_n(c, taken));
+                }
+                '\n' if depth <= 0 => {
+                    if !current.trim().is_empty() {
+                        out.push((start, current.trim().to_owned()));
+                    }
+                    current.clear();
+                    depth = 0;
+                }
+                _ => {
+                    depth += i32::from(matches!(c, '[' | '{')) - i32::from(matches!(c, ']' | '}'));
+                    current.push(c);
+                }
+            },
+        }
+        line += usize::from(c == '\n');
+        i += taken;
+    }
+    if !current.trim().is_empty() {
+        out.push((start, current.trim().to_owned()));
+    }
+    out
+}
+
+/// `text` split at every `separator` that is not inside a string, a bracket or a brace.
+fn split_outside(text: &str, separator: char) -> Vec<&str> {
+    let (mut out, mut from, mut depth, mut quote) = (Vec::new(), 0, 0i32, None);
+    for (i, c) in text.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '[' || c == '{' => depth += 1,
+            None if c == ']' || c == '}' => depth -= 1,
+            None if c == separator && depth == 0 => {
+                out.push(&text[from..i]);
+                from = i + c.len_utf8();
+            }
+            None => {}
+        }
+    }
+    out.push(&text[from..]);
+    out
+}
+
+/// A dotted key as its parts, unquoted (`target.'cfg(unix)'.dependencies` is three).
+fn key_path(key: &str) -> Vec<String> {
+    split_outside(key, '.')
+        .into_iter()
+        .map(|part| part.trim().trim_matches(['"', '\'']).to_owned())
+        .collect()
+}
+
+/// Every value that `key = value` under `table` sets, by its full key path: an inline table is read key by key.
+fn toml_leaves(table: &[String], assignment: &str, out: &mut Vec<(Vec<String>, String)>) {
+    let parts = split_outside(assignment, '=');
+    let Some((key, rest)) = parts.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        return;
+    }
+    let mut path = table.to_vec();
+    path.extend(key_path(key));
+    let value = rest.join("=");
+    let value = value.trim();
+    match value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
+        Some(inner) => {
+            for item in split_outside(inner, ',') {
+                toml_leaves(&path, item, out);
+            }
+        }
+        None => out.push((path, value.to_owned())),
+    }
+}
+
+/// `(dependency name, key of its own)` when the value at `path` gives a dependency a source or a version.
+fn own_source<'a>(path: &'a [String], value: &str) -> Option<(&'a str, &'a str)> {
+    let is_table = |t: &String| DEPENDENCY_TABLES.contains(&t.as_str());
+    let entry = match path {
+        [t, rest @ ..] if is_table(t) => rest,
+        [target, _, t, rest @ ..] if target == "target" && is_table(t) => rest,
+        _ => return None,
+    };
+    match entry {
+        // `name = "1"`: a version
+        [name] if value.starts_with(['"', '\'']) => Some((name, "version")),
+        [name, key] if SOURCE_KEYS.contains(&key.as_str()) => Some((name, key)),
+        _ => None,
+    }
+}
+
+/// The dependency entries of a member manifest that name a source or a version themselves (IS-89).
+fn scan_member_manifest(text: &str) -> Hits {
+    // (line of the first such key, dependency, the keys)
+    let mut found: Vec<(usize, String, Vec<String>)> = Vec::new();
+    let mut table: Vec<String> = Vec::new();
+    for (line, statement) in toml_statements(text) {
+        if statement.starts_with('[') {
+            table = key_path(statement.trim_matches(['[', ']']));
+            continue;
+        }
+        let mut leaves = Vec::new();
+        toml_leaves(&table, &statement, &mut leaves);
+        for (path, value) in leaves {
+            let Some((name, key)) = own_source(&path, &value) else {
+                continue;
+            };
+            match found.iter_mut().find(|(_, n, _)| n == name) {
+                Some((_, _, keys)) => keys.push(key.to_owned()),
+                None => found.push((line, name.to_owned(), vec![key.to_owned()])),
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(line, name, keys)| {
+            let keys = keys.join("`, `");
+            (
+                line,
+                format!(
+                    "the dependency `{name}` has its own `{keys}`: declare it in the root's [workspace.dependencies] and say `workspace = true` here (IS-89)"
+                ),
+            )
+        })
+        .collect()
 }
 
 /// The id of the one job allowed to build with a different compiler: the declared minimum (IS-32).

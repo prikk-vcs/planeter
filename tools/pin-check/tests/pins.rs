@@ -1447,3 +1447,191 @@ fn the_fixed_form_and_the_pipes_that_cannot_race_pass() {
         "          set -euo pipefail\n          docker run --rm ghcr.io/x/y@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 --version || head -n 1 /dev/null\n",
     );
 }
+
+// ---- IS-89: a member declares no source or version of its own ----
+
+const MEMBER: &str = "crates/m/Cargo.toml";
+
+/// A member manifest in the shapes this repository uses, all inherited.
+const INHERITED: &str = r#"[package]
+name = "m"
+version.workspace = true
+description = "a description with a [bracket], a \"quote\" and # no comment"
+
+[features]
+extra = []
+
+[dependencies]
+# version = "1" in a comment
+a = { workspace = true }
+b = { workspace = true, features = [
+    "version",   # a feature that is called like a key
+    "path",
+] }
+c.workspace = true
+
+[dev-dependencies]
+d = { workspace = true, default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+e = { workspace = true }
+
+[dependencies.f]
+workspace = true
+features = ["git"]
+
+[[bin]]
+name = "m"
+path = "src/main.rs"
+"#;
+
+#[test]
+fn a_member_that_inherits_every_dependency_passes() {
+    let (code, text) = run(&fixture("member-inherited", &[(MEMBER, INHERITED)]));
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+fn the_roots_own_declarations_are_not_a_members() {
+    let root = "[workspace]\nmembers = []\n[workspace.dependencies]\nserde = \"1\"\nx = { path = \"x\", version = \"0.1.0\" }\n";
+    let (code, text) = run(&fixture("member-root", &[("Cargo.toml", root)]));
+    assert_eq!(code, 0, "{text}");
+}
+
+/// Each kind of table, in each way an entry can be written: the file and the line are named.
+#[test]
+fn a_members_own_version_path_or_git_is_refused_in_every_kind_of_table() {
+    let cases: &[(&str, &str, usize, &str)] = &[
+        (
+            "normal-string",
+            "[dependencies]\nserde = \"1\"\n",
+            2,
+            "`serde` has its own `version`",
+        ),
+        (
+            "normal-literal",
+            "[dependencies]\n\nserde = '1'\n",
+            3,
+            "`serde` has its own `version`",
+        ),
+        (
+            "inline-version",
+            "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
+            2,
+            "`serde` has its own `version`",
+        ),
+        (
+            "inline-path",
+            "[dependencies]\nx = { path = \"../x\" }\n",
+            2,
+            "`x` has its own `path`",
+        ),
+        (
+            "inline-both",
+            "[dependencies]\nx = { path = \"../x\", version = \"0.1.0\" }\n",
+            2,
+            "`x` has its own `path`, `version`",
+        ),
+        (
+            "inline-git",
+            "[dependencies]\nx = { git = \"https://example.invalid/x\" }\n",
+            2,
+            "`x` has its own `git`",
+        ),
+        (
+            "inline-over-lines",
+            "[dependencies]\nx = { features = [\n  \"a\",\n], version = \"1\" }\n",
+            2,
+            "`x` has its own `version`",
+        ),
+        (
+            "dev",
+            "[dependencies]\n[dev-dependencies]\nserde_json = \"1\"\n",
+            3,
+            "`serde_json` has its own `version`",
+        ),
+        (
+            "build",
+            "[build-dependencies]\ncc = { version = \"1\" }\n",
+            2,
+            "`cc` has its own `version`",
+        ),
+        (
+            "target",
+            "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n",
+            2,
+            "`libc` has its own `version`",
+        ),
+        (
+            "target-dev",
+            "[target.\"cfg(windows)\".dev-dependencies]\nx = { path = \"x\" }\n",
+            2,
+            "`x` has its own `path`",
+        ),
+        (
+            "target-build",
+            "[target.x86_64-unknown-linux-gnu.build-dependencies]\ncc = \"1\"\n",
+            2,
+            "`cc` has its own `version`",
+        ),
+        (
+            "underscore",
+            "[dev_dependencies]\ncc = \"1\"\n",
+            2,
+            "`cc` has its own `version`",
+        ),
+        (
+            "dotted-key",
+            "[dependencies]\nserde.version = \"1\"\nserde.features = [\"derive\"]\n",
+            2,
+            "`serde` has its own `version`",
+        ),
+        (
+            "sub-table",
+            "[dependencies.serde]\nfeatures = [\"derive\"]\nversion = \"1\"\n",
+            3,
+            "`serde` has its own `version`",
+        ),
+        (
+            "target-sub-table",
+            "[target.'cfg(unix)'.dependencies.x]\npath = \"x\"\n",
+            2,
+            "`x` has its own `path`",
+        ),
+        (
+            "quoted-name",
+            "[dependencies]\n\"serde\" = \"1\"\n",
+            2,
+            "`serde` has its own `version`",
+        ),
+        (
+            "top-level-dotted",
+            "dependencies.serde = \"1\"\n",
+            1,
+            "`serde` has its own `version`",
+        ),
+        (
+            "renamed",
+            "[dependencies]\ny = { package = \"x\", version = \"1\" }\n",
+            2,
+            "`y` has its own `version`",
+        ),
+        (
+            "after-multiline-string",
+            "[package]\ndescription = \"\"\"\n[dependencies]\n\"\"\"\n[dependencies]\nserde = \"1\"\n",
+            6,
+            "`serde` has its own `version`",
+        ),
+    ];
+    for (name, manifest, line, needle) in cases {
+        expect_fail(
+            &format!("member-{name}"),
+            &[(MEMBER, manifest)],
+            &[
+                &format!("{MEMBER}:{line}: "),
+                needle,
+                "1 mutable reference(s)",
+            ],
+        );
+    }
+}
