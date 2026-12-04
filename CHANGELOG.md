@@ -15,6 +15,10 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 - **Running the container image needs other options than we advised.** The advice (`seccomp=unconfined`, and `--cap-add SYS_ADMIN`) did not work. [`docs/container.md`](docs/container.md) has the command for Docker, for Docker on an Ubuntu host and for rootless Podman, each option measured, with what it loosens. **No option adds a capability.**
 - **How it will not happen again:** CI runs the sandboxed tests on Ubuntu and fails any that would skip for want of the sandbox; before an image is published, the release starts it with the documented options, creates a repository and reads it.
 
+### Known: a sign-in through a provider may not complete in a browser at the first try
+
+- Tried once with a running server and sui-id 0.96.0: sign-in, tokens, the password and sign-ins pages and an unlinked identity behaved with a client that applies no browser rules, but **in Chromium the first sign-in did not complete**: the provider's `form-action 'self'` stops the way back and, with that header set aside, a provider **on another site than planeter** meets planeter's `SameSite=Strict` cookie, which the browser withholds (400). **Nothing in planeter changed.**
+
 ### An unattended recovery waits a moment for a process that is going
 
 - A repository flagged `needs_recovery` could be left to an administrator because of a process that was only just exiting (`processes_uninspected`, most likely right after a server was killed and started again). The server's own recovery now looks again for up to 2 seconds at each of its looks when processes are all that stand in the way, as it already did once for `foreign_process`. It still acts only on a look that finds nothing in the way.
