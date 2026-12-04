@@ -58,7 +58,7 @@ accounts, authorization), and builds it all on prikk's stable command surface, n
 
 **Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.63.0** and
 `bwrap` and `prlimit` (util-linux) on `PATH`, plus `curl` if you enable SSO. planeter refuses to start
-without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.63.0 (the floor, and the prikk of the image; planeter 0.11.0 was tried with 0.60.0 only). **A hosted repository keeps its format:** planeter makes new repositories at format 9 and a delivery leaves a repository in the format it has; it never runs `prikk format upgrade` (that is the operator's act, on a stopped server, and a prikk 0.60.0 cannot open a format-9 repository).
+without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.63.0 (the floor, and the prikk of the image; planeter 0.11.0 was tried with 0.60.0 only). **A hosted repository keeps its format:** planeter makes new repositories at format 10 and a delivery leaves a repository in the format it has (8, 9 and 10 are hosted); it never runs `prikk format upgrade` (that is the operator's act, on a stopped server; it goes to 10 and has no way back). prikk 0.62.0 and earlier cannot open a format-10 repository. **Restore a repository's `.prikk` whole.**
 
 Reads are admitted by estimated memory: set `PLANETER_PRIKK_MEMORY_BUDGET_MB` for the host (default a
 quarter of its memory, between 256 MiB and 8 GiB; 7/8 of it — the heavy pool, beside a small light pool for

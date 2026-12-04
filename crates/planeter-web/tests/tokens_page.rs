@@ -7,7 +7,9 @@
 #[path = "common/account_world.rs"]
 mod account_world;
 
-use account_world::{Caller, NOW, World, request, send, sign_in, token_secret, world};
+use account_world::{CSRF, Caller, NOW, World, request, send, sign_in, token_secret, world};
+use axum::body::Body;
+use axum::http::{Request, header};
 use planeter_auth::{SessionStore as _, TOKENS_MAX, TokenSpec, sha256_hex};
 use planeter_core::ScopeAccess;
 use planeter_store::UserId;
@@ -382,6 +384,68 @@ async fn a_wrong_csrf_makes_nothing() {
     .await;
     assert!(r2.status.is_client_error());
     assert_eq!(token_names(&w, "alice"), before);
+}
+
+/// What `docs/accounts.md` says of a form open in another tab (IS-99): a request that arrives without the form-check cookie (a link from another
+/// site: the cookie is `SameSite=Strict`) is given a new one, which replaces the browser's. A form drawn before is then refused and makes nothing;
+/// the same page loaded again carries the new value and works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_form_drawn_before_the_check_cookie_was_replaced_is_refused_and_reloading_its_page_fixes_it()
+ {
+    let w = world("tokens_replaced_csrf");
+    let session = sign_in(&w, "alice");
+    let s = Caller::Session(session.clone());
+    // the other tab: the page drawn with the value the browser holds
+    let open = send(&w, request("GET", "/account/tokens", &s, None, None)).await;
+    assert!(
+        open.body
+            .contains(&format!("name=\"csrf\" value=\"{CSRF}\""))
+    );
+    // the arrival from another site: no cookie is sent, and a new value is set
+    let arrival = Request::builder().uri("/").body(Body::empty()).unwrap();
+    let arrival = send(&w, arrival).await;
+    let set = arrival
+        .headers
+        .iter()
+        .map(|(_, v)| v.as_str())
+        .find(|v| v.starts_with("planeter_csrf="))
+        .expect("a new value is set");
+    assert!(set.contains("SameSite=Strict"), "{set}");
+    let new = set["planeter_csrf=".len()..].split(';').next().unwrap();
+    assert_ne!(new, CSRF);
+    // the browser now sends the new value with the sign-in
+    let now_held = |method: &str, body: Option<String>| {
+        let b = Request::builder()
+            .method(method)
+            .uri("/account/tokens")
+            .header(
+                header::COOKIE,
+                format!("planeter_csrf={new}; planeter_session={session}"),
+            );
+        match body {
+            Some(f) => b
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(f))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        }
+    };
+    let before = token_names(&w, "alice");
+    let old_form = form(&[("name", "stale"), ("scope", "write"), ("days", "9")]);
+    let refused = send(&w, now_held("POST", Some(old_form))).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(token_names(&w, "alice"), before);
+    // the page loaded again: its form carries the new value, and works
+    let reloaded = send(&w, now_held("GET", None)).await;
+    assert!(
+        reloaded
+            .body
+            .contains(&format!("name=\"csrf\" value=\"{new}\""))
+    );
+    let body = format!("csrf={new}&name=fresh&scope=write&days=9");
+    let made = send(&w, now_held("POST", Some(body))).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    assert!(token_names(&w, "alice").contains(&"fresh".to_owned()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
