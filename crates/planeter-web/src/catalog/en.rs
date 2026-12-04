@@ -677,6 +677,10 @@ pub const CATALOG: &[Entry] = &[
         "page.sso_incomplete.body",
         "The sign-in provider's reply was incomplete. Try signing in with your username instead.",
     ),
+    msg("page.signed_in.title", "Signed in · {product}"),
+    msg("page.signed_in.heading", "Signed in"),
+    msg("page.signed_in.body", "You are signed in."),
+    msg("page.signed_in.continue", "Continue"),
     msg(
         "page.sso_mismatch.title",
         "The sign-in did not match · {product}",

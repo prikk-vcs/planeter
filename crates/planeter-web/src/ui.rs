@@ -1,6 +1,7 @@
 //! The browse web UI (RFC 003 WEB-01/05/06): server-rendered pages over the same `ReadService` and the
 //! same `authorize(_, Read, _)` gate as the API. Sign-in is a password → cookie session (WEB-05:
-//! `HttpOnly`/`SameSite=Strict`/`Secure` cookies, CSRF double-submit on every POST). Every page carries
+//! `HttpOnly`/`SameSite=Strict`/`Secure` cookies, CSRF double-submit on every POST; the one `Lax` cookie is the one-time state of a sign-in
+//! through a provider, RFC 014 Amendment 3). Every page carries
 //! the strict CSP from [`crate::security`] — no inline script or style; the one stylesheet is served
 //! from `/static/app.css` on the app origin; raw bytes link to the isolated content origin.
 //!
@@ -13,7 +14,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{Form, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 
@@ -751,6 +752,19 @@ struct TooLargeTpl {
     /// The path that was asked for: the title's context.
     at: String,
 }
+/// The page a successful provider sign-in answers with (RFC 014 Amendment 3, B).
+#[derive(Template)]
+#[template(path = "signed_in.html")]
+struct SignedInTpl {
+    t: T,
+    title: String,
+    heading: String,
+    body: String,
+    link_label: String,
+    /// Where it moves on to: a member of the fixed list (`way_back`), written in the code, never a value of the request.
+    to: &'static str,
+}
+
 #[derive(Template)]
 #[template(path = "message.html")]
 struct MessageTpl {
@@ -1438,6 +1452,29 @@ enum OidcSignIn {
     Disabled,
 }
 
+/// A successful provider sign-in: **a page of planeter's own, not a redirect** (RFC 014 Amendment 3, B). The request that arrives here is a
+/// navigation another site may have started, and a redirect after it would not carry the new `Strict` session cookie: the person would look
+/// signed out. The page sets `cookies` and moves on by `<meta http-equiv="refresh">`, a navigation of planeter's own. It sets **no CSRF
+/// cookie**: the browser withheld the one it has from this request, and a new one would replace it.
+fn signed_in(state: &AppState, c: &Ctx, to: &'static str, cookies: Vec<String>) -> Response {
+    let tpl = SignedInTpl {
+        t: c.t,
+        title: c.t.msg(Key::PageSignedInTitle).product().text(),
+        heading: c.t.get(Key::PageSignedInHeading),
+        body: c.t.get(Key::PageSignedInBody),
+        link_label: c.t.get(Key::PageSignedInContinue),
+        to,
+    };
+    // A template that cannot render: the sentence, with the cookies (the sign-in did happen).
+    let body = tpl
+        .render()
+        .unwrap_or_else(|_| c.t.get(Key::PageTemplateError));
+    let mut resp = html(state, StatusCode::OK, body, cookies);
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp
+}
+
 /// The provider's callback: state (cookie == query, one-shot server-side) → code exchange → ID token
 /// verification → the linked account → a session. Unlinked subjects are refused (no auto-provisioning).
 async fn oidc_callback(
@@ -1516,8 +1553,9 @@ async fn oidc_callback(
             Next::SignIn,
             vec![],
         ),
-        Ok(Some(Ok(Ok(OidcSignIn::Session(session, after))))) => redirect(
+        Ok(Some(Ok(Ok(OidcSignIn::Session(session, after))))) => signed_in(
             &state,
+            &c,
             way_back::destination(after.as_deref()),
             vec![
                 set_cookie(SESSION_COOKIE, &session.id.0, ttl),

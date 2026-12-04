@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="0; url={{ to }}">{% endblock %}
+{% block who %}{% endblock %}
+{% block languages %}{% endblock %}
+{% block body %}
+<h1>{{ heading }}</h1>
+<p>{{ body }}</p>
+<p><a href="{{ to }}">{{ link_label }}</a></p>
+{% endblock %}

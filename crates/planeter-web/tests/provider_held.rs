@@ -204,7 +204,7 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
         .unwrap();
     assert_eq!(
         cb.status(),
-        StatusCode::SEE_OTHER,
+        StatusCode::OK,
         "alice signs in: {:?}",
         cb.headers()
     );

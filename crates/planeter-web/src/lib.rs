@@ -6,7 +6,7 @@
 //! isolated content origin for raw bytes), the HTTP/OpenAPI read [`api`] and the server-rendered browse
 //! [`ui`], both calling `planeter_core::ReadService` behind the one `authorize(_, Read, _)` gate; the
 //! [`principal`] extractor (session cookie or bearer token), the [`cookies`] helpers (CSRF double-submit,
-//! `HttpOnly`/`SameSite=Strict`/`Secure`), sign-in (local password or OIDC) with the login throttles, and
+//! `HttpOnly`/`SameSite=Strict`/`Secure`; the provider sign-in's one-time state cookie is `Lax`), sign-in (local password or OIDC) with the login throttles, and
 //! the trusted-proxy [`client_ip`](mod@client_ip) rules. Every read-path prikk call runs through the
 //! [`gate`]: off the async workers, under a bounded number of concurrent invocations (IS-4).
 

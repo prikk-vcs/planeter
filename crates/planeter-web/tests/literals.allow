@@ -45,6 +45,7 @@ exact :: ui.rs :: check :: a placeholder name (the blocking check in "not run (b
 exact :: ui.rs :: text/html; charset=utf-8 :: a media type
 exact :: ui.rs :: text/css; charset=utf-8 :: a media type
 exact :: ui.rs :: public, max-age=3600 :: a Cache-Control value
+exact :: ui.rs :: no-store :: a Cache-Control value (the page a provider sign-in answers with)
 exact :: api.rs :: application/json :: a media type
 exact :: api.rs :: GET :: an Allow header value
 exact :: api.rs :: ref :: a query-parameter name (serde rename)

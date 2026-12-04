@@ -5,26 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ t.product() }}{% endblock %}</title>
 <link rel="stylesheet" href="/static/app.css">
+{% block head %}{% endblock %}
 </head>
 <body>
 <a class="skip-link" href="#main">{{ t.get(Key::LayoutSkip) }}</a>
 <header>
   <a href="/">{{ t.product() }}</a>
   {% block nav %}{% endblock %}
-  <div class="who">{% if let Some(u) = user %}<span class="account">{% if let Some(n) = u.name %}<bdi class="name">{{ n }}</bdi> <bdi class="muted">{{ u.id }}</bdi>{% else %}<bdi class="name">{{ u.id }}</bdi>{% endif %}</span> <a href="/account">{{ t.get(Key::LayoutAccount) }}</a> <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t.get(Key::LayoutSignOut) }}</button></form>{% else %}<a href="/login">{{ t.get(Key::LayoutSignIn) }}</a>{% endif %}</div>
+  {% block who %}<div class="who">{% if let Some(u) = user %}<span class="account">{% if let Some(n) = u.name %}<bdi class="name">{{ n }}</bdi> <bdi class="muted">{{ u.id }}</bdi>{% else %}<bdi class="name">{{ u.id }}</bdi>{% endif %}</span> <a href="/account">{{ t.get(Key::LayoutAccount) }}</a> <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t.get(Key::LayoutSignOut) }}</button></form>{% else %}<a href="/login">{{ t.get(Key::LayoutSignIn) }}</a>{% endif %}</div>{% endblock %}
 </header>
 <main id="main">
 {% block body %}{% endblock %}
 </main>
 <footer>
 <p class="footer-line">{{ t.msg(Key::LayoutFooter).product().with("version", t.version()) }}</p>
-<nav class="lang" aria-label="{{ t.get(Key::LayoutLanguage) }}">
+{% block languages %}<nav class="lang" aria-label="{{ t.get(Key::LayoutLanguage) }}">
 {% if t.language_menu() %}<details><summary>{{ t.get(Key::LayoutLanguage) }}</summary>
 {% endif %}<ul>
 {% for l in t.languages() %}<li><form class="inline" method="post" action="/lang"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lang" value="{{ l.tag }}"><input type="hidden" name="next" value="{{ t.switch_back() }}"><button type="submit" lang="{{ l.tag }}"{% if l.current %} aria-current="true"{% endif %}>{{ l.endonym }}</button></form></li>
 {% endfor %}</ul>
 {% if t.language_menu() %}</details>
-{% endif %}</nav>
+{% endif %}</nav>{% endblock %}
 </footer>
 </body>
 </html>

@@ -265,7 +265,7 @@ async fn provider_sign_in_carrying(w: &World, carrying: Option<&str>) -> (String
             .unwrap(),
     )
     .await;
-    assert_eq!(cb.status(), StatusCode::SEE_OTHER, "{:?}", cb.headers());
+    assert_eq!(cb.status(), StatusCode::OK, "{:?}", cb.headers());
     value_and_max_age(&set_cookie_of(&cb, "planeter_session").expect("a session cookie"))
 }
 

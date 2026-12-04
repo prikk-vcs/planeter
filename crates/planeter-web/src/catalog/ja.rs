@@ -706,6 +706,10 @@ pub const CATALOG: &[Entry] = &[
         "page.sso_incomplete.body",
         "ログインのプロバイダーからの応答が不完全でした。代わりに、ユーザー名でログインしてみてください。",
     ),
+    msg("page.signed_in.title", "ログインしました · {product}"),
+    msg("page.signed_in.heading", "ログインしました"),
+    msg("page.signed_in.body", "ログインしています。"),
+    msg("page.signed_in.continue", "続ける"),
     msg(
         "page.sso_mismatch.title",
         "ログインが一致しませんでした · {product}",

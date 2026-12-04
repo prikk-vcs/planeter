@@ -435,7 +435,7 @@ async fn the_provider_still_signs_in_and_a_session_that_exists_stays() {
             .unwrap(),
     )
     .await;
-    assert_eq!(cb.status, StatusCode::SEE_OTHER, "{}", cb.body);
+    assert_eq!(cb.status, StatusCode::OK, "{}", cb.body);
     let provider_session = session_of(&cb).expect("the provider's sign-in made a session");
     assert!(signed_in(&off, &provider_session).await);
 }

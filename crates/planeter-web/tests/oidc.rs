@@ -264,7 +264,7 @@ async fn oidc_redirect_callback_and_session() {
             .unwrap(),
     )
     .await;
-    assert_eq!(cb.status(), StatusCode::SEE_OTHER, "{:?}", cb.headers());
+    assert_eq!(cb.status(), StatusCode::OK, "{:?}", cb.headers());
     let session = cookie_value(&cb, "planeter_session").expect("session cookie");
     assert!(!session.is_empty());
 
@@ -413,7 +413,7 @@ async fn a_verified_identity_whose_account_is_disabled_is_told_so_plainly_and_ge
     // Enabled again: the same identity signs in.
     accounts.enable(&UserId::new("alice")).unwrap();
     let (status, cookies, _) = verified_callback(&r, &fetcher, "user-42", "en").await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(status, StatusCode::OK);
     assert!(cookies.iter().any(|c| c == "planeter_session"));
 }
 

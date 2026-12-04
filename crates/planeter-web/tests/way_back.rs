@@ -2,6 +2,10 @@
 //! sign-in page from a page of their own account comes back to it, through **both** sign-in paths, by a code from a **fixed list** and never by a
 //! value of the request. A made-up value, an address, a path, a long string and a missing code all end on the home page; a sign-in always makes a
 //! new session. Through the real router over SQLite stores and the in-process provider rig of the other sign-in tests.
+//!
+//! And **the answer to a successful provider callback** (RFC 014 Amendment 3, B): not a redirect but a page of planeter's own that moves on
+//! by itself, because the navigation that reaches the callback may be another site's and a redirect after it would carry no `Strict`
+//! cookie. What a browser does with it is `tools/browser-gate`'s to show; here is what the answer holds.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,7 +19,7 @@ use tower::ServiceExt;
 
 use planeter_auth::{
     Account, AccountStore, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
-    Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
+    SessionStore, Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
@@ -24,7 +28,16 @@ use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
     UserId,
 };
+use planeter_web::way_back::WayBack;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
+
+// the structural rules of every page (RFC 012), for the page that only a provider's callback can reach
+#[allow(dead_code)]
+#[path = "structure/dom.rs"]
+mod dom;
+#[allow(dead_code)]
+#[path = "structure/rules.rs"]
+mod rules;
 
 const NOW: u64 = 1_000_000;
 const ISSUER: &str = "https://idp.example";
@@ -64,6 +77,7 @@ impl HttpsFetcher for Mock {
 struct World {
     router: Router,
     fetcher: Arc<Mock>,
+    sessions: Arc<SqliteSessionStore>,
 }
 
 fn world(name: &str) -> World {
@@ -115,7 +129,7 @@ fn world(name: &str) -> World {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions,
+        sessions: sessions.clone(),
         now_unix: || NOW,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -127,6 +141,7 @@ fn world(name: &str) -> World {
     World {
         router: router(state),
         fetcher,
+        sessions,
     }
 }
 
@@ -157,6 +172,22 @@ fn location(resp: &axum::response::Response) -> String {
         .get(header::LOCATION)
         .map(|v| v.to_str().unwrap().to_owned())
         .unwrap_or_default()
+}
+
+/// Where a page moves on to by itself: the address of its one `<meta http-equiv="refresh">`, which must wait no time.
+fn moves_to(page: &str) -> String {
+    let marker = r#"<meta http-equiv="refresh" content="0; url="#;
+    assert_eq!(page.matches("http-equiv").count(), 1, "{page}");
+    let rest = page.split_once(marker).expect("a refresh").1;
+    rest.split_once('"').unwrap().0.to_owned()
+}
+
+fn set_cookies(resp: &axum::response::Response) -> Vec<String> {
+    resp.headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().to_owned())
+        .collect()
 }
 
 /// Percent-encode a form or query value (everything but unreserved characters).
@@ -211,6 +242,17 @@ async fn provider_sign_in(
     w: &World,
     back: Option<&str>,
 ) -> (axum::response::Response, axum::response::Response) {
+    provider_sign_in_with(w, back, "", &[]).await
+}
+
+/// [`provider_sign_in`] with more on the callback request: text appended to its query, and headers (a `cookie` replaces nothing: it is
+/// added to the state cookie).
+async fn provider_sign_in_with(
+    w: &World,
+    back: Option<&str>,
+    more_query: &str,
+    more_headers: &[(&str, &str)],
+) -> (axum::response::Response, axum::response::Response) {
     let uri = match back {
         Some(b) => format!("/login/oidc?return={}", enc(b)),
         None => "/login/oidc".to_owned(),
@@ -241,16 +283,21 @@ async fn provider_sign_in(
         format!("{ISSUER}/token"),
         format!(r#"{{"id_token":"{token}"}}"#).into_bytes(),
     );
+    let mut cookie = format!("planeter_oidc_state={state_cookie}");
+    let mut request = Request::builder().uri(format!(
+        "/login/oidc/callback?code=abc&state={state_cookie}{more_query}"
+    ));
+    for (name, value) in more_headers {
+        if *name == "cookie" {
+            cookie = format!("{cookie}; {value}");
+        } else {
+            request = request.header(*name, *value);
+        }
+    }
     let cb = send(
         w,
-        Request::builder()
-            .uri(format!(
-                "/login/oidc/callback?code=abc&state={state_cookie}"
-            ))
-            .header(
-                header::COOKIE,
-                format!("planeter_oidc_state={state_cookie}"),
-            )
+        request
+            .header(header::COOKIE, cookie)
             .body(Body::empty())
             .unwrap(),
     )
@@ -361,16 +408,19 @@ async fn the_provider_path_ends_on_the_page_of_the_list_and_keeps_the_code_out_o
             );
         }
     }
-    assert_eq!(cb.status(), StatusCode::SEE_OTHER, "{:?}", cb.headers());
-    assert_eq!(location(&cb), "/account/tokens");
+    assert_eq!(cb.status(), StatusCode::OK, "{:?}", cb.headers());
+    assert_eq!(location(&cb), "", "no redirect");
     assert!(set_cookie_of(&cb, "planeter_session").is_some());
+    assert_eq!(moves_to(&text(cb).await), "/account/tokens");
     for bad in made_up() {
         let (_, cb) = provider_sign_in(&w, Some(&bad)).await;
-        assert_eq!(location(&cb), "/", "{bad:?} goes to the home page");
+        let page = text(cb).await;
+        assert_eq!(moves_to(&page), "/", "{bad:?} goes to the home page");
+        assert!(!page.contains("evil"), "{bad:?}: the value is not echoed");
     }
     let (_, none) = provider_sign_in(&w, None).await;
     assert_eq!(
-        location(&none),
+        moves_to(&text(none).await),
         "/",
         "no code: the home page, whatever an earlier login had"
     );
@@ -402,4 +452,141 @@ async fn a_sign_in_that_returns_still_makes_a_new_session_at_both_paths() {
     let (_, cb) = provider_sign_in(&w, Some("account-tokens")).await;
     let id2 = set_cookie_of(&cb, "planeter_session").unwrap();
     assert_ne!(id2, id, "a second sign-in is another session");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_successful_callback_answers_a_page_of_planeters_own_that_moves_on_to_each_destination() {
+    let w = world("signed-in-page");
+    let destinations = std::iter::once((None, "/"))
+        .chain(WayBack::ALL.into_iter().map(|b| (Some(b.code()), b.path())));
+    for (back, to) in destinations {
+        // with and without a CSRF cookie on the request: a browser withholds it from this one, and the page sets none either way
+        for carried in [
+            &[][..],
+            &[("cookie", "planeter_csrf=the-one-the-person-has")][..],
+        ] {
+            let (begin, cb) = provider_sign_in_with(&w, back, "", carried).await;
+            let state = set_cookies(&begin);
+            assert_eq!(state.len(), 1, "{state:?}");
+            assert!(
+                state[0].starts_with("planeter_oidc_state=")
+                    && state[0].ends_with("; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"),
+                "{state:?}"
+            );
+            assert_eq!(cb.status(), StatusCode::OK);
+            assert!(!cb.headers().contains_key(header::LOCATION));
+            assert_eq!(cb.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(cb.headers()[header::REFERRER_POLICY], "no-referrer");
+            let cookies = set_cookies(&cb);
+            assert_eq!(
+                cookies.len(),
+                2,
+                "the session and the cleared state, no other: {cookies:?}"
+            );
+            assert!(
+                cookies[0].starts_with("planeter_session=")
+                    && cookies[0].ends_with("; HttpOnly; Secure; SameSite=Strict"),
+                "{cookies:?}"
+            );
+            assert_eq!(
+                cookies[1],
+                "planeter_oidc_state=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+            );
+            let page = text(cb).await;
+            assert_eq!(moves_to(&page), to);
+            for wanted in [
+                "<title>Signed in · planeter</title>".to_owned(),
+                "<h1>Signed in</h1>".to_owned(),
+                "<p>You are signed in.</p>".to_owned(),
+                format!(r#"<a href="{to}">Continue</a>"#),
+            ] {
+                assert!(page.contains(&wanted), "{wanted}: {page}");
+            }
+            for absent in [
+                "<script",
+                "style=",
+                "<style",
+                "<form",
+                "csrf",
+                "href=\"/login\"",
+            ] {
+                assert!(!page.contains(absent), "{absent}: {page}");
+            }
+            let found = rules::check(&dom::parse(&page));
+            assert!(found.is_empty(), "{found:?}\n{page}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_page_that_moves_on_is_in_the_readers_language() {
+    planeter_web::catalog::enable_preview_languages("ja").expect("ja is previewable");
+    let w = world("signed-in-page-languages");
+    // the language cookie is `Lax`, so it comes with the navigation; `Accept-Language` does too
+    for header in [("accept-language", "ja"), ("cookie", "planeter_lang=ja")] {
+        let (_, cb) = provider_sign_in_with(&w, None, "", &[header]).await;
+        assert_eq!(cb.headers()[header::CONTENT_LANGUAGE], "ja");
+        let page = text(cb).await;
+        for wanted in [
+            r#"<html lang="ja""#,
+            "<h1>ログインしました</h1>",
+            "<p>ログインしています。</p>",
+            r#"<a href="/">続ける</a>"#,
+        ] {
+            assert!(page.contains(wanted), "{header:?} {wanted}: {page}");
+        }
+        let found = rules::check(&dom::parse(&page));
+        assert!(found.is_empty(), "{found:?}\n{page}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_the_page_moves_on_to_is_never_taken_from_the_callback_request() {
+    let w = world("signed-in-page-request");
+    let more = "&return=account-tokens&next=https%3A%2F%2Fevil.example%2F&url=%2F%2Fevil.example&redirect_uri=%2Faccount%2Ftokens";
+    let (_, cb) = provider_sign_in_with(
+        &w,
+        None,
+        more,
+        &[("referer", "https://evil.example/account/tokens")],
+    )
+    .await;
+    assert_eq!(cb.status(), StatusCode::OK);
+    let page = text(cb).await;
+    assert_eq!(moves_to(&page), "/");
+    assert!(
+        !page.contains("evil") && !page.contains("/account/tokens"),
+        "{page}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_in_again_from_the_tokens_page_comes_back_to_the_form_through_the_page() {
+    let w = world("signed-in-page-tokens");
+    let get = |uri: &str, session: &str| {
+        Request::builder()
+            .uri(uri)
+            .header(header::COOKIE, format!("planeter_session={session}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let form = r#"action="/account/tokens""#;
+    // a sign-in made an hour ago: no form, and a link to sign in again
+    let old = w
+        .sessions
+        .create(UserId::new("alice"), NOW - 3600, NOW + 3600)
+        .unwrap();
+    let page = text(send(&w, get("/account/tokens", &old.id.0)).await).await;
+    assert!(!page.contains(form), "{page}");
+    assert!(
+        page.contains(r#"href="/login?return=account-tokens""#),
+        "{page}"
+    );
+    // the sign-in page's provider link, the callback, and where its page moves on to
+    let (_, cb) = provider_sign_in(&w, Some("account-tokens")).await;
+    let new = set_cookie_of(&cb, "planeter_session").unwrap();
+    let to = moves_to(&text(cb).await);
+    assert_eq!(to, "/account/tokens");
+    let page = text(send(&w, get(&to, &new)).await).await;
+    assert!(page.contains(form), "{page}");
 }
