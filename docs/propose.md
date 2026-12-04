@@ -244,7 +244,8 @@ may refuse to be inspected while it goes. So at each look at the witnesses of an
 to run, step 1 and step 3), when something stands in the way and **all** of it is `foreign_process` or
 `processes_uninspected`, the server looks again every 250 ms, for at most 2 s at that look, and decides on the last one. It
 acts only on a look that found nothing in the way; a process that stays leaves the repository flagged; any other blocker is not
-waited for. An administrator's run and `GET …/recovery` look once.
+waited for. An administrator's run and `GET …/recovery` look once. A plan can therefore name a process that was only just
+ending; asking again shows whether it stays.
 
 ### What the process witness can and cannot see
 

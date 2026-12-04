@@ -414,6 +414,38 @@ fn propose_headers() -> Vec<(&'static str, String)> {
     h
 }
 
+/// The administrator's read-only plan, where nothing should stand in the way. A plan is one look at the host's processes,
+/// and one that is only just ending (this binary's own fixtures run `prikk` by the hundred) can be in it: the plan is asked
+/// again, every 250 ms for at most 5 s, **only while processes are all that stand in the way**. Anything else in the way, or
+/// a plan not clean at the end, fails with the whole reply.
+fn clean_plan(port: u16) -> String {
+    let since = Instant::now();
+    loop {
+        let (status, body) = http(port, "GET", RECOVERY, &bearer(), b"");
+        let text = String::from_utf8_lossy(&body).into_owned();
+        assert_eq!(status, 200, "{text}");
+        let reply: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let blockers = reply["plan"]["blockers"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no blockers in {text}"));
+        if blockers.is_empty() {
+            return text;
+        }
+        let only_processes = blockers.iter().all(|b| {
+            matches!(
+                b["code"].as_str(),
+                Some("foreign_process" | "processes_uninspected")
+            )
+        });
+        assert!(
+            only_processes
+                && since.elapsed() + Duration::from_millis(250) <= Duration::from_secs(5),
+            "the plan is not clean: {text}"
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 fn change_store(inst: &Instance) -> SqliteChangeStore {
     SqliteChangeStore::new(SqliteDb::open(inst.dir.join("db.sqlite")).unwrap()).unwrap()
 }
@@ -542,9 +574,7 @@ fn kill_and_recover(fx: &Fixture, tag: &str, kill_at_bytes: u64) -> Report {
         String::from_utf8_lossy(&refused).contains("needs_recovery"),
         "[{tag}]"
     );
-    let (status, plan) = http(port, "GET", RECOVERY, &bearer(), b"");
-    let plan = String::from_utf8_lossy(&plan).into_owned();
-    assert_eq!(status, 200, "{plan}");
+    let plan = clean_plan(port);
     assert!(
         plan.contains("\"may_run_unattended\":true"),
         "[{tag}] {plan}"

@@ -558,6 +558,41 @@ fn standin_log(ctrl: &Path) -> Vec<String> {
         .collect()
 }
 
+// ------------------------------------------------------------------------------------------------ a plan is one look
+
+/// A plan is one look, and the process table of these tests is the real one: a `prikk` of another test that is only just
+/// ending can be in it. So a plan that is expected to be clean is asked again, every 250 ms for at most 5 s, **only while
+/// processes are all that stand in the way**. `true`: nothing stands in the way. `false`: the wait is done, ask again.
+/// Anything else in the way, or a plan not clean at the end, panics with the whole plan.
+fn clean_or_ask_again(blockers: &[&str], since: Instant, whole: &dyn std::fmt::Debug) -> bool {
+    if blockers.is_empty() {
+        return true;
+    }
+    let only_processes = blockers
+        .iter()
+        .all(|b| matches!(*b, "foreign_process" | "processes_uninspected"));
+    assert!(
+        only_processes && since.elapsed() + Duration::from_millis(250) <= Duration::from_secs(5),
+        "the plan is not clean: {whole:?}"
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    false
+}
+
+/// The read-only plan of a repository that nothing should stand in the way of (see [`clean_or_ask_again`]).
+fn clean_plan(
+    svc: &RecoveryService,
+    record: &RepositoryRecord,
+) -> planeter_transport::RecoveryPlan {
+    let since = Instant::now();
+    loop {
+        let plan = svc.plan(record).unwrap();
+        if clean_or_ask_again(&codes(&plan), since, &plan) {
+            return plan;
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ the happy path
 
 #[test]
@@ -575,7 +610,7 @@ fn a_killed_accept_is_recovered_by_itself_when_every_witness_agrees_and_every_st
     );
 
     // The plan, read-only, says it may run unattended.
-    let plan = w.svc.plan(&w.record).unwrap();
+    let plan = clean_plan(&w.svc, &w.record);
     assert!(
         plan.flagged && plan.blockers.is_empty() && plan.may_run_unattended,
         "{plan:?}"
@@ -1468,7 +1503,7 @@ fn doctors_unreached_object_warnings_are_a_note_and_an_unattended_run_recovers()
     let (w, ctrl) = standin_world("doctor-unreached");
     w.killed_accept();
     std::fs::write(&ctrl, "doctor-unreached").unwrap();
-    let plan = w.svc.plan(&w.record).unwrap();
+    let plan = clean_plan(&w.svc, &w.record);
     assert!(plan.blockers.is_empty(), "{:?}", plan.blockers);
     assert_eq!(
         plan.notes,
@@ -1672,8 +1707,20 @@ async fn the_door_shows_the_plan_to_an_administrator_and_tells_nobody_else_anyth
     }
     let w = world("door", Opts::default());
     w.killed_accept();
-    let (status, v) = call(&w.router, "GET", RECOVERY, Some("tok-alice"), "", &[]).await;
-    assert_eq!(status, StatusCode::OK, "{v}");
+    let since = Instant::now();
+    let v = loop {
+        let (status, v) = call(&w.router, "GET", RECOVERY, Some("tok-alice"), "", &[]).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let blockers: Vec<&str> = v["plan"]["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["code"].as_str().unwrap())
+            .collect();
+        if clean_or_ask_again(&blockers, since, &v) {
+            break v;
+        }
+    };
     assert_eq!(v["plan"]["flagged"], true);
     assert_eq!(v["plan"]["may_run_unattended"], true);
     assert_eq!(v["plan"]["cause"]["code"], "accept_failed");
@@ -1940,7 +1987,7 @@ fn a_lock_that_is_a_link_to_somewhere_else_is_not_the_repositorys_and_a_reposito
     std::os::unix::fs::symlink(&w.repo_path, &alias).unwrap();
     let mut record = w.record.clone();
     record.path = alias;
-    let plan = w.svc.plan(&record).unwrap();
+    let plan = clean_plan(&w.svc, &record);
     assert!(plan.blockers.is_empty(), "{plan:?}");
     assert!(plan.locks.iter().all(|l| l.expected));
 }
@@ -2066,7 +2113,7 @@ fn the_servers_own_children_are_not_foreign_wherever_they_are_and_a_foreign_tool
     // A foreign prikk that is nowhere near the repository and holds none of its files.
     let elsewhere = spawn_adopted_prikk(&w.base, "elsewhere", "cd /");
     std::thread::sleep(Duration::from_millis(300));
-    let plan = w.svc.plan(&w.record).unwrap();
+    let plan = clean_plan(&w.svc, &w.record);
     assert!(plan.processes.is_empty(), "{:?}", plan.processes);
     assert_eq!(
         plan.processes_uninspected, 0,
@@ -2405,4 +2452,55 @@ fn an_administrators_run_and_a_plan_that_is_only_read_look_once() {
     let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert_eq!(table.looks(), 3);
+}
+
+#[test]
+fn a_plan_expected_to_be_clean_is_asked_again_only_while_processes_are_all_that_stand_in_the_way() {
+    if skip() {
+        return;
+    }
+    // What the helper says when it gives up.
+    fn gives_up(w: &W) -> String {
+        let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            clean_plan(&w.svc, &w.record)
+        }))
+        .expect_err("the helper gives up");
+        said.downcast_ref::<String>().expect("a sentence").clone()
+    }
+    for code in IN_THE_WAY {
+        let (w, table) = passing_world(&format!("asked-{code}"), code);
+        // there at one look: asked again, it is clean
+        table.at(1, 1);
+        assert!(clean_plan(&w.svc, &w.record).may_run_unattended, "{code}");
+        assert_eq!(table.looks(), 2, "{code}");
+
+        // it stays: the helper gives up at the end, with the whole plan
+        table.at(1, usize::MAX);
+        let since = Instant::now();
+        let said = gives_up(&w);
+        assert!(since.elapsed() >= Duration::from_millis(4750), "{code}");
+        assert!(
+            (2..=21).contains(&table.looks()),
+            "{code}: {}",
+            table.looks()
+        );
+        assert!(
+            said.contains("the plan is not clean")
+                && said.contains(code)
+                && said.contains("commands"),
+            "{said}"
+        );
+
+        // another blocker beside it: at once
+        w.changes
+            .set_needs_recovery(&repo_id(), "the operator said so", now())
+            .unwrap();
+        table.at(1, usize::MAX);
+        let said = gives_up(&w);
+        assert_eq!(table.looks(), 1, "{code}");
+        assert!(
+            said.contains("cause_not_ours") && said.contains(code),
+            "{said}"
+        );
+    }
 }
