@@ -84,7 +84,7 @@ pub enum Refusal {
     BranchMissing,
     NothingToDeliver,
     DamagedArchive,
-    /// The live repository is in a format this version of planeter does not make a stage for (anything but 8 or 9, or a format that cannot be read).
+    /// The live repository is in a format this version of planeter does not make a stage for (anything but 8, 9 or 10, or a format that cannot be read).
     UnknownFormat,
     /// The stage came out in another format than the live repository: a delivery never changes a repository's format, so nothing is installed.
     FormatDiffers,

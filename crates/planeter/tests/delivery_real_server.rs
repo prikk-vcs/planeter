@@ -87,9 +87,11 @@ struct Template {
 static TEMPLATE: OnceLock<Template> = OnceLock::new();
 /// The same world with the live repository made at format 8 (PK-99: what planeter 0.11.0 made on prikk 0.60.0, and what an operator may host).
 static TEMPLATE_8: OnceLock<Template> = OnceLock::new();
+/// And at format 9 (what planeter 0.12.0's development made on prikk 0.62.0).
+static TEMPLATE_9: OnceLock<Template> = OnceLock::new();
 
 fn template() -> &'static Template {
-    template_of(&TEMPLATE, "server-template", 9)
+    template_of(&TEMPLATE, "server-template", 10)
 }
 
 fn template_of(cell: &'static OnceLock<Template>, name: &str, format: u8) -> &'static Template {
@@ -1221,17 +1223,17 @@ fn format_of(live: &Path, keys: &Path) -> u64 {
     v["format"].as_u64().unwrap()
 }
 
-/// **The real look** (the 0.12.0 package `prikk-0-62-0-floor`): on the real server process, with the real sandbox and prikk 0.62.0 or later, a
-/// delivery leaves a hosted repository in the format it has: a repository at 9 is 9 before and after, and one at 8 is 8 before and after (what
-/// prikk's own default, 9, would have made of it).
+/// **The real look** (the 0.12.0 packages `prikk-0-62-0-floor` and `prikk-0-63-0-floor`): on the real server process, with the real sandbox and
+/// prikk 0.63.0 or later, a delivery leaves a hosted repository in the format it has: a repository at 10 is 10 before and after, and one at 9 or 8
+/// stays 9 or 8 (prikk's own default, 10, would have made a 10 of it).
 #[test]
-fn a_delivery_over_http_keeps_the_format_of_the_repository_at_8_and_at_9() {
+fn a_delivery_over_http_keeps_the_format_of_the_repository_at_8_9_and_10() {
     need_all!();
-    for (name, format) in [("format-9", 9u64), ("format-8", 8u64)] {
-        let t = if format == 9 {
-            template()
-        } else {
-            template_of(&TEMPLATE_8, "server-template-format-8", 8)
+    for (name, format) in [("format-10", 10u64), ("format-9", 9), ("format-8", 8)] {
+        let t = match format {
+            10 => template(),
+            9 => template_of(&TEMPLATE_9, "server-template-format-9", 9),
+            _ => template_of(&TEMPLATE_8, "server-template-format-8", 8),
         };
         let inst = instance_of(t, name);
         let keys = inst.dir.join("forge-keys");

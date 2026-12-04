@@ -508,12 +508,16 @@ fn the_stage_must_be_in_the_live_repositorys_format_and_an_unknown_live_format_i
     use planeter_transport::delivery::rule::check_format;
     assert_eq!(check_format(Some(8), 8), Ok(()));
     assert_eq!(check_format(Some(9), 9), Ok(()));
+    assert_eq!(check_format(Some(10), 10), Ok(()));
     // a stage that differs, either way
     assert_eq!(check_format(Some(8), 9), Err(Refusal::FormatDiffers));
     assert_eq!(check_format(Some(9), 8), Err(Refusal::FormatDiffers));
+    assert_eq!(check_format(Some(10), 9), Err(Refusal::FormatDiffers));
+    assert_eq!(check_format(Some(9), 10), Err(Refusal::FormatDiffers));
+    assert_eq!(check_format(Some(8), 10), Err(Refusal::FormatDiffers));
     assert_eq!(check_format(Some(8), 0), Err(Refusal::FormatDiffers));
-    // a live format planeter does not make a stage for: refused, even when the stage "matches" (a plan of prikk's, 10, is not guessed at)
-    for live in [0, 6, 7, 10, 11, 99] {
+    // a live format planeter does not make a stage for: refused, even when the stage "matches" (a later prikk's, 11, is not guessed at)
+    for live in [0, 6, 7, 11, 12, 99] {
         assert_eq!(
             check_format(Some(live), live),
             Err(Refusal::UnknownFormat),

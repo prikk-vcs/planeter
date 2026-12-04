@@ -1578,10 +1578,10 @@ fn init_calls(fix: &Fix) -> Vec<String> {
         .collect()
 }
 
-/// **A new repository is made at the format planeter names (9), never at prikk's default** (prikk's moves with prikk): here prikk's own default is 8,
-/// and an empty creation is 9 all the same, by `init . --repository-format 9`.
+/// **A new repository is made at the format planeter names (10), never at prikk's default** (prikk's moves with prikk): here prikk's own default is 8,
+/// and an empty creation is 10 all the same, by `init . --repository-format 10`.
 #[test]
-fn an_empty_repository_is_format_9_whatever_prikks_default_is() {
+fn an_empty_repository_is_format_10_whatever_prikks_default_is() {
     need_prikk!();
     let fix = fixture_with("format-empty", Some("default8"), |_| {});
     let target = fix.svc.target(&alice_p(), "alice").unwrap();
@@ -1595,13 +1595,13 @@ fn an_empty_repository_is_format_9_whatever_prikks_default_is() {
             &alice(),
         )
         .unwrap();
-    assert_eq!(format_of(&fix, &record.path), 9);
-    assert_eq!(init_calls(&fix), vec!["init . --repository-format 9"]);
+    assert_eq!(format_of(&fix, &record.path), 10);
+    assert_eq!(init_calls(&fix), vec!["init . --repository-format 10"]);
 }
 
 /// A creation from a maintainer's archive is a new repository too: the scratch stage and the repository itself are both made at the named format.
 #[test]
-fn a_repository_created_from_an_archive_is_format_9_whatever_prikks_default_is() {
+fn a_repository_created_from_an_archive_is_format_10_whatever_prikks_default_is() {
     need_prikk!();
     let fix = fixture_with("format-archive", Some("default8"), |_| {});
     let (archive, keys) = simple_archive(&fix.base, "maint", 4, 0);
@@ -1618,7 +1618,7 @@ fn a_repository_created_from_an_archive_is_format_9_whatever_prikks_default_is()
         .confirm(&alice_p(), &alice(), &s.stage_id, &request)
         .unwrap();
     assert!(done.verified);
-    assert_eq!(format_of(&fix, &done.record.path), 9);
+    assert_eq!(format_of(&fix, &done.record.path), 10);
     let calls = init_calls(&fix);
     assert_eq!(
         calls.len(),
@@ -1626,7 +1626,7 @@ fn a_repository_created_from_an_archive_is_format_9_whatever_prikks_default_is()
         "the scratch stage and the repository: {calls:?}"
     );
     assert!(
-        calls.iter().all(|c| c == "init . --repository-format 9"),
+        calls.iter().all(|c| c == "init . --repository-format 10"),
         "{calls:?}"
     );
 }

@@ -588,11 +588,11 @@ impl Services {
 
 /// The live repository as creation makes it from `archive`: `init`, every key of `keys` adopted, `archive import --adopt`.
 pub fn create_live(base: &Path, archive: &Path, keys: &[&KeyInfo]) -> PathBuf {
-    create_live_at(base, archive, keys, 9)
+    create_live_at(base, archive, keys, 10)
 }
 
-/// The live repository made at the format named (`init . --repository-format N`: 9 is what planeter makes, 8 what planeter 0.11.0 made on
-/// prikk 0.60.0 and what an operator may still host).
+/// The live repository made at the format named (`init . --repository-format N`: 10 is what planeter makes; 8 is what planeter 0.11.0 made on
+/// prikk 0.60.0; 8 and 9 are what an operator may still host).
 pub fn create_live_at(base: &Path, archive: &Path, keys: &[&KeyInfo], format: u8) -> PathBuf {
     let path = repo_path(base);
     std::fs::create_dir_all(&path).unwrap();

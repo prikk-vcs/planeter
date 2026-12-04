@@ -1,11 +1,11 @@
-//! A delivery keeps a repository's format (prikk 0.61.0 and 0.62.0; ledger PK-98, PK-99; the 0.12.0 package `prikk-0-62-0-floor`), against a **real
-//! prikk 0.62.0 or later** (the sandbox is off here, as in `delivery_real.rs`).
+//! A delivery keeps a repository's format (prikk 0.61.0 to 0.63.0; ledger PK-98 to PK-101; the 0.12.0 packages `prikk-0-62-0-floor` and
+//! `prikk-0-63-0-floor`), against a **real prikk 0.63.0 or later** (the sandbox is off here, as in `delivery_real.rs`).
 //!
-//! The hazard: prikk ≥ 0.61.0 makes a **format-9** repository with `init .`, and a delivery installs its stage over the live repository, so a
-//! repository hosted at format 8 would become format 9 without anyone asking (and a prikk 0.60.0 can no longer open it). Here: the stage is made at the
-//! live repository's own format (stays 8; stays 9); a stage that is **not** in the live format is refused and nothing is installed (once at the report,
-//! once more under the lease before the exchange); and a live format planeter does not make a stage for (10, another schema of `format show`, a `format
-//! show` that fails) is refused **before a stage is made**, with no fall back to `init .`.
+//! The hazard: prikk makes a repository of **its own newest** format with `init .` (0.63.0: 10), and a delivery installs its stage over the live
+//! repository, so a repository hosted at format 8 would become format 10 without anyone asking (and the prikk that made it can no longer open it).
+//! Here: the stage is made at the live repository's own format (stays 8; stays 9; stays 10); a stage that is **not** in the live format is refused
+//! and nothing is installed (once at the report, once more under the lease before the exchange); and a live format planeter does not make a stage
+//! for (11, another schema of `format show`, a `format show` that fails) is refused **before a stage is made**, with no fall back to `init .`.
 
 #[path = "support/archives.rs"]
 mod archives;
@@ -86,6 +86,20 @@ fn a_delivery_to_a_repository_at_format_9_leaves_it_at_format_9() {
     assert!(s.live().verify().unwrap().verdict.ok);
 }
 
+#[test]
+fn a_delivery_to_a_repository_at_format_10_leaves_it_at_format_10() {
+    need_prikk!();
+    let (s, base) = world_at("format-stays-10", 10);
+    assert_eq!(format_of(&s.record.path, &base), 10);
+    let (id, report) = deliver(&s, &fixtures().d1).unwrap();
+    assert!(report.is_acceptable(), "{report:?}");
+    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    assert_eq!(format_of(&s.record.path, &base), 10);
+    // the second witness of the trust chain is in the installed repository, and the repository verifies
+    assert!(s.record.path.join(".prikk/anchor").is_dir());
+    assert!(s.live().verify().unwrap().verdict.ok);
+}
+
 /// The stage of the delivery in flight (`<root>/.deliveries/<id>/repo`).
 fn the_stage(base: &Path) -> Option<PathBuf> {
     let dir = base.join("root/.deliveries");
@@ -146,7 +160,7 @@ fn a_stage_that_changed_format_after_the_report_is_refused_at_the_confirmation_a
     let before = tree_hash(&s.record.path);
     let (id, report) = deliver(&s, &fx.d1).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    // the stage is now format 9 (the seam), the live repository 8: the re-check under the lease says so
+    // the stage is now format 10 (the seam), the live repository 8: the re-check under the lease says so
     let err = s.delivery.confirm(&alice(), &s.record, &id).unwrap_err();
     assert!(
         matches!(&err, planeter_transport::DeliveryError::Failed(w) if w == "format_differs"),
@@ -185,7 +199,7 @@ exec prikk "$@"
 fn refused_before_a_stage(name: &str, show: &str, exit: i32) {
     let fx = fixtures();
     let base = scratch(name);
-    create_live_at(&base, &fx.h0, &[&fx.m1, &fx.m2], 9);
+    create_live_at(&base, &fx.h0, &[&fx.m1, &fx.m2], 10);
     let (bin, log) = wrapper(&base, show, exit);
     let s = open_full(
         &base,
@@ -213,10 +227,10 @@ fn refused_before_a_stage(name: &str, show: &str, exit: i32) {
 #[test]
 fn a_live_format_planeter_does_not_make_a_stage_for_is_refused_before_a_stage_is_made() {
     need_prikk!();
-    // format 10 is a plan of prikk's, not released: not guessed
+    // a format a later prikk may have: not guessed
     refused_before_a_stage(
-        "format-ten",
-        r#"{"schema_version":"format-show-v1","format":10,"current":10}"#,
+        "format-eleven",
+        r#"{"schema_version":"format-show-v1","format":11,"current":11}"#,
         0,
     );
 }
@@ -224,10 +238,10 @@ fn a_live_format_planeter_does_not_make_a_stage_for_is_refused_before_a_stage_is
 #[test]
 fn a_format_show_of_another_schema_is_not_accepted() {
     need_prikk!();
-    // a document that says 9 but is not `format-show-v1`: it is not read, whatever it says
+    // a document that says 10 but is not `format-show-v1`: it is not read, whatever it says
     refused_before_a_stage(
         "format-schema-v2",
-        r#"{"schema_version":"format-show-v2","format":9,"current":9}"#,
+        r#"{"schema_version":"format-show-v2","format":10,"current":10}"#,
         0,
     );
 }
