@@ -29,6 +29,12 @@
    signing path for prikk history (ENF-2 checks the built artifacts); the layering gate refuses a lower
    crate depending on an upper one.
 6. **`--locked` everywhere**; the lock is committed; a stale lock in a push is a bug (it happened once).
+7. **A dependency is declared once, in the root `Cargo.toml`'s `[workspace.dependencies]`** (every member's, of every kind, external and internal; a
+   member says `workspace = true`). The root holds the source and version (and `path` for an internal crate) and `default-features`; where any user
+   turns default features off, the root says `default-features = false`. A member names the features it needs. **The one exception:** a feature that is
+   a decision of the project and not a crate's need is named at the root, with the comment that records the decision (`rusqlite`'s bundled SQLite; the
+   `aws_lc_rs` backend of `jsonwebtoken` and `rustls`, and `ureq`'s provider and roots, D-50). `pin-check` refuses a member entry with a `version`,
+   `path` or `git` of its own, naming the file and line.
 
 ## When the gates run (RFC 010 D-3)
 

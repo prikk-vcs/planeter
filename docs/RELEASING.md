@@ -84,7 +84,9 @@ published until M4. **Tagging and publishing are owner-authorized.**
    write the number into other documents.
 2. `CHANGELOG.md` has a `## [X.Y.Z]` section for the release (the workflow refuses to publish
    without one).
-3. `Cargo.toml` `[workspace.package] version = "X.Y.Z"` equals the tag (the workflow's first gate).
+3. `Cargo.toml` `[workspace.package] version = "X.Y.Z"` equals the tag (the workflow's first gate). **The version is changed in the root `Cargo.toml`
+   only, in two places:** `[workspace.package] version`, and the `version` of each internal crate's entry in `[workspace.dependencies]` (the entries
+   with a `path`). No member manifest holds a version (`pin-check` refuses one).
 4. The prikk floor is current: `PRIKK_VERSION` in `release.yml` and `Dockerfile` match
    `MIN_PRIKK_VERSION` in `crates/planeter-prikk/src/cli.rs` (dependency-ledger PK-26); `floor-check`
    enforces the equality, the review of which version is current is yours.
