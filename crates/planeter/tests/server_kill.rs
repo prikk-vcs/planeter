@@ -8,9 +8,12 @@
 //!
 //! Self-skips (printed reason) where bubblewrap or `prlimit` cannot run.
 
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -103,25 +106,18 @@ fn start_server(dir: &Path, bin_dir: &Path) -> (Child, u16) {
             .stderr(Stdio::piped())
             .spawn()
             .expect("spawn planeter");
-        let stderr = server.stderr.take().unwrap();
-        let mut lines = BufReader::new(stderr).lines();
-        let mut listening = false;
-        let mut said = Vec::new();
-        for line in lines.by_ref().map_while(Result::ok) {
-            if line.starts_with("planeter listening on ") {
-                listening = true;
-                break;
+        let listening = match listening::try_wait_for(
+            &mut server,
+            listening::LISTENING,
+            Duration::from_secs(60),
+            |_| {},
+        ) {
+            Ok(_) => true,
+            Err(why) => {
+                eprintln!("attempt {attempt}: {why}");
+                false
             }
-            said.push(line);
-        }
-        if !listening {
-            eprintln!(
-                "attempt {attempt}: the server ended without listening; it said:\n{}",
-                said.join("\n")
-            );
-        }
-        // Keep draining: closing the read end would hand the running server a broken pipe on its next log line.
-        std::thread::spawn(move || for _ in lines {});
+        };
         // Since IS-70 the server says it is listening only after it bound the socket, so one connect would do (`listening_line.rs` holds that
         // to account). The retry stays: it is cheap, and a test that starts a server another way still needs it. Retry while the server is
         // running, with a guard no loaded host reaches; a refusal that lasts the whole guard, or a server that ended, is a real failure.

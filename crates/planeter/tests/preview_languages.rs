@@ -2,11 +2,14 @@
 //! present: Japanese was signed off). Empty is silent; a language that is already offered is accepted and logged as not needed;
 //! a value that names no draft language is refused with the names that exist.
 
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("preview-languages-{name}"));
@@ -63,15 +66,7 @@ fn start_log(dir: &Path, bin_dir: &Path, preview: Option<&str>) -> String {
         c.env("PLANETER_PREVIEW_LANGUAGES", v);
     }
     let mut server = c.spawn().expect("spawn planeter");
-    let lines = BufReader::new(server.stderr.take().unwrap());
-    let mut seen = Vec::new();
-    for line in lines.lines().map_while(Result::ok) {
-        let up = line.starts_with("planeter listening on ");
-        seen.push(line);
-        if up {
-            break;
-        }
-    }
+    let seen = listening::lines_up_to(&mut server, listening::LISTENING, Duration::from_secs(60));
     let _ = server.kill();
     let _ = server.wait();
     seen.join("\n")

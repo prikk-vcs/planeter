@@ -18,6 +18,9 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
@@ -27,7 +30,7 @@ mod sandbox_gate;
 mod world;
 
 use reaped::{Reaped, server_command};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -212,25 +215,19 @@ impl Server {
             );
         }
         let mut child = Reaped::spawn(&mut cmd);
-        let lines = BufReader::new(child.stderr.take().unwrap());
-        let (tx, rx) = std::sync::mpsc::channel();
-        let log = dir.join("server.log");
-        std::thread::spawn(move || {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log)
-                .unwrap();
-            let mut said = false;
-            for line in lines.lines().map_while(Result::ok) {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("server.log"))
+            .unwrap();
+        listening::wait_for(
+            &mut child,
+            listening::LISTENING,
+            Duration::from_secs(60),
+            move |line| {
                 let _ = writeln!(file, "{line}");
-                if !said && line.starts_with("planeter listening on ") {
-                    said = true;
-                    let _ = tx.send(());
-                }
-            }
-        });
-        rx.recv_timeout(Duration::from_secs(60)).expect("listening");
+            },
+        );
         let end = Instant::now() + Duration::from_secs(5);
         while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
             std::thread::sleep(Duration::from_millis(20));

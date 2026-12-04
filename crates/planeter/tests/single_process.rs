@@ -7,9 +7,11 @@
 #[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
-use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -71,20 +73,7 @@ fn free_port() -> u16 {
 fn start_serving(dir: &Path, bin_dir: &Path) -> Child {
     let port = free_port();
     let mut server = command(dir, bin_dir, port).spawn().expect("spawn planeter");
-    let stderr = server.stderr.take().unwrap();
-    let mut lines = BufReader::new(stderr).lines();
-    let mut seen = Vec::new();
-    let mut listening = false;
-    for line in lines.by_ref().map_while(Result::ok) {
-        let up = line.starts_with("planeter listening on ");
-        seen.push(line);
-        if up {
-            listening = true;
-            break;
-        }
-    }
-    std::thread::spawn(move || for _ in lines {});
-    assert!(listening, "the server did not come up: {seen:?}");
+    listening::lines_up_to(&mut server, listening::LISTENING, Duration::from_secs(60));
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(25));
@@ -210,15 +199,7 @@ fn the_spool_and_the_artifact_store_are_validated_at_start_and_created_when_vali
         .env("PLANETER_SPOOL_DIR", &spool)
         .env("PLANETER_SPOOL_BUDGET_MB", "64");
     let mut server = c.spawn().expect("spawn planeter");
-    let lines = BufReader::new(server.stderr.take().unwrap());
-    let mut seen = Vec::new();
-    for line in lines.lines().map_while(Result::ok) {
-        let up = line.starts_with("planeter listening on ");
-        seen.push(line);
-        if up {
-            break;
-        }
-    }
+    let seen = listening::lines_up_to(&mut server, listening::LISTENING, Duration::from_secs(60));
     let _ = server.kill();
     let _ = server.wait();
     let log = seen.join("\n");

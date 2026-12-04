@@ -5,12 +5,15 @@
 
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 #[allow(dead_code)]
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -108,18 +111,12 @@ fn start(dir: &Path, spool: Option<&Path>) -> (Child, u16) {
             .env("PLANETER_SPOOL_BUDGET_MB", "64");
     }
     let mut server = c.spawn().expect("spawn planeter");
-    let lines = BufReader::new(server.stderr.take().unwrap());
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut said = false;
-        for line in lines.lines().map_while(Result::ok) {
-            if !said && line.starts_with("planeter listening on ") {
-                said = true;
-                let _ = tx.send(());
-            }
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(20)).expect("listening");
+    listening::wait_for(
+        &mut server,
+        listening::LISTENING,
+        Duration::from_secs(20),
+        |_| {},
+    );
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));
@@ -301,15 +298,7 @@ fn without_a_spool_the_routes_say_so() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let lines = BufReader::new(server.stderr.take().unwrap());
-    let mut log = Vec::new();
-    for line in lines.lines().map_while(Result::ok) {
-        let up = line.starts_with("planeter listening on ");
-        log.push(line);
-        if up {
-            break;
-        }
-    }
+    let log = listening::lines_up_to(&mut server, listening::LISTENING, Duration::from_secs(60));
     assert!(
         log.iter().any(|l| l.contains("artifact fetches are off")),
         "{log:?}"

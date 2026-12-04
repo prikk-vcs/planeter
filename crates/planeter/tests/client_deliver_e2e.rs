@@ -17,12 +17,15 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 #[path = "../../planeter-transport/tests/support/delivery_world.rs"]
 mod world;
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -154,19 +157,7 @@ fn spawn_ready(mut cmd: Command, ready: &str) -> Child {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    let lines = BufReader::new(child.stderr.take().unwrap());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let ready = ready.to_owned();
-    std::thread::spawn(move || {
-        let mut said = false;
-        for line in lines.lines().map_while(Result::ok) {
-            if !said && line.starts_with(&ready) {
-                said = true;
-                let _ = tx.send(());
-            }
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(60)).expect("ready");
+    listening::wait_for(&mut child, ready, Duration::from_secs(60), |_| {});
     child
 }
 

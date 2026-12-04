@@ -18,13 +18,16 @@
 //! *incomplete* (flag, intent and artifact kept, recovery converges, a resend records one revision), and the refusals that change nothing
 //! are still *refused* with no flag. Self-skip (printing why) without prikk, prlimit or bubblewrap.
 
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 use reaped::{Reaped, server_command};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -123,19 +126,12 @@ fn start(dir: &Path, automatic_recovery: bool) -> Server {
             .stdout(Stdio::null())
             .stderr(Stdio::piped()),
     );
-    let lines = BufReader::new(child.stderr.take().unwrap());
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut said = false;
-        for line in lines.lines().map_while(Result::ok) {
-            if !said && line.starts_with("planeter listening on ") {
-                said = true;
-                let _ = tx.send(());
-            }
-            // The rest of the log is read (so the server never blocks on a full pipe) and discarded.
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(30)).expect("listening");
+    listening::wait_for(
+        &mut child,
+        listening::LISTENING,
+        Duration::from_secs(30),
+        |_| {},
+    );
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));

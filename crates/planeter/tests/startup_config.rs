@@ -5,14 +5,15 @@
 //! given a timeout that fails the test if the process does not exit; a run that must serve is killed
 //! once it announces itself.
 
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
 
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -66,35 +67,7 @@ fn run_to_exit(name: &str, envs: &[(&str, &str)]) -> (i32, String) {
 fn serve_and_collect(name: &str, envs: &[(&str, &str)]) -> Vec<String> {
     let cwd = scratch(name);
     let mut child = command(&cwd, envs, &[]).spawn().expect("spawn planeter");
-    let stderr = child.stderr.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let done = line.starts_with("planeter listening on");
-            let _ = tx.send(line);
-            if done {
-                break;
-            }
-        }
-    });
-    let mut lines = Vec::new();
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(left) {
-            Ok(l) => {
-                let done = l.starts_with("planeter listening on");
-                lines.push(l);
-                if done {
-                    break;
-                }
-            }
-            Err(_) => {
-                let _ = child.kill();
-                panic!("planeter never announced itself; got {lines:?}");
-            }
-        }
-    }
+    let lines = listening::lines_up_to(&mut child, listening::LISTENING, TIMEOUT);
     let _ = child.kill();
     let _ = child.wait();
     lines

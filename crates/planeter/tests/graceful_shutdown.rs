@@ -6,12 +6,15 @@
 
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 #[allow(dead_code)]
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -114,24 +117,16 @@ fn start(dir: &Path, bin_dir: &Path, drain: Option<&str>) -> (Child, u16) {
         c.env("PLANETER_SHUTDOWN_DRAIN_SECS", d);
     }
     let mut server = c.spawn().expect("spawn planeter");
-    let lines = BufReader::new(server.stderr.take().unwrap());
-    // Keep the log: the reader thread hands it back through a file next to the database.
-    let log = dir.join("server.log");
-    let log2 = log.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut f = std::fs::File::create(&log2).unwrap();
-        let mut said = false;
-        for line in lines.lines().map_while(Result::ok) {
+    // Keep the log: the reading thread hands it back through a file next to the database.
+    let mut f = std::fs::File::create(dir.join("server.log")).unwrap();
+    listening::wait_for(
+        &mut server,
+        listening::LISTENING,
+        Duration::from_secs(20),
+        move |line| {
             let _ = writeln!(f, "{line}");
-            if !said && line.starts_with("planeter listening on ") {
-                said = true;
-                let _ = tx.send(());
-            }
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(20))
-        .expect("the server never listened");
+        },
+    );
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));

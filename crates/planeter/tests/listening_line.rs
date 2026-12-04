@@ -8,12 +8,16 @@
 #[allow(dead_code)]
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/stand_in_bwrap.rs"]
 mod stand_in_bwrap;
-use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// How many fresh servers (b) starts. A start is about a fifth of a second on an idle host, so the default of 20 costs a few seconds;
 /// `PLANETER_LISTENING_LINE_SERVERS=200` (or more) is the long form for a mutation check or a loaded host.
@@ -119,24 +123,15 @@ fn a_server_whose_address_is_taken_never_says_it_is_listening_and_leaves_no_lock
 fn start_and_connect_at_once(dir: &Path, bin_dir: &Path) -> Result<Child, String> {
     let port = free_port();
     let mut server = command(dir, bin_dir, port).spawn().expect("spawn planeter");
-    let stderr = server.stderr.take().unwrap();
-    let mut lines = BufReader::new(stderr).lines();
-    let mut said = Vec::new();
-    let mut listening = false;
-    for line in lines.by_ref().map_while(Result::ok) {
-        let up = line.starts_with("planeter listening on ");
-        said.push(line);
-        if up {
-            listening = true;
-            break;
-        }
-    }
-    // Keep draining: closing the read end would hand the running server a broken pipe on its next log line.
-    std::thread::spawn(move || for _ in lines {});
-    if !listening {
-        let _ = server.kill();
-        let _ = server.wait();
-        return Err(format!("the server did not say it is listening: {said:?}"));
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&said);
+    if let Err(why) = listening::try_wait_for(
+        &mut server,
+        listening::LISTENING,
+        Duration::from_secs(60),
+        move |line| sink.lock().unwrap().push(line.to_owned()),
+    ) {
+        return Err(why.to_string());
     }
     // The moment the line was read: one connect, no retry, no sleep.
     match TcpStream::connect(("127.0.0.1", port)) {
@@ -144,6 +139,7 @@ fn start_and_connect_at_once(dir: &Path, bin_dir: &Path) -> Result<Child, String
         Err(e) => {
             let _ = server.kill();
             let _ = server.wait();
+            let said = said.lock().unwrap();
             Err(format!(
                 "connect at once after the line was refused: {e}; it said {said:?}"
             ))

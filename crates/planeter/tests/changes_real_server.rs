@@ -2,13 +2,16 @@
 //! the list and a diff of a revision, and the server's whole log of the run holds neither a file name nor any file content, on the success
 //! path or on the refusal path. Self-skips (printing why) without prikk, bubblewrap or prlimit.
 
+#[path = "common/listening.rs"]
+#[allow(dead_code)]
+mod listening;
 #[path = "common/reaped.rs"]
 #[allow(dead_code)]
 mod reaped;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 use reaped::{Reaped, server_command};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -132,21 +135,16 @@ fn start(dir: &Path) -> Server {
             .stdout(Stdio::null())
             .stderr(Stdio::piped()),
     );
-    let lines = BufReader::new(child.stderr.take().unwrap());
     let log = Arc::new(Mutex::new(Vec::new()));
-    let (tx, rx) = std::sync::mpsc::channel();
     let sink = Arc::clone(&log);
-    let reader = std::thread::spawn(move || {
-        let mut said = false;
-        for line in lines.lines().map_while(Result::ok) {
-            if !said && line.starts_with("planeter listening on ") {
-                said = true;
-                let _ = tx.send(());
-            }
-            sink.lock().unwrap().push(line);
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(30)).expect("listening");
+    let reader = listening::wait_for(
+        &mut child,
+        listening::LISTENING,
+        Duration::from_secs(30),
+        move |line| {
+            sink.lock().unwrap().push(line.to_owned());
+        },
+    );
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && TcpStream::connect(("127.0.0.1", port)).is_err() {
         std::thread::sleep(Duration::from_millis(20));
