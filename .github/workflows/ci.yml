@@ -84,6 +84,20 @@ jobs:
           PLANETER_REQUIRE_SANDBOX: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
+      # RFC 014 Amendment 3, C: a person signs in through a provider with a password page, on another site and on one, in a real headless
+      # browser, and sees the signed-in page at the first try. The browser is the runner's own. The throw-away authority and the four test
+      # names go into THIS disposable runner (planeter reaches the provider with the system's curl) and nowhere else.
+      - name: Browser gate (the sign-in through a provider, in headless Chrome)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/browser-gate"
+          python3 tools/browser-gate/gate.py certificates "$D"
+          sudo cp "$D/ca.pem" /usr/local/share/ca-certificates/planeter-browser-gate.crt
+          sudo update-ca-certificates
+          echo "127.0.0.1 idp.test forge.test idp.rig.test forge.rig.test" | sudo tee -a /etc/hosts
+          cargo build --locked -p planeter
+          python3 tools/browser-gate/gate.py run "$D" --planeter target/debug/planeter --chromium google-chrome
+
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.
     # This job's toolchain must equal `rust-version` in Cargo.toml (pin-check enforces it); it is the one
