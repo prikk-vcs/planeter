@@ -1,7 +1,9 @@
 //! RFC 004 part 9, end to end: the real `planeter` server (its real sandbox), behind a TLS terminator that speaks the test
 //! certificate, driven by the real `planeter-client` binary and the real prikk. Clone (a wrong key refused; the right one
 //! typed on the command line; `--no-adopt`; no terminal and no key), fetch (`304`, then a new state), propose (the result
-//! sentence, then the same work again as already recorded), and the token in no output at all.
+//! sentence, then the same work again as already recorded), deliver (the server's branch becomes the maintainer's), and the token in no output
+//! at all. **The flow runs three times, against a server repository at format 8, 9 and 10** (the 0.12.0 package `prikk-0-63-0-floor`): the
+//! client's own repositories are whatever the person's prikk makes (`init .`: format 10 on 0.63.0), the server's keeps its format.
 //!
 //! The client binary and the terminator (an example of the `planeter-client` package) are siblings of the server binary in the
 //! target directory: `cargo test --workspace` builds them. The test skips, printing why, if they are missing or if prikk,
@@ -75,6 +77,21 @@ fn spawn_ready(mut cmd: Command, ready: &str) -> Child {
     child
 }
 
+/// The format `prikk format show --format json` reports for the repository at `dir`.
+fn format_of(dir: &Path, keys: &Path) -> u64 {
+    let out = prikk(dir, keys, &["format", "show", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["schema_version"], "format-show-v1", "{out}");
+    v["format"].as_u64().unwrap()
+}
+
+/// The block `heads/main` is at.
+fn tip_of(dir: &Path, keys: &Path) -> String {
+    let out = prikk(dir, keys, &["log", "--format", "json", "--limit", "1"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    v["blocks"][0]["block_id"].as_str().unwrap().to_owned()
+}
+
 /// A plain `GET` to the server's own port: the status and the whole raw answer (the pages carry their length, so a phrase is not split).
 fn http_get(port: u16, path: &str, token: Option<&str>) -> (u16, String) {
     use std::io::{Read, Write};
@@ -120,7 +137,22 @@ struct Out {
 }
 
 #[test]
-fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
+fn the_client_works_against_a_server_repository_at_format_8() {
+    flow(8);
+}
+
+#[test]
+fn the_client_works_against_a_server_repository_at_format_9() {
+    flow(9);
+}
+
+#[test]
+fn the_client_works_against_a_server_repository_at_format_10() {
+    flow(10);
+}
+
+/// Clone, fetch, propose and deliver, with the real client, against a server repository at `format`.
+fn flow(format: u64) {
     if !runs("prikk") || !sandbox_gate::sandbox_works() {
         eprintln!("skipping: needs prikk, prlimit and bubblewrap (with user namespaces)");
         return;
@@ -140,7 +172,7 @@ fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
     }
     let tls =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../planeter-client/tests/fixtures/tls");
-    let dir = scratch("flow");
+    let dir = scratch(&format!("flow-{format}"));
 
     // The maintainer's own repository (keyed), and the keyless server-side repository that adopted the maintainer's key.
     let client_repo = dir.join("maintainer");
@@ -161,11 +193,16 @@ fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
         &client_keys,
         &["archive", "export", archive.to_str().unwrap()],
     );
-    let forge = dir.join("forge");
+    let forge = dir.join("repos").join("alice").join("app");
     let forge_keys = dir.join("forge-keys");
     std::fs::create_dir_all(&forge).unwrap();
     std::fs::create_dir_all(&forge_keys).unwrap();
-    prikk(&forge, &forge_keys, &["init", "."]);
+    prikk(
+        &forge,
+        &forge_keys,
+        &["init", ".", "--repository-format", &format.to_string()],
+    );
+    assert_eq!(format_of(&forge, &forge_keys), format);
     let report = prikk(
         &forge,
         &forge_keys,
@@ -352,6 +389,13 @@ fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
     let trusted = prikk(&target_dir, &reader_home, &["trust", "maintainer", "list"]);
     assert!(trusted.contains(&key_id), "{trusted}");
     prikk(&target_dir, &reader_home, &["verify"]);
+    // the client runs a plain `init .`: its repository is the format the person's own prikk makes, whatever the server's is
+    let persons = dir.join("persons-default");
+    std::fs::create_dir_all(&persons).unwrap();
+    prikk(&persons, &reader_home, &["init", "."]);
+    let cloned = format_of(&target_dir, &reader_home);
+    assert_eq!(cloned, format_of(&persons, &reader_home));
+    eprintln!("server repository at format {format}: the clone is format {cloned}");
 
     // ---- clone --no-adopt: everything is a received copy and nothing is trusted.
     let plain_dir = dir.join("clone-b");
@@ -560,13 +604,50 @@ fn the_client_clones_fetches_and_proposes_against_a_real_server_behind_tls() {
         again.stdout
     );
 
+    // ---- deliver: the maintainer's branch continues the server's, the server's becomes it, and its format is what it was.
+    let new_tip = tip_of(&client_repo, &client_keys);
+    assert_ne!(tip_of(&forge, &forge_keys), new_tip);
+    let r = run(&["deliver", &url, "--yes"], &client_repo, &client_keys);
+    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("Delivered: the project's branch of app on"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tip_of(&forge, &forge_keys), new_tip);
+    assert_eq!(
+        format_of(&forge, &forge_keys),
+        format,
+        "the delivery changed the repository's format"
+    );
+    prikk(&forge, &forge_keys, &["verify"]);
+    // and what was delivered is fetched, and cloned
+    let r = run(&["fetch"], &target_dir, &reader_home);
+    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("Fetched the server's state"),
+        "{}",
+        r.stdout
+    );
+    let after = dir.join("clone-after-delivery");
+    let r = run(
+        &["clone", &url, after.to_str().unwrap(), "--trust-key", &key],
+        &dir,
+        &reader_home,
+    );
+    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
+    assert_eq!(tip_of(&after, &reader_home), new_tip);
+
     // ---- the token appears in no output at all (stdout and stderr of every run).
     assert!(
         !all_output.borrow().contains("tok-alice"),
         "the token was printed"
     );
     // The transcript of the flows, for the review request: the maintainer's public key is elided, and so is the token (which is in none).
-    if let Ok(path) = std::env::var("CLIENT_E2E_TRANSCRIPT") {
+    if format == 10
+        && let Ok(path) = std::env::var("CLIENT_E2E_TRANSCRIPT")
+    {
         let text = all_output
             .borrow()
             .replace(&key, "<the whole public key>")
