@@ -430,7 +430,7 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "fetch.no_sequence",
-        "This server does not say how many updates a branch has had (it is older than this program expects), so an older state cannot be told from a newer one by number; this program compares what each branch continues from instead.",
+        "The server did not say how many updates a branch has had, so an older state cannot be told from a newer one by number; this program compares what each branch continues from instead.",
     ),
     msg(
         "fetch.older_state",

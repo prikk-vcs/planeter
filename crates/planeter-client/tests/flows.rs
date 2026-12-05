@@ -696,7 +696,7 @@ fn an_advertisement_without_numbers_falls_back_to_continuation_and_says_so() {
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     assert!(
         r.out
-            .contains("does not say how many updates a branch has had"),
+            .contains("did not say how many updates a branch has had"),
         "{}",
         r.out
     );
