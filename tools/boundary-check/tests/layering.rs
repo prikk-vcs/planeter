@@ -31,13 +31,207 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Does `manifest` declare a dependency on crate `dep`? A dependency line is `dep = ...`,
-/// `dep.workspace = true`, or `dep = { ... }`; the trailing check avoids matching a longer name.
+/// The tables that declare dependencies, wherever in a manifest they stand (`[dependencies]`, `[target.'…'.dev-dependencies]`,
+/// `[workspace.dependencies]`). The underscore spellings are ones Cargo has accepted.
+const DEPENDENCY_TABLES: &[&str] = &[
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+];
+
+/// The names a manifest declares as dependencies, however TOML lets one be written (IS-105): a key in a dependency table (bare or quoted), a
+/// table of its own (`[dependencies.x]`), a dotted key (`dependencies.x.workspace = true`) and an inline table (`dependencies = { x = "1" }`).
+fn declared_deps(manifest: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in key_paths(manifest) {
+        for pair in path.windows(2) {
+            if DEPENDENCY_TABLES.contains(&pair[0].as_str()) {
+                // an escape could spell a crate's name so that no comparison sees it: fail, rather than guess
+                assert!(
+                    !pair[1].contains('\\'),
+                    "an escaped dependency name: {}",
+                    pair[1]
+                );
+                names.push(pair[1].clone());
+            }
+        }
+    }
+    // a dependency in its own table is seen at its header and again at each of its keys
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Does `manifest` declare a dependency on crate `dep`?
 fn declares_dep_on(manifest: &str, dep: &str) -> bool {
-    manifest.lines().any(|line| {
-        let t = line.trim_start();
-        t.starts_with(dep) && matches!(t[dep.len()..].chars().next(), Some(' ' | '=' | '.'))
-    })
+    declared_deps(manifest).iter().any(|name| name == dep)
+}
+
+/// Every key a TOML document defines, as its full path from the root: table headers, keys and the keys of inline tables. It reads strings and
+/// comments only far enough not to mistake their text for a key, and panics on text it cannot read (a gate does not pass what it did not see).
+fn key_paths(document: &str) -> Vec<Vec<String>> {
+    let mut toml = Toml {
+        text: document.chars().collect(),
+        at: 0,
+        paths: Vec::new(),
+    };
+    let mut table = Vec::new();
+    loop {
+        toml.skip(true);
+        match toml.peek() {
+            None => return toml.paths,
+            Some('[') => {
+                toml.at += 1;
+                let array = toml.eat('[');
+                table = toml.key();
+                toml.expect(']');
+                if array {
+                    toml.expect(']');
+                }
+                toml.paths.push(table.clone());
+            }
+            Some(_) => toml.entry(&table),
+        }
+    }
+}
+
+struct Toml {
+    text: Vec<char>,
+    at: usize,
+    paths: Vec<Vec<String>>,
+}
+
+impl Toml {
+    fn peek(&self) -> Option<char> {
+        self.text.get(self.at).copied()
+    }
+
+    fn eat(&mut self, wanted: char) -> bool {
+        let found = self.peek() == Some(wanted);
+        self.at += usize::from(found);
+        found
+    }
+
+    fn expect(&mut self, wanted: char) {
+        self.skip(false);
+        let line = 1 + self.text[..self.at].iter().filter(|c| **c == '\n').count();
+        assert!(self.eat(wanted), "line {line}: expected `{wanted}`");
+    }
+
+    /// Spaces and comments, and with `lines` also line ends.
+    fn skip(&mut self, lines: bool) {
+        while let Some(c) = self.peek() {
+            if c == '#' {
+                while self.peek().is_some_and(|c| c != '\n') {
+                    self.at += 1;
+                }
+            } else if c == ' ' || c == '\t' || c == '\r' || (lines && c == '\n') {
+                self.at += 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// A key, dotted or not: each part bare or quoted.
+    fn key(&mut self) -> Vec<String> {
+        let mut parts = Vec::new();
+        loop {
+            self.skip(false);
+            if matches!(self.peek(), Some('"' | '\'')) {
+                parts.push(self.string());
+            } else {
+                let start = self.at;
+                while self
+                    .peek()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                {
+                    self.at += 1;
+                }
+                let line = 1 + self.text[..start].iter().filter(|c| **c == '\n').count();
+                assert!(self.at > start, "line {line}: expected a key");
+                parts.push(self.text[start..self.at].iter().collect());
+            }
+            self.skip(false);
+            if !self.eat('.') {
+                return parts;
+            }
+        }
+    }
+
+    /// `key = value` under `table`.
+    fn entry(&mut self, table: &[String]) {
+        let mut path = table.to_vec();
+        path.extend(self.key());
+        self.expect('=');
+        self.paths.push(path.clone());
+        self.value(&path);
+    }
+
+    fn value(&mut self, path: &[String]) {
+        self.skip(false);
+        match self.peek() {
+            Some(open @ ('{' | '[')) => {
+                self.at += 1;
+                let close = if open == '{' { '}' } else { ']' };
+                loop {
+                    self.skip(true);
+                    if self.eat(close) {
+                        return;
+                    }
+                    if self.eat(',') {
+                        continue;
+                    }
+                    assert!(self.peek().is_some(), "a `{open}` is not closed");
+                    if open == '{' {
+                        self.entry(path);
+                    } else {
+                        self.value(path);
+                    }
+                }
+            }
+            Some('"' | '\'') => {
+                self.string();
+            }
+            _ => {
+                let start = self.at;
+                while self
+                    .peek()
+                    .is_some_and(|c| !matches!(c, ',' | ']' | '}' | '\n' | '#'))
+                {
+                    self.at += 1;
+                }
+                assert!(self.at > start, "a value is missing");
+            }
+        }
+    }
+
+    /// A string of any of the four kinds: what is between its quotes, escapes as written.
+    fn string(&mut self) -> String {
+        let quote = self.text[self.at];
+        let long = self.text[self.at..].starts_with(&[quote; 3]);
+        let marks = if long { 3 } else { 1 };
+        self.at += marks;
+        let start = self.at;
+        loop {
+            assert!(self.peek().is_some(), "a string is not closed");
+            if quote == '"' && self.peek() == Some('\\') {
+                self.at += 2;
+            } else if self.text[self.at..].starts_with(&[quote; 3][..marks]) {
+                // a long string may end in one or two quotes of its own before the closing three
+                while long && self.text.get(self.at + 3) == Some(&quote) {
+                    self.at += 1;
+                }
+                let inside = self.text[start..self.at].iter().collect();
+                self.at += marks;
+                return inside;
+            } else {
+                self.at += 1;
+            }
+        }
+    }
 }
 
 #[test]
@@ -79,7 +273,7 @@ fn gate_catches_a_planted_upward_edge() {
     // ...and must not false-positive on a legitimate downward edge or a longer name.
     let clean = "[dependencies]\nplaneter-store = { path = \"../planeter-store\" }\n";
     assert!(!declares_dep_on(clean, "planeter-web"));
-    let longer = "planeter-webhook = \"1\"\n";
+    let longer = "[dependencies]\nplaneter-webhook = \"1\"\n";
     assert!(!declares_dep_on(longer, "planeter-web"));
 }
 
@@ -132,23 +326,7 @@ fn the_shared_language_crate_depends_on_nothing() {
     let path = workspace_root().join("crates/planeter-i18n/Cargo.toml");
     let manifest =
         fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let deps: Vec<&str> = {
-        let mut on = false;
-        let mut out = Vec::new();
-        for line in manifest.lines() {
-            let t = line.trim();
-            if t.starts_with('[') {
-                on = t == "[dependencies]"
-                    || t == "[dev-dependencies]"
-                    || t == "[build-dependencies]";
-                continue;
-            }
-            if on && !t.is_empty() && !t.starts_with('#') {
-                out.push(t);
-            }
-        }
-        out
-    };
+    let deps = declared_deps(&manifest);
     assert!(
         deps.is_empty(),
         "planeter-i18n declares dependencies: {deps:?}"
@@ -240,4 +418,59 @@ fn the_rename_check_finds_a_planted_rename_in_every_form() {
     }
     let clean = "[workspace.package]\nversion = \"1.0.0\"\n# package = \"in a comment\"\n[workspace.dependencies]\nserde = \"1\" # package = no\n";
     assert_eq!(renames(clean), Vec::<(usize, String)>::new());
+}
+
+/// IS-105: every way TOML lets the same dependency be written. The layering, client-stack and language-crate gates all ask `declared_deps`, and
+/// a form it does not see is a form that passes all of them.
+#[test]
+fn a_dependency_is_seen_however_toml_writes_it() {
+    for planted in [
+        // a key in the table: bare, quoted in both ways, dotted
+        "[dependencies]\nplaneter-web = \"1\"\n",
+        "[dependencies]\n\"planeter-web\" = { workspace = true }\n",
+        "[dependencies]\n'planeter-web'.workspace = true\n",
+        "[dependencies]\nplaneter-web . workspace = true\n",
+        // a table of its own
+        "[dependencies.planeter-web]\nworkspace = true\n",
+        "[dependencies.\"planeter-web\"]\nworkspace = true\n",
+        "[ dependencies . planeter-web ] # a comment\nworkspace = true\n",
+        "[target.'cfg(unix)'.dependencies.planeter-web]\nworkspace = true\n",
+        // a dotted key from above the table
+        "dependencies.planeter-web.workspace = true\n[package]\nname = \"x\"\n",
+        "dependencies . \"planeter-web\" = \"1\"\n",
+        "[target.'cfg(unix)']\ndependencies.planeter-web = \"1\"\n",
+        // an inline table
+        "dependencies = { serde = \"1\", planeter-web = \"1\" }\n",
+        "target = { 'cfg(unix)' = { dependencies = { planeter-web = \"1\" } } }\n",
+        // the other dependency tables, and an escaped quote in a target's name
+        "[dev-dependencies]\nplaneter-web = \"1\"\n",
+        "[build-dependencies.planeter-web]\nversion = \"1\"\n",
+        "[target.\"cfg(target_os = \\\"linux\\\")\".dependencies]\nplaneter-web = \"1\"\n",
+        // after values that hold brackets, quotes and `#`
+        "[package]\ndescription = \"\"\"\n[dependencies]\n\"quoted\"\"\"\"\nkeywords = [\n  \"a]\", # ]\n  '#',\n]\n[dependencies]\nplaneter-web = \"1\"\n",
+    ] {
+        assert_eq!(
+            declared_deps(planted)
+                .iter()
+                .filter(|d| *d != "serde")
+                .collect::<Vec<_>>(),
+            ["planeter-web"],
+            "{planted}"
+        );
+        assert!(declares_dep_on(planted, "planeter-web"), "{planted}");
+    }
+    for clean in [
+        "[dependencies]\nplaneter-webhook = \"1\"\n",
+        "[dependencies]\n# planeter-web = \"1\"\nserde = { version = \"1\", features = [\"planeter-web\"] } # planeter-web\n",
+        "[package]\ndescription = \"\"\"\n[dependencies]\nplaneter-web = \"1\"\n\"\"\"\n",
+        "[features]\nplaneter-web = []\n",
+    ] {
+        assert!(!declares_dep_on(clean, "planeter-web"), "{clean}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "an escaped dependency name")]
+fn a_dependency_name_written_with_an_escape_fails_the_gate() {
+    declared_deps("[dependencies]\n\"planeter\\u002dweb\" = \"1\"\n");
 }
