@@ -14,7 +14,8 @@ pub enum PrikkError {
     ///
     /// `refusal` is the `refusal` id of the **`refusal-v1` document** prikk printed on stdout, when it printed one (prikk 0.60.0: every command
     /// with a JSON form refuses with one, exit 1; before it only some did): `None` for a failure with no such document. **Read the id, not the
-    /// words** where a decision depends on it ([`PrikkError::is_lock_conflict`]); `stderr` stays for people and for the versions that print no document.
+    /// words** where a decision depends on it (the one exception, which reads both, is [`PrikkError::is_lock_conflict`]); `stderr` stays for people and
+    /// for the calls that print no document.
     Command {
         code: Option<i32>,
         stderr: String,
@@ -42,13 +43,17 @@ pub enum PrikkError {
 }
 
 impl PrikkError {
-    /// Whether prikk refused because **another process holds the repository's lock** (`lock-conflict`): nothing was done, and the caller may try
-    /// again. **The id is read when prikk printed a `refusal-v1` document** (0.60.0 promises `lock-conflict`; the words are prose and are not
-    /// promised); **the words "lock conflict" on stderr of an exit 1 are the fallback** for a call that printed no document.
+    /// Whether prikk refused because **another process holds the repository's lock**: nothing was done, and the caller may try again. It is so for
+    /// an exit 1 **whose `refusal-v1` document carries the id `lock-conflict`, or whose stderr says "lock conflict"**, whatever id the document has
+    /// and also when there is no document. Both are needed:
     ///
-    /// Note that prikk prints the document **only when asked for JSON** (`--format json`): a driver call in text form (`sync accept FILE`) carries
-    /// no id **on any prikk version, 0.60.0 too** (measured, item 6 of the prikk 0.60.0 compat review), and then the words are all there is. So the
-    /// fallback stays with the floor at 0.60.0.
+    /// * the id is what prikk promises (0.60.0); its words are prose;
+    /// * **prikk 0.60.0 to 0.63.0 answer `archive import` over a held lock with the id `refused`** and say "lock conflict" only in words (a defect
+    ///   of theirs; a fix is planned for 0.64.0). Reading the id alone would take that for a refusal of the archive;
+    /// * prikk prints the document **only when asked for JSON** (`--format json`): a call in text form (`sync accept FILE`) carries no id on any
+    ///   prikk version, and then the words are all there is.
+    ///
+    /// So the words stay, also after the floor moves past the defect, for as long as a call is made in text form.
     pub fn is_lock_conflict(&self) -> bool {
         match self {
             PrikkError::Command {

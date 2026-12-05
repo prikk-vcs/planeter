@@ -1,6 +1,7 @@
 //! prikk 0.60.0 promises the id `lock-conflict` in the `refusal-v1` document it prints on stdout when it refuses (`details: {holder_pid}` when it
-//! read a pid); its prose is not promised. The driver reads the id **when there is a document** and keeps the words "lock conflict" on stderr as the
-//! fallback for a call that prints none. One test per source, with a stand-in `prikk` that prints what prikk prints in each case.
+//! read a pid); its prose is not promised. The driver takes **the id or the words "lock conflict" on stderr**: the words cover a call that prints no
+//! document, and `archive import`, which answers `refused` up to prikk 0.63.0. One test per source, with a stand-in `prikk` that prints what prikk
+//! prints in each case.
 //! (prikk prints the document only for a call that asks for JSON; the driver's text-form `sync accept` therefore still reads the words, on 0.60.0 too.)
 
 use std::path::{Path, PathBuf};
@@ -53,6 +54,28 @@ fn the_id_in_the_document_is_a_lock_conflict_though_the_words_are_not_there() {
             assert_eq!(refusal.as_deref(), Some("lock-conflict"));
             assert!(!stderr.contains("lock conflict"));
         }
+        other => panic!("{other:?}"),
+    }
+    assert!(e.is_lock_conflict());
+}
+
+/// IS-104: **what `archive import` answers over a held lock from prikk 0.60.0 to 0.63.0** (measured on 0.63.0): the id is `refused`, and only the
+/// words say it is the lock. It is a lock conflict all the same; reading the id alone, or the words only where there is no document, would call it
+/// a refusal of the archive.
+#[test]
+fn a_refused_document_whose_words_say_lock_conflict_is_a_lock_conflict() {
+    let (base, bin) = standin(
+        "refused-words",
+        r#"printf '%s\n' '{"schema_version": "refusal-v1", "command": "archive-import", "refusal": "refused", "reason": null, "message": "lock conflict: container:object-store lock already exists: /x -- its holder, pid 4242, appears to be running", "details": null}'
+echo 'error: lock conflict: container:object-store lock already exists: /x -- its holder, pid 4242, appears to be running' >&2
+exit 1"#,
+    );
+    let e = CliPrikkRepo::with_binary(&base, &bin)
+        .with_sandbox(planeter_prikk::Sandbox::Unconfined)
+        .archive_import(Path::new("/x"), false)
+        .expect_err("the stand-in refuses");
+    match &e {
+        PrikkError::Command { refusal, .. } => assert_eq!(refusal.as_deref(), Some("refused")),
         other => panic!("{other:?}"),
     }
     assert!(e.is_lock_conflict());
