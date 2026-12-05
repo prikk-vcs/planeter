@@ -4,7 +4,7 @@ A repository **trusts** a set of maintainer keys. Every change in its history ha
 
 ## Where you see whether a repository passed its check
 
-**Only the repository, history and verification pages, and the API's `verify`, say whether the repository passed its check.** The file, folder and branch pages, the API's `tree`, `refs` and `file`, and the raw files on the content address show content without saying, so a repository that fails its check is still readable there.
+**Only the repository, history and verification pages, and the API's `verify`, say whether the repository passed its check.** The file, folder and branch pages, the API's `tree`, `refs` and `file`, and the raw files on the content address show content without saying, so a repository that fails its check is still readable there. The fetch route also still gives a **bundle** of such a repository (the archive is refused), and a revision's artifact can still be downloaded.
 
 ## For a maintainer
 
