@@ -899,5 +899,10 @@ fn the_readme_no_longer_lists_what_exists_as_not_yet_and_still_lists_what_does_n
         !not_yet.contains("accounts and sign-in management (RFC 014, planned)"),
         "{not_yet}"
     );
-    assert!(not_yet.contains("self-service pages"), "{not_yet}");
+    // 0.12.0 built the pages a person looks after their own access on (RFC 014 step 2); step 3 and tokens for chosen repositories are not built
+    assert!(!not_yet.contains("self-service pages"), "{not_yet}");
+    for missing in ["tokens limited to chosen repositories", "provisioning"] {
+        assert!(not_yet.contains(missing), "{missing}: {not_yet}");
+    }
+    assert!(readme.contains("**Your account** (RFC 014 step 2"));
 }
