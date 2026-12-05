@@ -2,6 +2,10 @@
 
 A repository **trusts** a set of maintainer keys. Every change in its history has to be signed by one of them, and `prikk verify` judges the **whole history** against the keys the repository trusts *now*. This page says what a trusted key is, where to read the list, what a maintainer can do about their keys and what nobody can do yet, and — for the person who runs the server — the one command that adds a key. The decisions are in `rfcs/accepted/013-maintainer-keys.md`; the facts about prikk are the ledger's PK-90 to PK-93 (`docs/src/planeter-prikk-dependency-ledger.md`). planeter **holds no key and signs nothing**; it only keeps the list prikk keeps.
 
+## Where you see whether a repository passed its check
+
+**Only the repository, history and verification pages, and the API's `verify`, say whether the repository passed its check.** The file, folder and branch pages, the API's `tree`, `refs` and `file`, and the raw files on the content address show content without saying, so a repository that fails its check is still readable there.
+
 ## For a maintainer
 
 ### What you can read
