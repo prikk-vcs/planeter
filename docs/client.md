@@ -197,8 +197,8 @@ and `go` are not needed. The runners carry them anyway; a clean checkout on a ma
 HTTP and TLS stack (a test in `tools/boundary-check` keeps it so).
 
 **What CI covers.** The `client` job builds the program and runs `cargo test -p planeter-client` on `ubuntu-24.04`, `macos-15` and
-`windows-2025`, after installing prikk 0.63.0 (the floor) from the project's release assets, pinned by version and checked against the release's
-own `.sha256` (prikk publishes Linux, macOS arm64 and Windows x86_64 builds). Which tests run where:
+`windows-2025`, after installing prikk 0.63.0 (the floor) from the project's release assets, pinned by version and checked against the expected SHA-256 the
+repository holds (`prikk.sha256`; prikk publishes Linux, macOS arm64 and Windows x86_64 builds). Which tests run where:
 
 | Tests | Linux | macOS | Windows |
 |---|---|---|---|

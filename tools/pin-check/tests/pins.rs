@@ -1635,3 +1635,414 @@ fn a_members_own_version_path_or_git_is_refused_in_every_kind_of_table() {
         );
     }
 }
+
+// ------------------------------------------------------------------------------------------- the prikk binary (IS-102)
+
+/// A workflow as ours installs prikk: one step with a target and a `.tar.gz`, one with a target and an extension per system.
+const PRIKK_WF: &str = r#"name: t
+on: push
+env:
+  PRIKK_VERSION: "0.63.0"
+jobs:
+  j:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install prikk
+        run: |
+          set -euo pipefail
+          T=x86_64-unknown-linux-gnu
+          curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz"
+          want="$(tr -d '\r' < "$GITHUB_WORKSPACE/prikk.sha256" | grep -F "  prikk-${T}.tar.gz")"
+          echo "$want"
+          echo "$want" | sha256sum -c -
+          tar -xzf "prikk-${T}.tar.gz"
+      - name: Install prikk everywhere
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            macOS) T=aarch64-apple-darwin; EXT=tar.gz ;;
+            Windows) T=x86_64-pc-windows-msvc; EXT=zip ;;
+          esac
+          curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.${EXT}"
+          want="$(tr -d '\r' < "$GITHUB_WORKSPACE/prikk.sha256" | grep -F "  prikk-${T}.${EXT}")"
+          if command -v sha256sum >/dev/null 2>&1; then echo "$want" | sha256sum -c -; else echo "$want" | shasum -a 256 -c -; fi
+          tar -xzf "prikk-${T}.${EXT}"
+"#;
+
+fn prikk_dockerfile() -> String {
+    format!(
+        r#"FROM debian:trixie-slim@{DIGEST}
+ARG PRIKK_VERSION=0.63.0
+COPY prikk.sha256 /tmp/prikk.sha256
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) T=x86_64-unknown-linux-gnu ;; \
+      arm64) T=aarch64-unknown-linux-gnu ;; \
+    esac; \
+    cd /tmp; \
+    curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${{PRIKK_VERSION}}/prikk-${{T}}.tar.gz"; \
+    want="$(grep -F "  prikk-${{T}}.tar.gz" /tmp/prikk.sha256)"; \
+    echo "$want" | sha256sum -c -; \
+    tar -xzf "prikk-${{T}}.tar.gz" -C /usr/local/bin prikk
+"#
+    )
+}
+
+fn prikk_sums() -> String {
+    let value = "0".repeat(64);
+    [
+        "x86_64-unknown-linux-gnu.tar.gz",
+        "aarch64-unknown-linux-gnu.tar.gz",
+        "aarch64-apple-darwin.tar.gz",
+        "x86_64-pc-windows-msvc.zip",
+    ]
+    .iter()
+    .fold("# the values\n# prikk 0.63.0\n".to_owned(), |all, a| {
+        format!("{all}{value}  prikk-{a}\n")
+    })
+}
+
+fn prikk_run(name: &str, wf: &str, df: &str, sums: Option<&str>) -> (i32, String) {
+    let mut files = vec![(".github/workflows/ci.yml", wf), ("Dockerfile", df)];
+    if let Some(sums) = sums {
+        files.push(("prikk.sha256", sums));
+    }
+    run(&fixture(name, &files))
+}
+
+/// `text` with `old` replaced, once at least: a planting that changes nothing proves nothing.
+fn planted(text: &str, old: &str, new: &str) -> String {
+    assert!(text.contains(old), "{old:?}");
+    text.replacen(old, new, 1)
+}
+
+#[test]
+fn a_prikk_download_checked_against_the_trees_value_passes() {
+    let (code, text) = prikk_run(
+        "prikk-ok",
+        PRIKK_WF,
+        &prikk_dockerfile(),
+        Some(&prikk_sums()),
+    );
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+fn a_download_of_prikk_that_is_not_checked_is_refused() {
+    let df = prikk_dockerfile();
+    let check = "          echo \"$want\" | sha256sum -c -\n";
+    let select = "          want=\"$(tr -d '\\r' < \"$GITHUB_WORKSPACE/prikk.sha256\" | grep -F \"  prikk-${T}.tar.gz\")\"\n";
+    let workflows = [
+        ("no-check", planted(PRIKK_WF, check, "")),
+        (
+            "upstreams-own",
+            planted(
+                PRIKK_WF,
+                check,
+                "          sha256sum -c \"prikk-${T}.tar.gz.sha256\"\n",
+            ),
+        ),
+        (
+            "or-true",
+            planted(
+                PRIKK_WF,
+                check,
+                "          echo \"$want\" | sha256sum -c - || true\n",
+            ),
+        ),
+        (
+            "and",
+            planted(
+                PRIKK_WF,
+                check,
+                "          echo \"$want\" | sha256sum -c - && echo fine\n",
+            ),
+        ),
+        (
+            "piped",
+            planted(
+                PRIKK_WF,
+                check,
+                "          echo \"$want\" | sha256sum -c - | cat\n",
+            ),
+        ),
+        (
+            "in-an-if",
+            planted(
+                PRIKK_WF,
+                check,
+                "          if echo \"$want\" | sha256sum -c -; then :; fi\n",
+            ),
+        ),
+        (
+            "negated",
+            planted(
+                PRIKK_WF,
+                check,
+                "          ! echo \"$want\" | sha256sum -c -\n",
+            ),
+        ),
+        (
+            "after-tar",
+            planted(
+                &planted(PRIKK_WF, check, ""),
+                "          tar -xzf \"prikk-${T}.tar.gz\"\n",
+                &format!("          tar -xzf \"prikk-${{T}}.tar.gz\"\n{check}"),
+            ),
+        ),
+        (
+            "no-set-e",
+            planted(
+                PRIKK_WF,
+                "          set -euo pipefail\n",
+                "          set -uo pipefail\n",
+            ),
+        ),
+        (
+            "set-plus-e",
+            planted(PRIKK_WF, check, &format!("          set +e\n{check}")),
+        ),
+        (
+            "want-again",
+            planted(
+                PRIKK_WF,
+                check,
+                &format!("          want=\"other\"\n{check}"),
+            ),
+        ),
+        (
+            "other-archive",
+            planted(
+                PRIKK_WF,
+                "grep -F \"  prikk-${T}.tar.gz\"",
+                "grep -F \"  prikk-other.tar.gz\"",
+            ),
+        ),
+        (
+            "other-list",
+            planted(
+                PRIKK_WF,
+                "\"$GITHUB_WORKSPACE/prikk.sha256\"",
+                "\"$RUNNER_TEMP/prikk.sha256\"",
+            ),
+        ),
+        (
+            "no-selection",
+            planted(
+                PRIKK_WF,
+                select,
+                "          want=\"$(cat prikk-${T}.tar.gz.sha256)\"\n",
+            ),
+        ),
+    ];
+    for (name, wf) in workflows {
+        let (code, text) = prikk_run(&format!("prikk-{name}"), &wf, &df, Some(&prikk_sums()));
+        assert_eq!(code, 1, "{name}: {text}");
+        assert!(
+            text.contains(
+                ".github/workflows/ci.yml:13: the download of prikk-${T}.tar.gz is not checked"
+            ),
+            "{name}: {text}"
+        );
+    }
+    // other ways of fetching it
+    let url = "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz\"\n";
+    let fetched_otherwise = [
+        (
+            "literal-version",
+            planted(
+                PRIKK_WF,
+                url,
+                "https://github.com/prikk-vcs/prikk/releases/download/0.62.0/prikk-${T}.tar.gz\"\n",
+            ),
+        ),
+        (
+            "latest",
+            planted(
+                PRIKK_WF,
+                url,
+                "https://github.com/prikk-vcs/prikk/releases/latest/download/prikk-${T}.tar.gz\"\n",
+            ),
+        ),
+        (
+            "gh",
+            planted(
+                PRIKK_WF,
+                check,
+                &format!("{check}          gh release download --repo prikk-vcs/prikk\n"),
+            ),
+        ),
+        (
+            "their-checksum",
+            planted(
+                PRIKK_WF,
+                check,
+                &format!(
+                    "{check}          curl -fsSLO \"https://github.com/prikk-vcs/prikk/releases/download/${{PRIKK_VERSION}}/prikk-${{T}}.tar.gz.sha256\"\n"
+                ),
+            ),
+        ),
+        (
+            "installer",
+            planted(
+                PRIKK_WF,
+                check,
+                &format!(
+                    "{check}          curl -fsSL https://raw.githubusercontent.com/prikk-vcs/prikk/main/install.sh | sh\n"
+                ),
+            ),
+        ),
+    ];
+    for (name, wf) in fetched_otherwise {
+        let (code, text) = prikk_run(&format!("prikk-{name}"), &wf, &df, Some(&prikk_sums()));
+        assert_eq!(code, 1, "{name}: {text}");
+        assert!(
+            text.contains("prikk is fetched only by `curl` of a release archive"),
+            "{name}: {text}"
+        );
+    }
+    let wf = planted(
+        PRIKK_WF,
+        "env:\n",
+        "env:\n  PRIKK_URL: https://github.com/prikk-vcs/prikk/releases\n",
+    );
+    let (code, text) = prikk_run("prikk-outside", &wf, &df, Some(&prikk_sums()));
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains("ci.yml:4: prikk's repository is named outside a step"),
+        "{text}"
+    );
+    // the Dockerfile
+    for (name, planted_df, needle) in [
+        (
+            "df-no-check",
+            planted(&df, "    echo \"$want\" | sha256sum -c -; \\\n", ""),
+            "is not checked",
+        ),
+        (
+            "df-or-true",
+            planted(&df, "sha256sum -c -; \\", "sha256sum -c - || true; \\"),
+            "is not checked",
+        ),
+        (
+            "df-no-set-e",
+            planted(&df, "RUN set -eu; \\", "RUN set -u; \\"),
+            "is not checked",
+        ),
+        (
+            "df-no-copy",
+            planted(&df, "COPY prikk.sha256 /tmp/prikk.sha256\n", ""),
+            "the list is not in the image",
+        ),
+        (
+            "df-written-over",
+            planted(
+                &df,
+                "    cd /tmp; \\\n",
+                "    cd /tmp; \\\n    curl -o /tmp/prikk.sha256 https://example.invalid/x; \\\n",
+            ),
+            "something is written over",
+        ),
+    ] {
+        let (code, text) = prikk_run(
+            &format!("prikk-{name}"),
+            PRIKK_WF,
+            &planted_df,
+            Some(&prikk_sums()),
+        );
+        assert_eq!(code, 1, "{name}: {text}");
+        assert!(text.contains(needle), "{name}: {text}");
+    }
+}
+
+#[test]
+fn every_archive_a_download_can_fetch_has_a_value() {
+    let df = prikk_dockerfile();
+    for (archive, file) in [
+        ("prikk-x86_64-unknown-linux-gnu.tar.gz", "ci.yml"),
+        ("prikk-aarch64-unknown-linux-gnu.tar.gz", "Dockerfile"),
+        ("prikk-aarch64-apple-darwin.tar.gz", "ci.yml"),
+        ("prikk-x86_64-pc-windows-msvc.zip", "ci.yml"),
+    ] {
+        let sums: String = prikk_sums()
+            .lines()
+            .filter(|l| !l.ends_with(archive))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let (code, text) = prikk_run(
+            &format!("prikk-without-{archive}"),
+            PRIKK_WF,
+            &df,
+            Some(&sums),
+        );
+        assert_eq!(code, 1, "{archive}: {text}");
+        assert!(
+            text.contains(&format!("prikk.sha256 has no value for {archive}")),
+            "{text}"
+        );
+        assert!(text.contains(file), "{archive}: {text}");
+    }
+    let (code, text) = prikk_run("prikk-no-list", PRIKK_WF, &df, None);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("prikk.sha256 is missing"), "{text}");
+    let wf = planted(
+        PRIKK_WF,
+        "          T=x86_64-unknown-linux-gnu\n",
+        "          T=\"$(uname -m)\"\n",
+    );
+    let (code, text) = prikk_run("prikk-no-target", &wf, &df, Some(&prikk_sums()));
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains("cannot tell which archives prikk-${T}.tar.gz names"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_list_is_for_the_prikk_version_in_use() {
+    let df = prikk_dockerfile();
+    let old = planted(&prikk_sums(), "# prikk 0.63.0", "# prikk 0.62.0");
+    let (code, text) = prikk_run("prikk-old-list", PRIKK_WF, &df, Some(&old));
+    assert_eq!(code, 1, "{text}");
+    for needle in [
+        "prikk.sha256:2: the values are for prikk 0.62.0, and .github/workflows/ci.yml:4 names PRIKK_VERSION 0.63.0",
+        "Dockerfile:2 names PRIKK_VERSION 0.63.0",
+    ] {
+        assert!(text.contains(needle), "{needle}: {text}");
+    }
+    let value = "0".repeat(64);
+    for (name, sums, needle) in [
+        (
+            "no-version",
+            planted(&prikk_sums(), "# prikk 0.63.0\n", ""),
+            "0 `# prikk X.Y.Z` lines",
+        ),
+        (
+            "two-versions",
+            planted(
+                &prikk_sums(),
+                "# prikk 0.63.0\n",
+                "# prikk 0.63.0\n# prikk 0.63.0\n",
+            ),
+            "2 `# prikk X.Y.Z` lines",
+        ),
+        (
+            "short",
+            planted(&prikk_sums(), &value, "abc"),
+            "not `<64 lowercase hex>",
+        ),
+        (
+            "twice",
+            format!(
+                "{}{value}  prikk-x86_64-pc-windows-msvc.zip\n",
+                prikk_sums()
+            ),
+            "has two values",
+        ),
+    ] {
+        let (code, text) = prikk_run(&format!("prikk-{name}"), PRIKK_WF, &df, Some(&sums));
+        assert_eq!(code, 1, "{name}: {text}");
+        assert!(text.contains(needle), "{name}: {text}");
+    }
+}

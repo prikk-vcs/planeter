@@ -21,8 +21,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && prlimit --version
 
-# prikk: the exact release asset for this architecture, checksum-verified against the release's own
-# .sha256 file before extraction.
+# prikk: the exact release asset for this architecture, checked against the expected value the tree holds (prikk.sha256, IS-102) before
+# extraction. The `.sha256` published beside the asset is not asked: it finds a damaged download, not a replaced one.
+COPY prikk.sha256 /tmp/prikk.sha256
 RUN set -eu; \
     case "$TARGETARCH" in \
       amd64) T=x86_64-unknown-linux-gnu ;; \
@@ -31,10 +32,10 @@ RUN set -eu; \
     esac; \
     cd /tmp; \
     curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz"; \
-    curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz.sha256"; \
-    sha256sum -c "prikk-${T}.tar.gz.sha256"; \
+    want="$(grep -F "  prikk-${T}.tar.gz" /tmp/prikk.sha256)"; \
+    echo "$want" | sha256sum -c -; \
     tar -xzf "prikk-${T}.tar.gz" -C /usr/local/bin prikk; \
-    rm -f "prikk-${T}.tar.gz" "prikk-${T}.tar.gz.sha256"; \
+    rm -f "prikk-${T}.tar.gz" prikk.sha256; \
     prikk --version
 
 COPY ctx/${TARGETARCH}/planeter /usr/local/bin/planeter

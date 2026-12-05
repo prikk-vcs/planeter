@@ -45,7 +45,8 @@ every prikk release.
 4. **Decide the floor.** Bump `MIN_PRIKK_VERSION` only when the release carries a verb planeter needs
    or a security/correctness fix that matters to a forge (0.44.0's import corruption fix and 0.46.0's
    read verbs did; a release that changes nothing planeter reads does not). The three floors move
-   together: `cli.rs`, `release.yml`, `Dockerfile`; every "≥ x.y.z" mention follows (README, RELEASING,
+   together: `cli.rs`, `release.yml`, `ci.yml`, `Dockerfile`, with the new archives' values in `prikk.sha256`
+   (`docs/dependency-policy.md`, "The prikk archives"); every "≥ x.y.z" mention follows (README, RELEASING,
    ROADMAP, STATUS). A floor bump is release-relevant: say so in the review request; the owner decides
    the version.
 5. **Record**: ledger version bump with the outcome per affected row; STATUS "pending upstream" table

@@ -62,6 +62,13 @@
 //!   of its own, in whatever TOML form it is written. A dependency is declared once, in the root's `[workspace.dependencies]`, and a member says
 //!   `workspace = true`.
 //!
+//! - a prikk binary that is not checked against the tree's own value (IS-102). `prikk.sha256`, at the root, holds the expected SHA-256 of every
+//!   prikk archive a workflow or a Dockerfile downloads, and says for which version (`# prikk X.Y.Z`). It fails on: any mention of
+//!   `prikk-vcs/prikk` that is not `curl` of a release archive of `${PRIKK_VERSION}`; a download whose step (or `RUN`) does not then check it in
+//!   the one closed form, `want="$(… grep -F "  <archive>" …prikk.sha256)"` followed by `echo "$want" | sha256sum -c -` (or `shasum -a 256 -c -`),
+//!   under `set -e`, without `||`, before anything is unpacked; an archive (each `T=` target, with its `EXT=`) with no value in the list; and a
+//!   list made for another version than the `PRIKK_VERSION` of any workflow or Dockerfile.
+//!
 //! It has no allow-list. It reads text only, so it understands the shapes this repository uses, and
 //! says so: `cargo install` is read only in the closed form above, and the tools' own dependencies are
 //! covered by `--locked` (the tool's own `Cargo.lock`), not by this check.
@@ -109,7 +116,7 @@ impl fmt::Display for Report {
     }
 }
 
-/// Scan `root` for workflows, Dockerfiles and toolchain files.
+/// Scan `root` for workflows, Dockerfiles, toolchain files and manifests, and `prikk.sha256`.
 pub fn check(root: &Path) -> io::Result<Report> {
     if !root.is_dir() {
         return Err(io::Error::new(
@@ -126,6 +133,7 @@ pub fn check(root: &Path) -> io::Result<Report> {
         findings: Vec::new(),
     };
     let mut workflows: Vec<PathBuf> = Vec::new();
+    let mut dockerfiles: Vec<PathBuf> = Vec::new();
     for rel in files {
         let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         let rel_str = rel
@@ -148,6 +156,9 @@ pub fn check(root: &Path) -> io::Result<Report> {
         report.files_scanned += 1;
         if is_workflow {
             workflows.push(rel.clone());
+        }
+        if is_docker {
+            dockerfiles.push(rel.clone());
         }
         let found = if is_workflow {
             let mut hits = scan_workflow(&text);
@@ -185,6 +196,9 @@ pub fn check(root: &Path) -> io::Result<Report> {
     report
         .findings
         .extend(tool_version_disagreements(root, &workflows)?);
+    report
+        .findings
+        .extend(prikk_pins(root, &workflows, &dockerfiles)?);
     report.findings.sort();
     Ok(report)
 }
@@ -513,6 +527,332 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Where the expected SHA-256 of every prikk archive stands (IS-102).
+const PRIKK_SUMS: &str = "prikk.sha256";
+/// Any command that names prikk's repository.
+const PRIKK_REPOSITORY: &str = "prikk-vcs/prikk";
+/// The one way prikk is fetched: a release archive of the version the workflows and the Dockerfile name.
+const PRIKK_DOWNLOAD: &str =
+    "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/";
+
+/// One workflow step or Dockerfile instruction: its lines, with their numbers.
+type Unit = Vec<(usize, String)>;
+
+/// The instructions of a Dockerfile (a line ending in `\` goes on), comments and blank lines left out.
+fn instructions_of(text: &str) -> Vec<Unit> {
+    let mut out: Vec<Unit> = Vec::new();
+    let mut goes_on = false;
+    for (i, line) in text.lines().enumerate() {
+        let code = strip_comment(line).trim();
+        if code.is_empty() {
+            continue;
+        }
+        if !goes_on {
+            out.push(Vec::new());
+        }
+        goes_on = code.ends_with('\\');
+        if let Some(unit) = out.last_mut() {
+            unit.push((i + 1, code.to_owned()));
+        }
+    }
+    out
+}
+
+/// `prikk.sha256`: the version it was made for and the archives it names; and what is wrong with it.
+fn read_prikk_sums(text: &str) -> (Vec<(usize, String)>, Vec<String>, Hits) {
+    let (mut versions, mut names, mut hits) = (Vec::new(), Vec::<String>::new(), Hits::new());
+    for (i, line) in text.lines().enumerate() {
+        let n = i + 1;
+        if let Some(v) = line.strip_prefix("# prikk ")
+            && is_semver(v.trim())
+        {
+            versions.push((n, v.trim().to_owned()));
+            continue;
+        }
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let entry = line.split_once("  ").filter(|(sum, name)| {
+            is_hex(sum, 64)
+                && name.starts_with("prikk-")
+                && (name.ends_with(".tar.gz") || name.ends_with(".zip"))
+                && !name.contains(char::is_whitespace)
+        });
+        match entry {
+            Some((_, name)) if names.iter().any(|x| x == name) => {
+                hits.push((n, format!("{name} has two values (IS-102)")));
+            }
+            Some((_, name)) => names.push(name.to_owned()),
+            None => hits.push((
+                n,
+                "not `<64 lowercase hex>  prikk-<target>.tar.gz|zip`, a `# prikk X.Y.Z` line or a comment (IS-102)".to_owned(),
+            )),
+        }
+    }
+    if versions.len() != 1 {
+        hits.push((
+            1,
+            format!(
+                "{} `# prikk X.Y.Z` lines: one says which version the values are for (IS-102)",
+                versions.len()
+            ),
+        ));
+    }
+    (versions, names, hits)
+}
+
+/// The value of `NAME=` among the words of a shell line, when it is written out.
+fn assigned<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    line.split(|c: char| c.is_whitespace() || c == ';')
+        .find_map(|w| w.strip_prefix(name)?.strip_prefix('='))
+        .map(|v| v.trim_matches(['"', '\'']))
+        .filter(|v| !v.is_empty() && !v.contains('$'))
+}
+
+/// The archives a download of `asset` (as written, `prikk-${T}.${EXT}`) can fetch in this unit, each with the line that chose it.
+/// `None`: the unit does not say which.
+fn archives_of(unit: &Unit, asset: &str, at: usize) -> Option<Vec<(usize, String)>> {
+    if !asset.contains('$') {
+        return Some(vec![(at, asset.to_owned())]);
+    }
+    let mut out = Vec::new();
+    for (n, line) in unit {
+        let Some(target) = assigned(line, "T") else {
+            continue;
+        };
+        let mut name = asset.replace("${T}", target);
+        if let Some(ext) = assigned(line, "EXT") {
+            name = name.replace("${EXT}", ext);
+        }
+        if name.contains('$') {
+            return None;
+        }
+        out.push((*n, name));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `true` when every command of the line that checks `$want` lets its failure through: it stands first, or after `;`, `then` or `else`, and
+/// nothing but `;` (or the line's end) follows it. Behind `||`, `&&`, `|`, `if` or `!` a mismatch would not stop the step.
+fn checks_want(line: &str) -> bool {
+    let mut found = 0;
+    let forms = [
+        "echo \"$want\" | sha256sum -c -",
+        "echo \"$want\" | shasum -a 256 -c -",
+    ];
+    for form in forms {
+        for (at, _) in line.match_indices(form) {
+            let before = line[..at].trim_end();
+            let after = line[at + form.len()..].trim_start();
+            let first = before.is_empty()
+                || before.ends_with(';')
+                || before.ends_with("then")
+                || before.ends_with("else");
+            if !(first && (after.is_empty() || after.starts_with(';') || after == "\\")) {
+                return false;
+            }
+            found += 1;
+        }
+    }
+    found > 0 && !line.contains("||") && !line.contains("&&")
+}
+
+/// The downloads of prikk in one step or `RUN`: each checked here, in the closed form, before anything is unpacked; and every archive it can
+/// fetch is one the list has a value for. `list_path` is how this file names the list.
+fn scan_prikk_downloads(unit: &Unit, list_path: &str, names: Option<&[String]>) -> Hits {
+    let mut hits = Hits::new();
+    let mut downloads: Vec<(usize, usize, String)> = Vec::new(); // (index in the unit, line, archive as written)
+    for (i, (n, line)) in unit.iter().enumerate() {
+        if !line.contains(PRIKK_REPOSITORY) {
+            continue;
+        }
+        let asset = line
+            .split_once(PRIKK_DOWNLOAD)
+            .map(|(_, rest)| rest.split(['"', '\'', ' ', ';']).next().unwrap_or(""))
+            .filter(|a| {
+                a.starts_with("prikk-")
+                    && [".tar.gz", ".zip", ".${EXT}"]
+                        .iter()
+                        .any(|e| a.ends_with(e))
+            });
+        match asset {
+            Some(a) if line.contains("curl ") && line.matches(PRIKK_REPOSITORY).count() == 1 => {
+                downloads.push((i, *n, a.to_owned()));
+            }
+            _ => hits.push((
+                *n,
+                format!("prikk is fetched only by `curl` of a release archive under {PRIKK_DOWNLOAD} (IS-102)"),
+            )),
+        }
+    }
+    if downloads.is_empty() {
+        return hits;
+    }
+    // the line from which a failure stops the step
+    let stops_from = unit
+        .iter()
+        .position(|(_, l)| {
+            l.strip_prefix("RUN ")
+                .unwrap_or(l)
+                .trim_start()
+                .starts_with("set -e")
+        })
+        .filter(|_| !unit.iter().any(|(_, l)| l.contains("set +e")));
+    let unpacks = |l: &str| {
+        ["tar -x", "tar --extract", "Expand-Archive", "unzip "]
+            .iter()
+            .any(|u| l.contains(u))
+    };
+    for (at, n, asset) in downloads {
+        let selects = format!("grep -F \"  {asset}\"");
+        let selected = unit.iter().enumerate().skip(at + 1).find(|(_, (_, l))| {
+            l.starts_with("want=\"$(")
+                && l.contains(&selects)
+                && l.contains(list_path)
+                && !l.contains("||")
+                && !l.contains("&&")
+        });
+        let checked = selected.and_then(|(s, _)| {
+            unit.iter()
+                .enumerate()
+                .skip(s + 1)
+                .take_while(|(_, (_, l))| !l.starts_with("want="))
+                .find(|(_, (_, l))| checks_want(l))
+        });
+        let unpacked_first = unit
+            .iter()
+            .position(|(_, l)| unpacks(l))
+            .is_some_and(|u| checked.is_none_or(|(c, _)| u < c));
+        if checked.is_none_or(|(c, _)| stops_from.is_none_or(|e| e >= c)) || unpacked_first {
+            hits.push((
+                n,
+                format!(
+                    "the download of {asset} is not checked against the tree's value before it is used: under `set -e`, `want=\"$(… grep -F \"  {asset}\" … {list_path})\"`, then `echo \"$want\" | sha256sum -c -`, before anything is unpacked (IS-102)"
+                ),
+            ));
+        }
+        match (archives_of(unit, &asset, n), names) {
+            (None, _) => hits.push((n, format!("cannot tell which archives {asset} names: each target is written as `T=…` (with `EXT=…` on its line) (IS-102)"))),
+            (Some(_), None) => hits.push((n, format!("{PRIKK_SUMS} is missing: the tree holds the expected value of every prikk archive (IS-102)"))),
+            (Some(archives), Some(names)) => hits.extend(archives.into_iter().filter(|(_, a)| !names.contains(a)).map(
+                |(line, a)| (line, format!("{PRIKK_SUMS} has no value for {a} (IS-102)")),
+            )),
+        }
+    }
+    hits
+}
+
+/// Every download of prikk in the workflows and Dockerfiles, and the list's version against every `PRIKK_VERSION` (IS-102).
+fn prikk_pins(
+    root: &Path,
+    workflows: &[PathBuf],
+    dockerfiles: &[PathBuf],
+) -> io::Result<Vec<Finding>> {
+    let sums = match fs::read_to_string(root.join(PRIKK_SUMS)) {
+        Ok(text) => Some(read_prikk_sums(&text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let names = sums.as_ref().map(|s| s.1.as_slice());
+    let finding = |file: &str, (line, message): (usize, String)| Finding {
+        file: file.to_owned(),
+        line,
+        message,
+    };
+    let mut out: Vec<Finding> = Vec::new();
+    // (file, line, version) of every PRIKK_VERSION declared
+    let mut declared: Vec<(String, usize, String)> = Vec::new();
+    let files = workflows
+        .iter()
+        .map(|f| (f, false))
+        .chain(dockerfiles.iter().map(|f| (f, true)));
+    for (rel, is_docker) in files {
+        let text = fs::read_to_string(root.join(rel))?;
+        let file = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        for (i, line) in text.lines().enumerate() {
+            let version = if is_docker {
+                strip_comment(line)
+                    .trim()
+                    .strip_prefix("ARG PRIKK_VERSION=")
+            } else {
+                value_of(line, "PRIKK_VERSION")
+            };
+            if let Some(v) = version {
+                declared.push((file.clone(), i + 1, v.trim_matches(['"', '\'']).to_owned()));
+            }
+        }
+        let (units, list_path): (Vec<Unit>, String) = if is_docker {
+            (instructions_of(&text), format!("/tmp/{PRIKK_SUMS}"))
+        } else {
+            let units = steps_of(&text)
+                .into_iter()
+                .map(|s| {
+                    s.numbers
+                        .into_iter()
+                        .zip(s.text.lines().map(|l| l.trim().to_owned()))
+                        .collect()
+                })
+                .collect();
+            (units, format!("\"$GITHUB_WORKSPACE/{PRIKK_SUMS}\""))
+        };
+        let in_units: Vec<usize> = units.iter().flatten().map(|(n, _)| *n).collect();
+        for (i, line) in text.lines().enumerate() {
+            if strip_comment(line).contains(PRIKK_REPOSITORY) && !in_units.contains(&(i + 1)) {
+                out.push(finding(&file, (i + 1, "prikk's repository is named outside a step that checks what it downloads (IS-102)".to_owned())));
+            }
+        }
+        // the Dockerfile has the list only if it copied it, and nothing writes over it
+        let copy = format!("COPY {PRIKK_SUMS} /tmp/{PRIKK_SUMS}");
+        let mut copied = false;
+        for unit in &units {
+            let hits = scan_prikk_downloads(unit, &list_path, names);
+            if is_docker {
+                copied |= unit.iter().any(|(_, l)| *l == copy);
+                let writes = unit.iter().find(|(_, l)| {
+                    [
+                        format!("> {list_path}"),
+                        format!(">{list_path}"),
+                        format!("-o {list_path}"),
+                    ]
+                    .iter()
+                    .any(|w| l.contains(w.as_str()))
+                });
+                if let Some((n, _)) = writes {
+                    out.push(finding(
+                        &file,
+                        (
+                            *n,
+                            format!("something is written over {list_path} (IS-102)"),
+                        ),
+                    ));
+                }
+                if let Some((n, _)) = unit.iter().find(|(_, l)| l.contains(PRIKK_DOWNLOAD))
+                    && !copied
+                {
+                    out.push(finding(&file, (*n, format!("the list is not in the image: `{copy}` before this instruction (IS-102)"))));
+                }
+            }
+            out.extend(hits.into_iter().map(|h| finding(&file, h)));
+        }
+    }
+    if let Some((versions, _, hits)) = sums {
+        out.extend(hits.into_iter().map(|h| finding(PRIKK_SUMS, h)));
+        if let [(line, listed)] = versions.as_slice() {
+            out.extend(declared.iter().filter(|d| &d.2 != listed).map(|(file, at, v)| {
+                finding(
+                    PRIKK_SUMS,
+                    (*line, format!("the values are for prikk {listed}, and {file}:{at} names PRIKK_VERSION {v} (IS-102)")),
+                )
+            }));
+        }
+    }
+    Ok(out)
 }
 
 /// `(line number, message)` pairs.
@@ -972,6 +1312,8 @@ struct Step {
     line: usize,
     condition: String,
     text: String,
+    /// The line of the file each line of `text` came from.
+    numbers: Vec<usize>,
 }
 
 /// The steps of every job of a workflow (the repository's shape: jobs at two spaces, `steps:` at four,
@@ -1024,6 +1366,7 @@ fn steps_of(text: &str) -> Vec<Step> {
                     line: i + 1,
                     condition: job_if.clone(),
                     text: String::new(),
+                    numbers: Vec::new(),
                 });
             }
             if let Some(step) = current.as_mut() {
@@ -1034,6 +1377,7 @@ fn steps_of(text: &str) -> Vec<Step> {
                 }
                 step.text.push_str(code);
                 step.text.push('\n');
+                step.numbers.push(i + 1);
             }
         }
         steps.extend(current.take());
@@ -1190,6 +1534,7 @@ fn jobs_of(text: &str) -> Vec<Job> {
                 line: s.line,
                 condition: s.condition.clone(),
                 text: s.text.clone(),
+                numbers: s.numbers.clone(),
             })
             .collect();
         jobs.push(Job {

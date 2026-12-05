@@ -54,7 +54,8 @@ red becomes an issue-register entry. This detects an advisory at the next event,
 ## The build chain is pinned and checked (RFC 010 D-2, D-5)
 
 `tools/floor-check` fails unless `MIN_PRIKK_VERSION`, `PRIKK_VERSION` in `release.yml` and in `ci.yml` (the prikk the client's tests install)
-and `ARG PRIKK_VERSION` in the `Dockerfile` are one `X.Y.Z`. The base image of the `Dockerfile` is `debian:trixie-slim` by digest (D-51), and the
+and `ARG PRIKK_VERSION` in the `Dockerfile` are one `X.Y.Z`. **The prikk binary is pinned by checksum (IS-102):** see "The prikk archives"
+below. The base image of the `Dockerfile` is `debian:trixie-slim` by digest (D-51), and the
 release workflow runs the image and checks the binary's glibc needs against it before any push (`tools/glibc-check`). `tools/pin-check` fails on any workflow `uses:` that
 is not a 40-hex commit SHA, any `image:` or Dockerfile `FROM` without a digest, and any toolchain named by
 channel. It also fails when the `toolchain:` inputs across the workflows are not one and the same version
@@ -76,6 +77,23 @@ that was a tool update that could change a gate's verdict silently, whereas an o
 pins review of each release, with the tool's release notes read, its advisories read, and both versions run against a fresh database. Deliberately
 out of the gate's scope: the content of a named runner image, which GitHub updates in place, and the tools' own dependencies (covered by `--locked`,
 the tool's own lock).
+
+### The prikk archives (IS-102)
+
+`prikk.sha256`, at the repository's root, holds the expected SHA-256 of **every prikk release archive this repository downloads** (Linux x86_64 and
+aarch64, macOS arm64, Windows x86_64) and says for which version (`# prikk X.Y.Z`). `ci.yml` and the `Dockerfile` (and, through the image,
+`release.yml`) check each download against it before unpacking; the `.sha256` published beside the asset is no longer asked, because it finds a
+damaged download and not a replaced one. `pin-check` fails on a download of prikk that is not checked this way, on an archive with no value, and on a
+list made for another version than `PRIKK_VERSION`. The values are in that file and nowhere else.
+
+**When `PRIKK_VERSION` moves, the list moves in the same change.** For each archive: download it, compute `sha256sum`, and compare the result with
+two statements of the release itself, the `.sha256` beside the asset and the asset's `digest` in GitHub's API
+(`gh release view X.Y.Z --repo prikk-vcs/prikk --json assets`). All three must be equal. This is trust on first use: it holds that what we build
+with is what the release carried on the day the values were written, not who built it.
+
+| version | written | how | build attestation |
+|---|---|---|---|
+| 0.63.0 | 2026-12-05 | the four archives downloaded; `sha256sum`, the published `.sha256` and GitHub's asset digest equal for each | **none**: GitHub's attestation API answers 404 for each of the four digests. The release is not marked immutable, so its assets can be replaced |
 
 ### The release chain trusts GitHub-owned actions only (RFC 010 D-11)
 

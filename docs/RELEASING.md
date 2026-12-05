@@ -14,7 +14,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
    planeter-floor-check` and `cargo run --locked -p planeter-pin-check` (RFC 010 D-2, D-5). The
    supply-chain pair may also be run as a checkpoint with the manual `supply-chain.yml` workflow.
    **What CI runs (the `build` job) includes the tests that need prikk**: it installs the pinned prikk (`PRIKK_VERSION`, the floor; the same step and the
-   same checksum check as the `client` job) and runs `cargo test --workspace` with it, so a commit's real-prikk tests (the real-server, kill-point,
+   same check against `prikk.sha256` as the `client` job) and runs `cargo test --workspace` with it, so a commit's real-prikk tests (the real-server, kill-point,
    delivery and creation tests that use no bubblewrap) run on the runner. **CI runs the tests that need bubblewrap too** (RFC 010 Amendment 3):
    the `build` job installs `bubblewrap`, lets `/usr/bin/bwrap` and no other program create the user namespaces that Ubuntu 24.04 otherwise
    withholds (an AppArmor profile), and sets `PLANETER_REQUIRE_SANDBOX`, with which a test that would skip for want of the sandbox fails. CI's
@@ -88,7 +88,8 @@ published until M4. **Tagging and publishing are owner-authorized.**
    only, in two places:** `[workspace.package] version`, and the `version` of each internal crate's entry in `[workspace.dependencies]` (the entries
    with a `path`). No member manifest holds a version (`pin-check` refuses one).
 4. The prikk floor is current: `PRIKK_VERSION` in `release.yml` and `Dockerfile` match
-   `MIN_PRIKK_VERSION` in `crates/planeter-prikk/src/cli.rs` (dependency-ledger PK-26); `floor-check`
+   `MIN_PRIKK_VERSION` in `crates/planeter-prikk/src/cli.rs` (dependency-ledger PK-26), and `prikk.sha256` holds the values of that
+   version's archives (`docs/dependency-policy.md`, "The prikk archives"; `pin-check` holds the version and the downloads); `floor-check`
    enforces the equality, the review of which version is current is yours.
    The declared minimum compiler (`rust-version` in `Cargo.toml`) is the `msrv` job's toolchain in
    `ci.yml` (`pin-check` enforces it); the `msrv` job is green on the release-candidate commit. If a
@@ -169,7 +170,7 @@ organisation's **Packages** → `planeter-rehearsal` → **Package settings** �
 single version there). Nothing in the workflow deletes anything, and nothing here touches the real package
 `planeter`.
 
-**A rehearsal is not run for a change of prikk's version in the release chain** (the `PRIKK_VERSION` of `release.yml`, `ci.yml` and the `Dockerfile`, with its checksum): a rehearsal writes a package and attestations that stay in a public log for ever, and it proves the push, attest and identity steps, which such a change does not touch. **A dry run of `release.yml` from `main` is run once on the candidate** and must be green (its image gate runs `prikk --version` and `planeter --version` inside both architectures' images). A change to an action, the toolchain installation, a pushing or attesting step, the base image, BuildKit or the shape of the `Dockerfile` still needs a rehearsal (RFC 010 D-10).
+**A rehearsal is not run for a change of prikk's version in the release chain** (the `PRIKK_VERSION` of `release.yml`, `ci.yml` and the `Dockerfile`, with its values in `prikk.sha256`): a rehearsal writes a package and attestations that stay in a public log for ever, and it proves the push, attest and identity steps, which such a change does not touch. **A dry run of `release.yml` from `main` is run once on the candidate** and must be green (its image gate runs `prikk --version` and `planeter --version` inside both architectures' images). A change to an action, the toolchain installation, a pushing or attesting step, the base image, BuildKit or the shape of the `Dockerfile` still needs a rehearsal (RFC 010 D-10).
 
 ## What the workflow does
 

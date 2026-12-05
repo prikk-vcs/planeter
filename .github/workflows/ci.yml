@@ -48,10 +48,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/prikk-dl" "$RUNNER_TEMP/prikk-bin"
           cd "$RUNNER_TEMP/prikk-dl"
           curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz"
-          curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.tar.gz.sha256"
-          cat "prikk-${T}.tar.gz.sha256"
+          want="$(tr -d '\r' < "$GITHUB_WORKSPACE/prikk.sha256" | grep -F "  prikk-${T}.tar.gz")"
+          echo "$want"
           ls -l "prikk-${T}.tar.gz"
-          sha256sum -c "prikk-${T}.tar.gz.sha256"
+          echo "$want" | sha256sum -c -
           tar -xzf "prikk-${T}.tar.gz" -C "$RUNNER_TEMP/prikk-bin"
           ls -l "$RUNNER_TEMP/prikk-bin"
           echo "$RUNNER_TEMP/prikk-bin" >> "$GITHUB_PATH"
@@ -212,7 +212,7 @@ jobs:
           cargo --version
 
       # prikk publishes release assets for Linux, macOS (arm64) and Windows (x86_64): the client's commands are tested with the real thing.
-      # Pinned by version, checksum-verified against the release's own `.sha256` before extraction, as the Dockerfile does.
+      # Pinned by version and by the expected SHA-256 the tree holds (prikk.sha256, IS-102), checked before extraction, as the Dockerfile does.
       - name: Install prikk (the floor, checksum verified)
         shell: bash
         run: |
@@ -225,9 +225,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/prikk-dl" "$RUNNER_TEMP/prikk-bin"
           cd "$RUNNER_TEMP/prikk-dl"
           curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.${EXT}"
-          curl -fsSLO "https://github.com/prikk-vcs/prikk/releases/download/${PRIKK_VERSION}/prikk-${T}.${EXT}.sha256"
-          cat "prikk-${T}.${EXT}.sha256"
-          if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "prikk-${T}.${EXT}.sha256"; else shasum -a 256 -c "prikk-${T}.${EXT}.sha256"; fi
+          # `tr`: a checkout on Windows ends the list's lines with CR LF
+          want="$(tr -d '\r' < "$GITHUB_WORKSPACE/prikk.sha256" | grep -F "  prikk-${T}.${EXT}")"
+          echo "$want"
+          if command -v sha256sum >/dev/null 2>&1; then echo "$want" | sha256sum -c -; else echo "$want" | shasum -a 256 -c -; fi
           if [ "$EXT" = zip ]; then
             powershell -NoProfile -Command "Expand-Archive -Path 'prikk-${T}.zip' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/prikk-bin")'"
           else

@@ -26,6 +26,10 @@ release by `release.yml`). Kept by hand, per release, so nothing here goes stale
 - **Not fixed by this, and not planeter's:** **sui-id 0.96.0** stops a browser earlier, on its own page (`form-action 'self'`); [`docs/accounts.md`](docs/accounts.md) says what was measured with it. planeter was not run with sui-id again after this fix.
 - **Japanese:** the 4 new messages (the page a sign-in through a provider now answers with) are **not yet read by a reviewer**.
 
+### The prikk binary is checked against a value this repository holds
+
+- The container image (and CI) used to check the prikk it downloads against the `.sha256` published beside it, which finds a damaged download and not a replaced one. **The expected SHA-256 of each prikk archive is now in `prikk.sha256`** in the source tree, and the build fails if the download differs. If you build the image yourself with another `PRIKK_VERSION`, its values have to be in that file (`docs/dependency-policy.md`, "The prikk archives").
+
 ### An unattended recovery waits a moment for a process that is going
 
 - A repository flagged `needs_recovery` could be left to an administrator because of a process that was only just exiting (`processes_uninspected`, most likely right after a server was killed and started again). The server's own recovery now looks again for up to 2 seconds at each of its looks when processes are all that stand in the way, as it already did once for `foreign_process`. It still acts only on a look that finds nothing in the way.
