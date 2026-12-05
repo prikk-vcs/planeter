@@ -1,6 +1,6 @@
 //! Minimal cookie handling (no crate): read one cookie from a `Cookie` header, and format `Set-Cookie`
 //! values that are `HttpOnly`, `SameSite=Strict`, `Secure`, `Path=/` — the browser-session posture
-//! WEB-05/`STD-6` requires. **One cookie is `SameSite=Lax`**: the one-time state of a sign-in through a provider (see [`same_site`]). TLS is proxy-terminated (owner ruling 2026-09-23), so `Secure` is always set;
+//! WEB-05/`STD-6` requires. **One cookie is `SameSite=Lax`**: the one-time state of a sign-in through a provider (see `same_site`, below). TLS is proxy-terminated (owner ruling 2026-09-23), so `Secure` is always set;
 //! browsers treat `localhost` as a secure context for development.
 
 use axum::http::HeaderMap;
