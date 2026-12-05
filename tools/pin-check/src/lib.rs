@@ -69,6 +69,9 @@
 //!   under `set -e`, without `||`, before anything is unpacked; an archive (each `T=` target, with its `EXT=`) with no value in the list; and a
 //!   list made for another version than the `PRIKK_VERSION` of any workflow or Dockerfile.
 //!
+//! - an internal crate whose `version` in the root's `[workspace.dependencies]` is not `[workspace.package]`'s (IS-103): a release changes both,
+//!   and a forgotten one would still resolve and be published asking for the older version.
+//!
 //! It has no allow-list. It reads text only, so it understands the shapes this repository uses, and
 //! says so: `cargo install` is read only in the closed form above, and the tools' own dependencies are
 //! covered by `--locked` (the tool's own `Cargo.lock`), not by this check.
@@ -149,7 +152,8 @@ pub fn check(root: &Path) -> io::Result<Report> {
         let is_toolchain = name == "rust-toolchain" || name == "rust-toolchain.toml";
         // every manifest but the workspace's own
         let is_member = name == "Cargo.toml" && rel_str != "Cargo.toml";
-        if !(is_workflow || is_docker || is_toolchain || is_member) {
+        let is_root_manifest = rel_str == "Cargo.toml";
+        if !(is_workflow || is_docker || is_toolchain || is_member || is_root_manifest) {
             continue;
         }
         let text = fs::read_to_string(root.join(&rel))?;
@@ -179,6 +183,8 @@ pub fn check(root: &Path) -> io::Result<Report> {
             scan_dockerfile(&text)
         } else if is_member {
             scan_member_manifest(&text)
+        } else if is_root_manifest {
+            scan_root_manifest(&text)
         } else {
             scan_toolchain_file(&text)
         };
@@ -388,6 +394,62 @@ fn scan_member_manifest(text: &str) -> Hits {
                     "the dependency `{name}` has its own `{keys}`: declare it in the root's [workspace.dependencies] and say `workspace = true` here (IS-89)"
                 ),
             )
+        })
+        .collect()
+}
+
+/// The internal crates' versions in the root's own declarations (IS-103): each equals the workspace's version. Internal: an entry with a `path`
+/// (a crate of this workspace) or named `planeter…`.
+fn scan_root_manifest(text: &str) -> Hits {
+    let mut table: Vec<String> = Vec::new();
+    let mut workspace_version: Option<String> = None;
+    // (line of the entry, dependency, its version, whether it has a path)
+    let mut entries: Vec<(usize, String, Option<String>, bool)> = Vec::new();
+    for (line, statement) in toml_statements(text) {
+        if statement.starts_with('[') {
+            table = key_path(statement.trim_matches(['[', ']']));
+            continue;
+        }
+        let mut leaves = Vec::new();
+        toml_leaves(&table, &statement, &mut leaves);
+        for (path, value) in leaves {
+            let unquoted = value.trim_matches(['"', '\'']).to_owned();
+            let path: Vec<&str> = path.iter().map(String::as_str).collect();
+            let (name, key) = match path.as_slice() {
+                ["workspace", "package", "version"] => {
+                    workspace_version = Some(unquoted);
+                    continue;
+                }
+                // `name = "1"`: a version
+                ["workspace", "dependencies", name] => (*name, "version"),
+                ["workspace", "dependencies", name, key] => (*name, *key),
+                _ => continue,
+            };
+            let at = entries.iter().position(|e| e.1 == name).unwrap_or_else(|| {
+                entries.push((line, name.to_owned(), None, false));
+                entries.len() - 1
+            });
+            match key {
+                "version" => entries[at].2 = Some(unquoted),
+                "path" => entries[at].3 = true,
+                _ => {}
+            }
+        }
+    }
+    entries
+        .into_iter()
+        .filter(|(_, name, _, has_path)| *has_path || name.starts_with("planeter"))
+        .filter_map(|(line, name, version, _)| {
+            let want = workspace_version.as_deref().unwrap_or("(none declared)");
+            (version.as_deref() != Some(want)).then(|| {
+                let has = version.map_or("no version".to_owned(), |v| format!("version {v:?}"));
+                (
+                    line,
+                    format!(
+                        "the internal crate `{name}` is declared with {has}, and [workspace.package] version is {want:?}: they are one (IS-103)"
+                    ),
+                )
+            })
         })
         .collect()
 }

@@ -191,3 +191,53 @@ fn the_language_crate_check_finds_a_planted_dependency() {
     ));
     assert!(!declares_dep_on(planted, "planeter-i18n"));
 }
+
+/// The lines of a manifest that give a dependency another name: a `package` key (`x = { package = "planeter-web" }`, or `package = …` in its
+/// own table). The gates above find a dependency by the name it is declared under, so a rename at the root, which a member then inherits as
+/// `x.workspace = true`, would pass every one of them (IS-103).
+fn renames(root_manifest: &str) -> Vec<(usize, String)> {
+    root_manifest
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            // a comment says nothing; `#` inside a string does not occur before a key
+            let code = line.split(" #").next().unwrap_or_default().trim();
+            !code.starts_with('#')
+                && code.match_indices("package").any(|(at, word)| {
+                    let before = code[..at].trim_end_matches(['"', '\'']);
+                    let after = code[at + word.len()..].trim_start_matches(['"', '\'', ' ', '\t']);
+                    after.starts_with('=')
+                        && (before.is_empty() || before.ends_with([' ', '\t', '{', ',', '.']))
+                })
+        })
+        .map(|(i, line)| (i + 1, line.trim().to_owned()))
+        .collect()
+}
+
+#[test]
+fn no_dependency_is_renamed_in_the_root() {
+    let path = workspace_root().join("Cargo.toml");
+    let manifest =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert_eq!(
+        renames(&manifest),
+        Vec::<(usize, String)>::new(),
+        "the root Cargo.toml renames a dependency (`package = …`): the layering gate finds a dependency by its name, so declare it under its \
+         own (IS-103)"
+    );
+}
+
+#[test]
+fn the_rename_check_finds_a_planted_rename_in_every_form() {
+    for planted in [
+        "[workspace.dependencies]\nx = { package = \"planeter-web\", path = \"crates/planeter-web\" }\n",
+        "[workspace.dependencies]\nx = {path=\"crates/planeter-web\",package=\"planeter-web\"}\n",
+        "[workspace.dependencies.x]\npackage = \"planeter-web\"\n",
+        "[workspace.dependencies]\nx.package = \"ureq\"\n",
+        "[workspace.dependencies]\nx = { \"package\" = \"rustls\" }\n",
+    ] {
+        assert_eq!(renames(planted).len(), 1, "{planted}");
+    }
+    let clean = "[workspace.package]\nversion = \"1.0.0\"\n# package = \"in a comment\"\n[workspace.dependencies]\nserde = \"1\" # package = no\n";
+    assert_eq!(renames(clean), Vec::<(usize, String)>::new());
+}

@@ -86,7 +86,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
    without one).
 3. `Cargo.toml` `[workspace.package] version = "X.Y.Z"` equals the tag (the workflow's first gate). **The version is changed in the root `Cargo.toml`
    only, in two places:** `[workspace.package] version`, and the `version` of each internal crate's entry in `[workspace.dependencies]` (the entries
-   with a `path`). No member manifest holds a version (`pin-check` refuses one).
+   with a `path`). No member manifest holds a version, and each of those entries equals `[workspace.package] version` (`pin-check` holds both).
 4. The prikk floor is current: `PRIKK_VERSION` in `release.yml` and `Dockerfile` match
    `MIN_PRIKK_VERSION` in `crates/planeter-prikk/src/cli.rs` (dependency-ledger PK-26), and `prikk.sha256` holds the values of that
    version's archives (`docs/dependency-policy.md`, "The prikk archives"; `pin-check` holds the version and the downloads); `floor-check`

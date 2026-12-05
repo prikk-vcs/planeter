@@ -34,7 +34,9 @@
    turns default features off, the root says `default-features = false`. A member names the features it needs. **The one exception:** a feature that is
    a decision of the project and not a crate's need is named at the root, with the comment that records the decision (`rusqlite`'s bundled SQLite; the
    `aws_lc_rs` backend of `jsonwebtoken` and `rustls`, and `ureq`'s provider and roots, D-50). `pin-check` refuses a member entry with a `version`,
-   `path` or `git` of its own, naming the file and line.
+   `path` or `git` of its own, naming the file and line. It also fails when an internal crate's `version` at the root is not
+   `[workspace.package]`'s (IS-103). **No dependency is renamed** (`package = …`): the layering gate finds a dependency by its name and refuses
+   a rename in the root `Cargo.toml`.
 
 ## When the gates run (RFC 010 D-3)
 

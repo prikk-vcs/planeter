@@ -1493,7 +1493,8 @@ fn a_member_that_inherits_every_dependency_passes() {
 
 #[test]
 fn the_roots_own_declarations_are_not_a_members() {
-    let root = "[workspace]\nmembers = []\n[workspace.dependencies]\nserde = \"1\"\nx = { path = \"x\", version = \"0.1.0\" }\n";
+    // (`x`, with a path, is a crate of the workspace and so at its version: IS-103)
+    let root = "[workspace]\nmembers = []\n[workspace.package]\nversion = \"0.1.0\"\n[workspace.dependencies]\nserde = \"1\"\nx = { path = \"x\", version = \"0.1.0\" }\n";
     let (code, text) = run(&fixture("member-root", &[("Cargo.toml", root)]));
     assert_eq!(code, 0, "{text}");
 }
@@ -2045,4 +2046,86 @@ fn the_list_is_for_the_prikk_version_in_use() {
         assert_eq!(code, 1, "{name}: {text}");
         assert!(text.contains(needle), "{name}: {text}");
     }
+}
+
+// ------------------------------------------------------------------------------- the internal crates' versions (IS-103)
+
+const ROOT_MANIFEST: &str = "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nversion = \"0.11.0\"\n\n[workspace.dependencies]\nplaneter-core = { version = \"0.11.0\", path = \"crates/planeter-core\" }\nplaneter-web = { path = \"crates/planeter-web\", version = \"0.11.0\" }\nserde = { version = \"1\", features = [\"derive\"] }\n";
+
+#[test]
+fn internal_crates_at_the_workspaces_version_pass() {
+    let (code, text) = run(&fixture("root-ok", &[("Cargo.toml", ROOT_MANIFEST)]));
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+fn an_internal_crate_at_another_version_is_refused_in_every_form() {
+    let entry = "planeter-core = { version = \"0.11.0\", path = \"crates/planeter-core\" }\n";
+    for (name, new, has) in [
+        (
+            "older",
+            "planeter-core = { version = \"0.10.0\", path = \"crates/planeter-core\" }\n",
+            "version \"0.10.0\"",
+        ),
+        (
+            "caret",
+            "planeter-core = { version = \"^0.11.0\", path = \"crates/planeter-core\" }\n",
+            "version \"^0.11.0\"",
+        ),
+        (
+            "none",
+            "planeter-core = { path = \"crates/planeter-core\" }\n",
+            "no version",
+        ),
+        (
+            "string",
+            "planeter-core = \"0.10.0\"\n",
+            "version \"0.10.0\"",
+        ),
+        (
+            "dotted",
+            "planeter-core.version = \"0.10.0\"\nplaneter-core.path = \"crates/planeter-core\"\n",
+            "version \"0.10.0\"",
+        ),
+        (
+            "a-path-under-another-name",
+            "core = { version = \"0.10.0\", path = \"crates/planeter-core\" }\n",
+            "version \"0.10.0\"",
+        ),
+    ] {
+        let manifest = planted(ROOT_MANIFEST, entry, new);
+        let (code, text) = run(&fixture(
+            &format!("root-{name}"),
+            &[("Cargo.toml", &manifest)],
+        ));
+        assert_eq!(code, 1, "{name}: {text}");
+        assert!(
+            text.contains("Cargo.toml:8: the internal crate"),
+            "{name}: {text}"
+        );
+        assert!(text.contains(has), "{name}: {text}");
+        assert!(
+            text.contains("[workspace.package] version is \"0.11.0\""),
+            "{name}: {text}"
+        );
+    }
+    // its own table, and a release that moved the workspace's version and forgot both entries
+    let table = planted(
+        ROOT_MANIFEST,
+        entry,
+        "[workspace.dependencies.planeter-core]\nversion = \"0.10.0\"\npath = \"crates/planeter-core\"\n[workspace.dependencies]\n",
+    );
+    let (code, text) = run(&fixture("root-table", &[("Cargo.toml", &table)]));
+    assert_eq!(code, 1, "{text}");
+    let bumped = planted(
+        ROOT_MANIFEST,
+        "[workspace.package]\nversion = \"0.11.0\"",
+        "[workspace.package]\nversion = \"0.11.1\"",
+    );
+    let (code, text) = run(&fixture("root-bumped", &[("Cargo.toml", &bumped)]));
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains("`planeter-core`") && text.contains("`planeter-web`"),
+        "{text}"
+    );
 }
