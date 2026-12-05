@@ -39,6 +39,12 @@ jobs:
       - name: Clippy (-D warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # IS-103: a broken link in the documentation reached `main` because nothing built it before a review did.
+      - name: Documentation (-D warnings)
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
       # RFC 010 (CI with prikk): the tests that need prikk (the real-server, kill-point, delivery and creation tests) run here with the pinned prikk the
       # `client` job installs: the same variable, the same asset, the same checksum check, the same place on PATH. Nothing is skipped for want of prikk.
       - name: Install prikk (the floor, checksum verified)
