@@ -18,7 +18,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 # A throw-away repository holding the two scripts, a manifest and a ci.yml with a compiler pin.
 r="$tmp/repo"
 mkdir -p "$r/tools" "$r/.github/workflows" "$r/docs"
+mkdir -p "$r/tools/package-keys"
 cp "$repo/tools/gates.sh" "$repo/tools/run-capped.sh" "$r/tools/"
+cp "$repo/tools/package-keys/check.sh" "$r/tools/package-keys/"
 printf '[workspace]\nrust-version = "1.89.0"\n' > "$r/Cargo.toml"
 echo "lock 1" > "$r/Cargo.lock"
 echo "doc" > "$r/docs/a.md"
@@ -83,7 +85,7 @@ if rustup toolchain list 2> /dev/null | grep -q "^$pin-"; then
   for s in fmt floor-check pin-check clippy test-build tests-with-prikk-3 tests-without-prikk deny audit enf2 doc msrv-check publish-dry-run package-keys sheet-check; do contains "release plan has $s" "$s" "$out"; done
   contains "release plan: package-keys comes after the publish dry run" "publish-dry-run" "$(printf '%s' "$out" | sed -n '/publish-dry-run/,/package-keys/p')"
   out=$(gates --tier review --commit "$docs_only" --plan)
-  absent "review plan has no package-keys" "package-keys" "$out"
+  contains "review plan has package-keys (a second; CI runs the same file)" "package-keys" "$out"
   out=$(gates --tier commit --plan)
   absent "commit plan has no package-keys" "package-keys" "$out"
   out=$(gates --tier release --commit "$docs_only" --sheet "$osheet" --plan)

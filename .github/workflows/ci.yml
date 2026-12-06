@@ -90,6 +90,11 @@ jobs:
           PLANETER_REQUIRE_SANDBOX: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
+      # No private key in any package that would be published (the release tier of 0.12.0 found one that nothing before it had looked for). The same
+      # file the review and release tiers run: tools/package-keys/check.sh. One second.
+      - name: Package keys (no private key in a package that would be published)
+        run: sh tools/package-keys/check.sh
+
       # RFC 014 Amendment 3, C: a person signs in through a provider with a password page, on another site and on one, in a real headless
       # browser, and sees the signed-in page at the first try. The browser is the runner's own. The throw-away authority and the four test
       # names go into THIS disposable runner (planeter reaches the provider with the system's curl) and nowhere else.

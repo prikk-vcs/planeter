@@ -26,7 +26,7 @@
 #            version and the path it resolved to, compared WHOLE with the pin of the gated commit, and a tool that is not the pin, or a prikk below the
 #            floor of the gated commit, or none, stops the tier with one sentence**: IS-79), the sheet step (**it needs no file**: it generates a Japanese
 #            sheet from the worktree's live catalogs into the run's scratch and checks it; `--sheet FILE` ADDS a check of that file, reported as "the
-#            supplied sheet does not match the catalogs" and never as a failing step of the commit), and what the change touches (the diff of
+#            supplied sheet does not match the catalogs" and never as a failing step of the commit), **`package-keys`** (one second; the same file CI runs, `tools/package-keys/check.sh`: no listed file of a published package is named like a private key or holds one), and what the change touches (the diff of
 #            `--base`, default `REV^`, to `REV`): `doc` when documents, public items or a `Cargo.toml` changed; the 1.89.0 check and the publish
 #            dry run when a `Cargo.toml`, `Cargo.lock` or `rust-version` changed; ENF-2 and pin-check when `.github/`, the `Dockerfile`,
 #            `tools/` or the manifests changed. One shared `CARGO_TARGET_DIR` keyed by compiler and `Cargo.lock`, `CARGO_INCREMENTAL=0` (what CI
@@ -80,8 +80,9 @@ if [ "${1:-}" != --snapshot-of ]; then
   for f in gates.sh run-capped.sh; do
     cp "$here/$f" "$snap/$f" 2> /dev/null || { rm -rf "$snap"; nosnap "cannot copy $f"; }
   done
+  cp "$here/package-keys/check.sh" "$snap/package-keys.sh" 2> /dev/null || { rm -rf "$snap"; nosnap "cannot copy package-keys/check.sh"; }
   cmp -s "$orig" "$snap/gates.sh" || { rm -rf "$snap"; nosnap "the file changed while it was copied"; }
-  chmod 700 "$snap/gates.sh" "$snap/run-capped.sh" || { rm -rf "$snap"; nosnap "chmod"; }
+  chmod 700 "$snap/gates.sh" "$snap/run-capped.sh" "$snap/package-keys.sh" || { rm -rf "$snap"; nosnap "chmod"; }
   exec sh "$snap/gates.sh" --snapshot-of "$orig" "$@"
 fi
 snapshot_of=${2:?--snapshot-of needs the original file}
@@ -337,6 +338,8 @@ case "$tier" in
     while [ "$i" -le "$runs_with" ]; do plan "tests-ci-cannot-$i" 'sh "$GATES_TESTSET" bwrap'; i=$((i + 1)); done
     plan deny "cargo deny check"
     plan audit "cargo audit --db \"\$GATES_ADVDB\" --no-fetch"
+    # No private key in any package that would be published (a second; the release tier of 0.12.0 found one that nothing before it had looked for).
+    plan package-keys 'sh "$GATES_PACKAGE_KEYS"'
     # The sheet step needs no file: a sheet is generated from this worktree's live catalogs and checked (the catalogs are complete and the generator
     # accepts them). A supplied sheet is an extra check of that file, and its failure says whose it is.
     plan sheet-check "cargo run -q --locked -p planeter-i18n-sheet -- --lang ja --out \"\$GATES_SHEET_OUT\" && cargo run -q --locked -p planeter-i18n-sheet -- --lang ja --check \"\$GATES_SHEET_OUT\""
@@ -426,36 +429,10 @@ GATES_SHEET_OUT="$SCR/sheet.md"
 GATES_PACKAGE_KEYS="$SCR/package-keys.sh"
 GATES_TESTSET="$SCR/testset.sh"
 export GATES_DRYRUN_TARGET GATES_ADVDB GATES_SHEET_OUT GATES_PACKAGE_KEYS GATES_TESTSET
-if [ "$tier" = release ] || [ "$docs_tier" = 1 ]; then
-  # The `package-keys` step (release tier only): for each of the eleven published crates, `cargo package --list`; fail if a listed file is named like a key
-  # (`*.pem`, `*.key`, `*.seed`, `*.p12`) or contains `PRIVATE KEY-----` or `-----BEGIN PRIVATE`. Run in the worktree. The list `known` below is empty
-  # (IS-76: the two test keys that earlier packages held as strings are fixtures now, which the packages leave out); a file named in it as `crate:path` would
-  # be printed every time and not be a failure, and any other file is.
-  cat > "$GATES_PACKAGE_KEYS" <<'PKEYS'
-crates="planeter-i18n planeter-prikk planeter-store planeter-core planeter-auth planeter-ci planeter-registry planeter-transport planeter-web planeter planeter-client"
-known=""
-bad=0 files=0
-for c in $crates; do
-  dir=crates/$c
-  list=$(cargo package --list -p "$c" --locked 2> /dev/null) || { echo "package-keys: cannot list the package of $c"; exit 2; }
-  for f in $list; do
-    files=$((files + 1))
-    case "$f" in
-      *.pem | *.key | *.seed | *.p12) echo "package-keys: $c: $f is named like a key"; bad=$((bad + 1)); continue ;;
-    esac
-    [ -f "$dir/$f" ] || continue
-    if grep -qE 'PRIVATE KEY-----|-----BEGIN PRIVATE' "$dir/$f" 2> /dev/null; then
-      case " $known " in
-        *" $c:$f "*) echo "package-keys: $c: $f holds a test key as a string (known, in earlier releases' packages)" ;;
-        *) echo "package-keys: $c: $f holds a private key"; bad=$((bad + 1)) ;;
-      esac
-    fi
-  done
-done
-echo "package-keys: looked at $files files of: $crates"
-if [ "$bad" -ne 0 ]; then echo "package-keys: $bad file(s) must not be in a published package"; exit 1; fi
-echo "package-keys: no private key in any package"
-PKEYS
+if [ "$tier" = release ] || [ "$tier" = review ]; then
+  # The `package-keys` step (the release tier, the review tier and the docs tier; CI runs the same file): `tools/package-keys/check.sh`, which the snapshot
+  # of this runner carries with it, so that a file of the tree being tested cannot change it while it runs. It runs in the worktree.
+  cp "$SNAPDIR/package-keys.sh" "$GATES_PACKAGE_KEYS" || die "cannot copy the package-keys script from the snapshot"
 fi
 if [ "$tier" = review ]; then
   # The test set of the review tier and of the docs tier, DERIVED from the sources of the worktree (no list is kept by hand).
