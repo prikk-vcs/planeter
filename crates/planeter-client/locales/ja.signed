@@ -61,7 +61,7 @@ propose.revision_keeps	0dd65884a10d4d84
 propose.incomplete	5213cc5af15ab8c5
 propose.incomplete_retry	669c99de3568ac83
 propose.quota	76ed2a3fb38d6b93
-propose.quota_remedy	ccfc3cfc6b0ee078
+propose.quota_remedy	7f901c5ef905468b
 propose.needs_recovery	f4b3a24d14be9726
 propose.declaration	f41593009532be55
 propose.base_unknown	79e1579455193b37
@@ -71,6 +71,16 @@ propose.not_yours	6941359e8d22663f
 propose.unknown_proposal	8129e03edfc76ef4
 propose.no_patches	c6a7b16ed30747f9
 propose.accept_refused	505ef3b200360b8f
+propose.reason.title_required	6e8234c45feba51c
+propose.reason.title_too_long	db7106702fb34a8a
+propose.reason.description_too_long	9e86456af8fd3e60
+propose.reason.target_ref_invalid	9c996a359c4fd0f8
+propose.reason.proposal_id_invalid	afbfde9c11a94b21
+propose.reason.fields_for_existing	cc4fa671b5dfedb8
+propose.reason.too_many_patches	bd50162c3080e2a4
+propose.reason.not_understood	d25774fc5028ee93
+propose.reason.damaged	6b9ee24184c55254
+propose.reason.unknown	c9042149d3517195
 clone.step.download	53d73ac513542668
 clone.step.verify	9cafbfdd11fca858
 clone.step.import	26da64c4bb88d75e
@@ -99,7 +109,7 @@ fetch.not_a_repository	d8ba8d624515685d
 fetch.split_view	ca32bdaed019bf4b
 fetch.older_state	0b0c00912755b5ac
 fetch.same_number	a2789d19a643161a
-fetch.no_sequence	e813147e642ae8b6
+fetch.no_sequence	feb6f8a3a1b02ff0
 prikk.missing	e393e52da61d6d31
 prikk.too_old	596001beb3ca2d63
 prikk.cannot_start	a9a37dc0a803c34d
@@ -134,7 +144,7 @@ deliver.cancel_failed	a2b5502498a3b517
 deliver.no_main	b108077f43600991
 deliver.export_failed	782db062e046687e
 deliver.forbidden	eb2526f4093ae596
-deliver.too_large	1e03cc443404c4a5
+deliver.too_large	6c182ea0a7cffa3b
 deliver.busy	32176a869a0fdd23
 deliver.not_confirmable	ab56a28679481f8d
 deliver.expired	63374e3d8336dea4
