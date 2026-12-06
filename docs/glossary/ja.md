@@ -79,7 +79,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `account.nav.tokens` | "Tokens" | "トークン" |
 | `tokens.title` | "Tokens · {product}" | "トークン · {product}" |
 | `tokens.heading` | "Tokens" | "トークン" |
-| `tokens.intro` | "A token reaches everything you can reach, narrowed by its scope." | "トークンが届くのは、あなたが届く範囲を、スコープで絞った範囲です。" |
+| `tokens.intro` | "A token reaches everything you can reach, narrowed by its scope." | "トークンでできるのは、あなたにできることのうち、スコープで絞った範囲です。" |
 | `tokens.list.heading` | "Your tokens" | "あなたのトークン" |
 | `tokens.list.none` | "You have no tokens that have not expired." | "期限が切れていないトークンはありません。" |
 | `tokens.col.name` | "Name" | "名前" |
@@ -112,7 +112,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `tokens.made.label` | "The token (select it and copy it)" | "トークン（選択してコピーしてください）" |
 | `tokens.made.once` | "It cannot be shown again; keep it somewhere private." | "もう一度は表示できません。ほかの人に見えない場所に保管してください。" |
 | `tokens.made.summary` | "The token {name} was made. It ends on {date}." | "トークン {name} を作りました。期限は {date} です。" |
-| `tokens.recent` | "To make a token, sign in again. It must be within the last {minutes} minutes of a sign-in." | "トークンを作るには、もう一度ログインしてください。ログインから {minutes} 分以内である必要があります。" |
+| `tokens.recent` | "To make a token, sign in again. It must be within the last {minutes} minutes of a sign-in." | "トークンを作るには、直近 {minutes} 分以内のログインが必要です。もう一度ログインしてください。" |
 | `tokens.recent.link` | "Sign in again" | "もう一度ログインする" |
 | `tokens.kept` | "What you typed:" | "入力した内容:" |
 | `tokens.error.rate` | "You have started making tokens {max} times in the last hour. Try again in {count} minute." / "You have started making tokens {max} times in the last hour. Try again in {count} minutes." | "この 1 時間にトークンを作ろうとした回数が {max} 回になりました。{count} 分後にもう一度お試しください。" |
@@ -127,7 +127,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `password.submit` | "Change the password" | "パスワードを変更する" |
 | `password.error.heading` | "The password was not changed" | "パスワードは変更されませんでした" |
 | `password.error.current` | "The current password is not right." | "現在のパスワードが違います。" |
-| `password.error.differ` | "The two new passwords are not the same. Type the new password again, the same way." | "新しいパスワードが 2 回で同じではありません。同じものをもう一度入力してください。" |
+| `password.error.differ` | "The two new passwords are not the same. Type the new password again, the same way." | "2 回入力した新しいパスワードが一致しません。同じものをもう一度入力してください。" |
 | `password.error.short` | "The new password is too short. Use at least {min} characters." | "新しいパスワードが短すぎます。{min} 文字以上にしてください。" |
 | `password.error.long` | "The new password is too long. Use at most {max} characters." | "新しいパスワードが長すぎます。{max} 文字以内にしてください。" |
 | `password.error.handle` | "The new password is the same as your username. Choose another." | "新しいパスワードがユーザー名と同じです。別のものにしてください。" |

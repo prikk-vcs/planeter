@@ -2033,7 +2033,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "delivery.reason.unknown_format.message",
-        "このリポジトリは、この版の planeter では引き渡しの準備ができない形式です。",
+        "このリポジトリは、このバージョンの planeter では引き渡しの準備ができない形式です。",
     ),
     msg(
         "delivery.reason.unknown_format.hint",
@@ -2794,7 +2794,7 @@ pub const CATALOG: &[Entry] = &[
     msg("page.account_browser.heading", "トークンでは開けません"),
     msg(
         "page.account_browser.body",
-        "アカウントのページは、ブラウザでログインした人のためのものなので、トークンでは開けません。",
+        "アカウントのページは、ブラウザーでログインした人のためのものなので、トークンでは開けません。",
     ),
     msg("account.title", "あなたのアカウント · {product}"),
     msg("account.heading", "あなたのアカウント"),
@@ -2810,7 +2810,7 @@ pub const CATALOG: &[Entry] = &[
     msg("tokens.heading", "トークン"),
     msg(
         "tokens.intro",
-        "トークンが届くのは、あなたが届く範囲を、スコープで絞った範囲です。",
+        "トークンでできるのは、あなたにできることのうち、スコープで絞った範囲です。",
     ),
     msg("tokens.list.heading", "あなたのトークン"),
     msg(
@@ -2892,7 +2892,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "tokens.recent",
-        "トークンを作るには、もう一度ログインしてください。ログインから {minutes} 分以内である必要があります。",
+        "トークンを作るには、直近 {minutes} 分以内のログインが必要です。もう一度ログインしてください。",
     ),
     msg("tokens.recent.link", "もう一度ログインする"),
     msg("tokens.kept", "入力した内容:"),
@@ -2915,7 +2915,7 @@ pub const CATALOG: &[Entry] = &[
     msg("password.error.current", "現在のパスワードが違います。"),
     msg(
         "password.error.differ",
-        "新しいパスワードが 2 回で同じではありません。同じものをもう一度入力してください。",
+        "2 回入力した新しいパスワードが一致しません。同じものをもう一度入力してください。",
     ),
     msg(
         "password.error.short",
