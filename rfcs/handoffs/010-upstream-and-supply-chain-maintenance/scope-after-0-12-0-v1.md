@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | What goes into the next two releases, what stays out and why. **A scope for the owner's decision, not a handoff.** The handoffs follow when the owner has decided. |
-| Status | Written 2026-12-07 (SCHEDULE D-186). **Proposed; not authorized.** |
+| Status | Written 2026-12-07 (SCHEDULE D-186). **Authorized by the owner on 2026-12-07 (D-187): all three recommendations accepted.** |
 | Basis | The owner's direction of 2026-12-04 (D-168, D-169: storage first, then PostgreSQL, both before RFC 014 step 3); RFC 016; STATUS's open rows; the 0.12.0 finish (D-182…D-185) and what it taught. |
 
 ## The philosophy, as it decides here
