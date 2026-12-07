@@ -607,12 +607,27 @@ fn the_client_asks_nobody_to_raise_what_cannot_be_raised() {
 #[test]
 fn each_quota_gets_its_own_remedy_and_an_unknown_one_names_none() {
     use planeter_client::commands::propose::quota_remedy_key;
-    assert!(matches!(quota_remedy_key("open_proposals"), Key::ProposeQuotaRemedyOpenProposals));
-    assert!(matches!(quota_remedy_key("revisions_per_proposal"), Key::ProposeQuotaRemedyRevisions));
-    assert!(matches!(quota_remedy_key("accepted_bytes"), Key::ProposeQuotaRemedyStored));
-    assert!(matches!(quota_remedy_key("repository_capacity"), Key::ProposeQuotaRemedyStored));
+    assert!(matches!(
+        quota_remedy_key("open_proposals"),
+        Key::ProposeQuotaRemedyOpenProposals
+    ));
+    assert!(matches!(
+        quota_remedy_key("revisions_per_proposal"),
+        Key::ProposeQuotaRemedyRevisions
+    ));
+    assert!(matches!(
+        quota_remedy_key("accepted_bytes"),
+        Key::ProposeQuotaRemedyStored
+    ));
+    assert!(matches!(
+        quota_remedy_key("repository_capacity"),
+        Key::ProposeQuotaRemedyStored
+    ));
     for unknown in ["", "?", "a_new_quota", "OPEN_PROPOSALS"] {
-        assert!(matches!(quota_remedy_key(unknown), Key::ProposeQuotaRemedyUnknown), "{unknown}");
+        assert!(
+            matches!(quota_remedy_key(unknown), Key::ProposeQuotaRemedyUnknown),
+            "{unknown}"
+        );
     }
     for lang in Lang::all() {
         let said = t(lang, Key::ProposeQuotaRemedyUnknown).text();

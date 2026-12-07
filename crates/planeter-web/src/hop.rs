@@ -90,12 +90,20 @@ fn hex(b: Option<&u8>) -> Option<u8> {
 
 /// Whether this request is a cross-site navigation to a page of the application, and where the page would send the person. Pure: the
 /// request's method, its path and query, its headers, and whether the `Host` is the content host.
-pub fn decide(method: &Method, target: &str, headers: &HeaderMap, on_content_host: bool) -> Decision {
+pub fn decide(
+    method: &Method,
+    target: &str,
+    headers: &HeaderMap,
+    on_content_host: bool,
+) -> Decision {
     if !(method == Method::GET || method == Method::HEAD) || on_content_host {
         return Decision::Serve;
     }
     let is = |name: &str, want: &str| headers.get(name).and_then(|v| v.to_str().ok()) == Some(want);
-    if !(is("sec-fetch-site", "cross-site") && is("sec-fetch-mode", "navigate") && is("sec-fetch-dest", "document")) {
+    if !(is("sec-fetch-site", "cross-site")
+        && is("sec-fetch-mode", "navigate")
+        && is("sec-fetch-dest", "document"))
+    {
         return Decision::Serve;
     }
     let path = target.split(['?', '#']).next().unwrap_or("");
@@ -117,7 +125,8 @@ pub async fn cross_site_hop(State(state): State<AppState>, req: Request, next: N
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|c| c.0.ip());
     let host = crate::client_ip::effective_host(peer, req.headers(), &state.trusted_proxies);
-    let on_content_host = !state.content_origin.same_host_as_app() && state.content_origin.serves_raw_on(host.as_deref());
+    let on_content_host = !state.content_origin.same_host_as_app()
+        && state.content_origin.serves_raw_on(host.as_deref());
     match decide(req.method(), &target, req.headers(), on_content_host) {
         Decision::Serve => next.run(req).await,
         Decision::Hop(to) => hop_page(req.method() == Method::HEAD, req.headers(), &to),
@@ -146,9 +155,15 @@ fn hop_page(head: bool, request_headers: &HeaderMap, to: &str) -> Response {
     });
     *resp.status_mut() = StatusCode::OK;
     let h = resp.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     if let Ok(v) = HeaderValue::from_str(&set_cookie(HOP_COOKIE, "1", HOP_COOKIE_SECS)) {
         h.append(header::SET_COOKIE, v);
     }
@@ -159,9 +174,19 @@ fn hop_page(head: bool, request_headers: &HeaderMap, to: &str) -> Response {
 mod tests {
     use super::*;
 
-    fn headers(site: Option<&str>, mode: Option<&str>, dest: Option<&str>, cookie: Option<&str>) -> HeaderMap {
+    fn headers(
+        site: Option<&str>,
+        mode: Option<&str>,
+        dest: Option<&str>,
+        cookie: Option<&str>,
+    ) -> HeaderMap {
         let mut h = HeaderMap::new();
-        for (name, v) in [("sec-fetch-site", site), ("sec-fetch-mode", mode), ("sec-fetch-dest", dest), ("cookie", cookie)] {
+        for (name, v) in [
+            ("sec-fetch-site", site),
+            ("sec-fetch-mode", mode),
+            ("sec-fetch-dest", dest),
+            ("cookie", cookie),
+        ] {
             if let Some(v) = v {
                 h.insert(name, HeaderValue::from_str(v).unwrap());
             }
@@ -184,63 +209,213 @@ mod tests {
         assert_eq!(decide(&get, to, &cross(), false), hop);
         assert_eq!(decide(&Method::HEAD, to, &cross(), false), hop);
         // each header absent
-        assert_eq!(decide(&get, to, &headers(None, Some("navigate"), Some("document"), None), false), Decision::Serve);
-        assert_eq!(decide(&get, to, &headers(Some("cross-site"), None, Some("document"), None), false), Decision::Serve);
-        assert_eq!(decide(&get, to, &headers(Some("cross-site"), Some("navigate"), None, None), false), Decision::Serve);
+        assert_eq!(
+            decide(
+                &get,
+                to,
+                &headers(None, Some("navigate"), Some("document"), None),
+                false
+            ),
+            Decision::Serve
+        );
+        assert_eq!(
+            decide(
+                &get,
+                to,
+                &headers(Some("cross-site"), None, Some("document"), None),
+                false
+            ),
+            Decision::Serve
+        );
+        assert_eq!(
+            decide(
+                &get,
+                to,
+                &headers(Some("cross-site"), Some("navigate"), None, None),
+                false
+            ),
+            Decision::Serve
+        );
         // site: same-origin, same-site, none
         for site in ["same-origin", "same-site", "none", "Cross-Site", ""] {
             assert_eq!(
-                decide(&get, to, &headers(Some(site), Some("navigate"), Some("document"), None), false),
+                decide(
+                    &get,
+                    to,
+                    &headers(Some(site), Some("navigate"), Some("document"), None),
+                    false
+                ),
                 Decision::Serve,
                 "{site}"
             );
         }
         // mode and dest that are not a navigation to a document
         for mode in ["cors", "no-cors", "same-origin", "websocket"] {
-            assert_eq!(decide(&get, to, &headers(Some("cross-site"), Some(mode), Some("document"), None), false), Decision::Serve, "{mode}");
+            assert_eq!(
+                decide(
+                    &get,
+                    to,
+                    &headers(Some("cross-site"), Some(mode), Some("document"), None),
+                    false
+                ),
+                Decision::Serve,
+                "{mode}"
+            );
         }
-        for dest in ["iframe", "image", "script", "style", "empty", "frame", "embed", "object"] {
-            assert_eq!(decide(&get, to, &headers(Some("cross-site"), Some("navigate"), Some(dest), None), false), Decision::Serve, "{dest}");
+        for dest in [
+            "iframe", "image", "script", "style", "empty", "frame", "embed", "object",
+        ] {
+            assert_eq!(
+                decide(
+                    &get,
+                    to,
+                    &headers(Some("cross-site"), Some("navigate"), Some(dest), None),
+                    false
+                ),
+                Decision::Serve,
+                "{dest}"
+            );
         }
         // methods that change state, and the others
-        for m in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS] {
+        for m in [
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ] {
             assert_eq!(decide(&m, to, &cross(), false), Decision::Serve, "{m}");
         }
         // the content host
         assert_eq!(decide(&get, to, &cross(), true), Decision::Serve);
         // what is not a page of the application
-        for path in ["/api", "/api/v1/repos", "/login/oidc/callback", "/login/oidc/callback?code=x&state=y", "/static/app.css", "/raw/alice/r/file"] {
-            assert_eq!(decide(&get, path, &cross(), false), Decision::Serve, "{path}");
+        for path in [
+            "/api",
+            "/api/v1/repos",
+            "/login/oidc/callback",
+            "/login/oidc/callback?code=x&state=y",
+            "/static/app.css",
+            "/raw/alice/r/file",
+        ] {
+            assert_eq!(
+                decide(&get, path, &cross(), false),
+                Decision::Serve,
+                "{path}"
+            );
         }
         // a pages that merely look like those
-        for path in ["/apiary", "/login", "/login/oidc/start", "/staticx", "/rawx/a"] {
-            assert_eq!(decide(&get, path, &cross(), false), Decision::Hop(path.to_owned()), "{path}");
+        for path in [
+            "/apiary",
+            "/login",
+            "/login/oidc/start",
+            "/staticx",
+            "/rawx/a",
+        ] {
+            assert_eq!(
+                decide(&get, path, &cross(), false),
+                Decision::Hop(path.to_owned()),
+                "{path}"
+            );
         }
         // the cookie that says it was hopped; another cookie does not
-        assert_eq!(decide(&get, to, &headers(Some("cross-site"), Some("navigate"), Some("document"), Some("planeter_hop=1")), false), Decision::Serve);
         assert_eq!(
-            decide(&get, to, &headers(Some("cross-site"), Some("navigate"), Some("document"), Some("a=b; planeter_hop=1; c=d")), false),
+            decide(
+                &get,
+                to,
+                &headers(
+                    Some("cross-site"),
+                    Some("navigate"),
+                    Some("document"),
+                    Some("planeter_hop=1")
+                ),
+                false
+            ),
             Decision::Serve
         );
-        assert_eq!(decide(&get, to, &headers(Some("cross-site"), Some("navigate"), Some("document"), Some("planeter_session=x")), false), hop);
+        assert_eq!(
+            decide(
+                &get,
+                to,
+                &headers(
+                    Some("cross-site"),
+                    Some("navigate"),
+                    Some("document"),
+                    Some("a=b; planeter_hop=1; c=d")
+                ),
+                false
+            ),
+            Decision::Serve
+        );
+        assert_eq!(
+            decide(
+                &get,
+                to,
+                &headers(
+                    Some("cross-site"),
+                    Some("navigate"),
+                    Some("document"),
+                    Some("planeter_session=x")
+                ),
+                false
+            ),
+            hop
+        );
     }
 
     /// The path rule: only a path on this host is repeated.
     #[test]
     fn the_path_rule() {
-        for ok in ["/", "/a", "/alice/r?x=1&y=2", "/a%20b", "/%41", "/a//b", "/a/%2f%2f", "/a?next=//x.test", "/a?next=/\\x.test"] {
+        for ok in [
+            "/",
+            "/a",
+            "/alice/r?x=1&y=2",
+            "/a%20b",
+            "/%41",
+            "/a//b",
+            "/a/%2f%2f",
+            "/a?next=//x.test",
+            "/a?next=/\\x.test",
+        ] {
             assert!(safe_target(ok), "{ok}");
         }
         let long = format!("/{}", "a".repeat(TARGET_MAX));
         for bad in [
-            "", "x", "a/b", "//x.test", "//", "/\\x.test", "/\\", "/%2fx.test", "/%2Fx.test", "/%5cx.test", "/%5Cx.test", "/%2f%2fx.test",
-            "/a\nb", "/a\rb", "/a\tb", "/a\u{0}b", "/a%0ab", "/a%0D", "/a%00", "/a%1f", "/a%7f", "/é", "/a\u{7f}", long.as_str(),
+            "",
+            "x",
+            "a/b",
+            "//x.test",
+            "//",
+            "/\\x.test",
+            "/\\",
+            "/%2fx.test",
+            "/%2Fx.test",
+            "/%5cx.test",
+            "/%5Cx.test",
+            "/%2f%2fx.test",
+            "/a\nb",
+            "/a\rb",
+            "/a\tb",
+            "/a\u{0}b",
+            "/a%0ab",
+            "/a%0D",
+            "/a%00",
+            "/a%1f",
+            "/a%7f",
+            "/é",
+            "/a\u{7f}",
+            long.as_str(),
         ] {
             assert!(!safe_target(bad), "{bad:?}");
         }
         // and the table agrees: a target that is not safe is not hopped
-        assert_eq!(decide(&Method::GET, "//x.test", &cross(), false), Decision::Serve);
-        assert_eq!(decide(&Method::GET, "/%2f%2fx.test", &cross(), false), Decision::Serve);
+        assert_eq!(
+            decide(&Method::GET, "//x.test", &cross(), false),
+            Decision::Serve
+        );
+        assert_eq!(
+            decide(&Method::GET, "/%2f%2fx.test", &cross(), false),
+            Decision::Serve
+        );
     }
 
     #[test]
@@ -256,18 +431,33 @@ mod tests {
         assert_eq!(parts.status, StatusCode::OK);
         assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(parts.headers[header::REFERRER_POLICY], "no-referrer");
-        let cookies: Vec<_> = parts.headers.get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().to_owned()).collect();
-        assert_eq!(cookies, ["planeter_hop=1; Path=/; Max-Age=10; HttpOnly; Secure; SameSite=Lax"]);
+        let cookies: Vec<_> = parts
+            .headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            cookies,
+            ["planeter_hop=1; Path=/; Max-Age=10; HttpOnly; Secure; SameSite=Lax"]
+        );
         assert!(!body.contains("<script"));
         assert!(body.contains("content=\"0; url=/alice/private\""));
         assert!(body.contains("<a href=\"/alice/private\">Continue</a>"));
         // the target is the only thing that changes: the page says nothing about it
         let (_, other) = page("/someone/else");
-        assert_eq!(body.replace("/alice/private", "X"), other.replace("/someone/else", "X"));
+        assert_eq!(
+            body.replace("/alice/private", "X"),
+            other.replace("/someone/else", "X")
+        );
         // an attribute cannot be broken out of
         let (_, hostile) = page("/a\"><script>x</script>'&");
         assert!(!hostile.contains("<script"), "{hostile}");
-        assert!(hostile.contains("/a&#34;&#62;&#60;script&#62;x&#60;/script&#62;&#39;&#38;") || hostile.contains("&quot;"), "{hostile}");
+        assert!(
+            hostile.contains("/a&#34;&#62;&#60;script&#62;x&#60;/script&#62;&#39;&#38;")
+                || hostile.contains("&quot;"),
+            "{hostile}"
+        );
     }
 
     fn futures_executor_block(body: axum::body::Body) -> Vec<u8> {

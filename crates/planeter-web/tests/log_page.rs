@@ -178,7 +178,9 @@ async fn the_log_is_newest_first_one_sentence_each_with_date_and_who_in_both_lan
             "{lang}: a caption"
         );
         assert_eq!(
-            r.body.matches("<tr><th scope=\"row\" class=\"when\">").count(),
+            r.body
+                .matches("<tr><th scope=\"row\" class=\"when\">")
+                .count(),
             13,
             "{lang}: every event of the account, none of bob's"
         );
@@ -243,7 +245,12 @@ async fn an_account_with_no_event_says_so_and_fifty_is_the_whole_page_with_the_s
         .unwrap();
     }
     let r = page(&w, &alice, "en").await;
-    assert_eq!(r.body.matches("<tr><th scope=\"row\" class=\"when\">").count(), 49);
+    assert_eq!(
+        r.body
+            .matches("<tr><th scope=\"row\" class=\"when\">")
+            .count(),
+        49
+    );
     assert!(!r.body.contains("Older events are kept"));
     // 60 events: the newest 50, and the sentence.
     for i in 49..60 {
@@ -268,7 +275,9 @@ async fn an_account_with_no_event_says_so_and_fifty_is_the_whole_page_with_the_s
     ] {
         let r = page(&w, &alice, lang).await;
         assert_eq!(
-            r.body.matches("<tr><th scope=\"row\" class=\"when\">").count(),
+            r.body
+                .matches("<tr><th scope=\"row\" class=\"when\">")
+                .count(),
             50,
             "{lang}"
         );
@@ -323,7 +332,9 @@ async fn an_event_whose_detail_cannot_be_read_is_the_plain_sentence_of_its_kind_
         let r = page(&w, &alice, lang).await;
         assert_eq!(r.status.as_u16(), 200, "{lang}");
         assert_eq!(
-            r.body.matches("<tr><th scope=\"row\" class=\"when\">").count(),
+            r.body
+                .matches("<tr><th scope=\"row\" class=\"when\">")
+                .count(),
             9,
             "{lang}"
         );
