@@ -1358,6 +1358,10 @@ keys! {
     LogColWho => "log.col.who",
     LogNone => "log.none",
     LogOlder => "log.older",
+    HopTitle => "hop.title",
+    HopHeading => "hop.heading",
+    HopSentence => "hop.sentence",
+    HopContinue => "hop.continue",
 }
 
 /// Marks a response whose text depends on the caller's language, so that the response-policy layer adds

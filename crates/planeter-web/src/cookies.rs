@@ -8,6 +8,8 @@ use axum::http::HeaderMap;
 pub const SESSION_COOKIE: &str = "planeter_session";
 pub const CSRF_COOKIE: &str = "planeter_csrf";
 pub const OIDC_STATE_COOKIE: &str = "planeter_oidc_state";
+/// Says "this arrival was already hopped" for ten seconds (RFC 014 Amendment 4): `Lax`, a fixed value, no data.
+pub const HOP_COOKIE: &str = "planeter_hop";
 
 /// The value of cookie `name` from the request's `Cookie` header(s), if present.
 pub fn get_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -27,7 +29,7 @@ pub fn get_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 /// cookie has to come back with a navigation **the provider's own page started**, which is another site's, and a browser sends no `Strict`
 /// cookie with it. It holds only the state, which must equal the query's and is consumed once at the server, with PKCE.
 fn same_site(name: &str) -> &'static str {
-    if name == OIDC_STATE_COOKIE {
+    if name == OIDC_STATE_COOKIE || name == HOP_COOKIE {
         "Lax"
     } else {
         "Strict"

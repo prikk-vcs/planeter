@@ -119,8 +119,10 @@ class Provider:
         return H
 
 
-def front(upstream_port):
-    """The handler of a TLS front in front of planeter's plain port: forwards the request as it came, Host included."""
+def front(upstream_port, log=None):
+    """The handler of a TLS front in front of planeter's plain port: forwards the request as it came, Host included.
+    With `log` (a list), every request is noted: method, path, the `Sec-Fetch-Site` it carried, the names of the cookies it carried, the status,
+    and whether the answer was the hop page (a `refresh` to the same address)."""
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -134,9 +136,17 @@ def front(upstream_port):
             headers = {k: v for k, v in self.headers.items() if k.lower() not in ("connection", "keep-alive", "transfer-encoding")}
             headers["X-Forwarded-Proto"] = "https"
             upstream = http.client.HTTPConnection("127.0.0.1", upstream_port, timeout=60)
-            upstream.request(self.command, self.path, body=body, headers=headers)
+            # the path as the browser sent it: python's http.server collapses a leading `//` into `/` (gh-87389), and the hop looks need the
+            # server to see `//x.test` as it is
+            path = self.raw_requestline.split()[1].decode("latin-1")
+            upstream.request(self.command, path, body=body, headers=headers)
             answer = upstream.getresponse()
             data = answer.read()
+            if log is not None:
+                cookies = [kv.split("=")[0].strip() for kv in self.headers.get("Cookie", "").split(";") if kv.strip()]
+                log.append({"method": self.command, "path": path, "site": self.headers.get("Sec-Fetch-Site"), "cookies": cookies,
+                            "status": answer.status, "hop": b'http-equiv="refresh"' in data,
+                            "set": [v.split("=")[0] for k, v in answer.getheaders() if k.lower() == "set-cookie"]})
             self.send_response_only(answer.status)
             for k, v in answer.getheaders():
                 if k.lower() not in ("connection", "transfer-encoding", "content-length", "keep-alive"):
@@ -147,6 +157,27 @@ def front(upstream_port):
                 self.wfile.write(data)
 
         do_GET = do_POST = do_HEAD = forward
+
+    return H
+
+
+def other_site(pages):
+    """The handler of another site: `pages` maps a path to its HTML (a page of links to planeter)."""
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            body = pages.get(self.path.split("?")[0])
+            data = (body or "not found").encode()
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
     return H
 

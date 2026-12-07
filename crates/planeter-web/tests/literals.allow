@@ -11,6 +11,7 @@ scope :: openapi.rs :: * :: the OpenAPI document is developer-facing prose and s
 scope :: security.rs :: * :: header values and policy names, not text a person reads
 scope :: sanitize.rs :: * :: sanitiser configuration (HTML tag and attribute names)
 scope :: cookies.rs :: * :: cookie names and attributes
+scope :: hop.rs :: * :: header names and values of the cross-site hop (RFC 014 Amendment 4); the page's words are catalog messages and its markup is templates/hop.html
 scope :: principal.rs :: * :: header and token handling
 scope :: client_ip.rs :: * :: network parsing and its operator-facing log lines
 scope :: gate.rs :: * :: operator-facing log lines and the gate's counters

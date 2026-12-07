@@ -25,6 +25,7 @@ pub mod edge;
 pub mod errors;
 pub mod gate;
 pub mod headers;
+pub mod hop;
 pub mod keys;
 pub mod lang_switch;
 pub mod multipart;
@@ -64,6 +65,7 @@ pub fn router(state: AppState) -> axum::Router {
     let for_405 = state.clone();
     let for_layer = state.clone();
     let state_for_edge = state.clone();
+    let state_for_hop = state.clone();
     registry()
         .build(state)
         .fallback(
@@ -104,6 +106,11 @@ pub fn router(state: AppState) -> axum::Router {
                 }
             },
         )
+        // The cross-site hop (RFC 014 Amendment 4): before any route runs, inside everything else (so that the security headers apply).
+        .layer(axum::middleware::from_fn_with_state(
+            state_for_hop,
+            hop::cross_site_hop,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state_for_edge,
             edge::framework_rejections,

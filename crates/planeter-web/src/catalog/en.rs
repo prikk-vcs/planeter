@@ -2956,4 +2956,9 @@ pub const CATALOG: &[Entry] = &[
         "log.older",
         "Only the newest {max} events are shown. Older events are kept, and the person who runs this server can read them.",
     ),
+    // the page a link from another site goes through (RFC 014 Amendment 4)
+    msg("hop.title", "One moment"),
+    msg("hop.heading", "One moment"),
+    msg("hop.sentence", "Taking you to the page you asked for."),
+    msg("hop.continue", "Continue"),
 ];

@@ -97,9 +97,9 @@ def wait_listening(process, log, within=60):
 class Here:
     """planeter's binary, run on this system."""
 
-    def __init__(self, binary, directory):
+    def __init__(self, binary, directory, provider=True):
         self.binary = os.path.abspath(binary)
-        for _, idp, _ in LAYOUTS:
+        for _, idp, _ in LAYOUTS if provider else []:
             try:
                 found = socket.gethostbyname(idp)
             except OSError:
@@ -113,10 +113,19 @@ class Here:
         env.update(PLANETER_REPOS_ROOT=f"{work}/repos", PLANETER_DB=f"{work}/planeter.db")
         return env
 
-    def operator(self, work, settings, *words, typed=None):
-        """An operator command against the running server's database (the server makes it at its first start)."""
+    def operator(self, work, settings, *words, typed=None, password=None):
+        """An operator command against the running server's database (the server makes it at its first start). A password goes in on a
+        file descriptor, never as an argument."""
         env = self.environment(work, settings)
-        done = subprocess.run([self.binary, "operator", *words], cwd=work, env=env, input=typed, capture_output=True, text=True)
+        keep = ()
+        if password is not None:
+            r, w = os.pipe()
+            os.write(w, (password + "\n").encode())
+            os.close(w)
+            words, keep = (*words, "--password-fd", str(r)), (r,)
+        done = subprocess.run([self.binary, "operator", *words], cwd=work, env=env, input=typed, capture_output=True, text=True, pass_fds=keep)
+        for fd in keep:
+            os.close(fd)
         if done.returncode != 0:
             raise CannotRun(f"planeter operator {' '.join(words[:2])} failed: {done.stderr.strip()}")
 
@@ -178,9 +187,12 @@ class InContainer:
             words += ["-e", f"{k}={v}"]
         return words
 
-    def operator(self, work, settings, *words, typed=None):
+    def operator(self, work, settings, *words, typed=None, password=None):
         """An operator command in the running server's container (its settings are the container's)."""
-        self.podman("exec", "-i", self.name, "planeter", "operator", *words, input=typed or "")
+        if password is not None:
+            self.podman("exec", "-i", self.name, "sh", "-c", "planeter operator " + " ".join(words) + " --password-fd 3 3<&0", input=password + "\n")
+        else:
+            self.podman("exec", "-i", self.name, "planeter", "operator", *words, input=typed or "")
 
     def start(self, work, settings, port):
         name = self.name
@@ -274,6 +286,171 @@ def one_layout(name, idp_host, forge_host, directory, planeter, chromium):
             server.server_close()
 
 
+def sign_in(browser, forge, user, password):
+    """A sign-in with a password (the hop looks need no provider); True when the first page shows the person signed in."""
+    browser.go(f"{forge}/login")
+    if not browser.wait_until("document.querySelector('input[name=password]')"):
+        raise CannotRun(f"planeter's sign-in page has no password field: {browser.location()}: {browser.text()}")
+    browser.js(
+        "(() => { const p = document.querySelector('input[name=password]');"
+        f" document.querySelector('input[name=username]').value = {user!r}; p.value = {password!r}; p.form.requestSubmit(); }})()"
+    )
+    browser.wait(2)
+    browser.wait_until("document.querySelector('header .who .account')")
+    return bool(browser.js("!!document.querySelector('header .who .account')"))
+
+
+HOP_COOKIE = "planeter_hop"
+# What the other site links to: a page of planeter that differs for a signed-in person, and the paths the hop must not repeat.
+BAD_PATHS = [("//x.test", "//x.test"), ("/\\x.test", "/\\x.test"), ("/%2f%2fx.test", "/%2f%2fx.test"), ("an overlong path", "/" + "a" * 3000)]
+
+
+def hop_looks(directory, planeter, chromium):
+    """The five looks of RFC 014 Amendment 4, D: a link from another site, in real Chromium, against the real server. {name: bool}."""
+    work = f"{os.path.abspath(directory)}/work-hop"
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(f"{work}/profile")
+    certificate, key = f"{directory}/server.pem", f"{directory}/server.key"
+    password = "hop-look-" + base64.b32encode(os.urandom(10)).decode().lower()
+    port = free_port()
+    log = []
+    servers = [standin.serve_tls(standin.front(port, log), certificate, key)]
+    forge = f"https://forge.test:{servers[0].server_address[1]}"
+    links = {"private": f"{forge}/account"}
+    for index, (_, path) in enumerate(BAD_PATHS):
+        links[f"bad{index}"] = forge + path
+    # the other site: another host than planeter's, so another site
+    page = "<!doctype html><title>another site</title><h1>another site</h1>" + "".join(
+        f'<p><a id="{name}" href="{href}">{name}</a></p>' for name, href in links.items()
+    )
+    servers.append(standin.serve_tls(standin.other_site({"/": page}), certificate, key))
+    elsewhere = f"https://idp.test:{servers[1].server_address[1]}/"
+    settings = {"PLANETER_CONTENT_ORIGIN": "https://raw.invalid"}
+    stop = browser = None
+    results = {}
+
+    def arrive(link, tab=None):
+        """From the other site's page, follow the link `link`. Returns (the requests planeter saw, where the tab ended, what it says)."""
+        if tab:
+            browser.use(tab)
+        browser.forget(HOP_COOKIE, forge)
+        browser.go(elsewhere)
+        browser.wait_until(f"document.getElementById({link!r})")
+        before = len(log)
+        browser.js(f"document.getElementById({link!r}).click()")
+        browser.wait_until(f"location.origin === {forge!r}")
+        browser.wait(2.5)  # the refresh, if there is one
+        return log[before:], browser.location(), browser.text()
+
+    def show(seen):
+        for r in seen:
+            what = "HOP PAGE" if r["hop"] else ""
+            print(f"     {r['method']} {r['path'][:60]}{'…' if len(r['path']) > 60 else ''} -> {r['status']} {what}   Sec-Fetch-Site: {r['site']}   cookies sent: [{' '.join(r['cookies'])}]   set: [{' '.join(r['set'])}]")
+
+    def mark(name, ok, why):
+        results[name] = ok
+        print(f"   {name}: {'PASS' if ok else 'FAIL'}: {why}")
+
+    try:
+        stop = planeter.start(work, settings, port)
+        planeter.operator(work, settings, "account", "create", ACCOUNT, "--name", "Gate Person", password=password)
+        browser = Chromium(chromium, f"{work}/profile", spki(certificate))
+        print(f"\n== hop: planeter {forge}, another site {elsewhere}; {browser.version}")
+
+        # (5) a typed address or a bookmark: `Sec-Fetch-Site: none`, never hopped. Signed out: this is what a signed-out person sees.
+        before = len(log)
+        browser.go(f"{forge}/account")
+        browser.wait_until("document.body")
+        browser.wait(2.5)
+        typed = log[before:]
+        typed_text = browser.text()
+        print("\n   (5) a typed address, signed out:")
+        show(typed)
+        print(f"       it says: {typed_text}")
+        mark("5 typed address", bool(typed) and typed[0]["path"] == "/account" and typed[0]["site"] == "none" and not any(r["hop"] for r in typed),
+             "the first request is /account with Sec-Fetch-Site none, and no answer is a hop page")
+
+        # (1, signed out) the same link from the other site: one hop, then what the signed-out person sees.
+        seen, where, text = arrive("private")
+        print("\n   (1) a link from the other site to /account, signed out:")
+        show(seen)
+        print(f"       ends on {standin.path_of(where)}; it says: {text}")
+        hops = sum(1 for r in seen if r["hop"])
+        mark("1a signed out", hops == 1 and text == typed_text, f"{hops} hop page; the same words as the typed address")
+
+        # sign in
+        if not sign_in(browser, forge, ACCOUNT, password):
+            raise CannotRun("the sign-in of the hop looks did not end signed in")
+        browser.forget(HOP_COOKIE, forge)
+        # a form open in another tab (the token page: its CSRF value is in the form and in the cookie)
+        form_tab = browser.session
+        browser.go(f"{forge}/account/tokens")
+        browser.wait_until("document.querySelector('form[action=\"/account/tokens\"]')")
+        other_tab = browser.new_tab()
+
+        # (1, signed in) + (2): the link arrives signed in, at the first try, one hop, the address bar is the target's
+        seen, where, text = arrive("private", other_tab)
+        signed = bool(browser.js("!!document.querySelector('header .who .account')"))
+        print("\n   (1) a link from the other site to /account, signed in (a second tab):")
+        show(seen)
+        print(f"       ends on {standin.path_of(where)}; signed in on that page: {'yes' if signed else 'NO'}; it says: {text}")
+        hops = sum(1 for r in seen if r["hop"])
+        target_requests = [r for r in seen if r["path"] == "/account"]
+        only_hop_cookie = all(r["set"] == [HOP_COOKIE] for r in seen if r["hop"])
+        mark("1b signed in", signed and only_hop_cookie and hops == 1 and len(target_requests) == 2 and target_requests[-1]["status"] == 200 and "session" not in " ".join(target_requests[0]["cookies"]),
+             f"signed in at the first try; the hop page set only {HOP_COOKIE}; {hops} hop page, {len(target_requests)} requests to /account (the hop page, then the page)")
+        mark("2 address bar", where == links["private"] and all(r["path"] == "/account" for r in seen),
+             f"the address bar is {standin.path_of(where)}, the target's, and every request was for /account")
+        # (3) the form open in the first tab is still accepted after that arrival from the other site
+        browser.use(form_tab)
+        browser.js("document.querySelector('#t-name').value = 'hop-look'; document.querySelector('input[name=scope]').checked = true")
+        before = len(log)
+        browser.js("document.querySelector('form[action=\"/account/tokens\"]').requestSubmit()")
+        browser.wait_until("document.querySelector('#made-token') || document.querySelector('#tokens-error') || document.title")
+        browser.wait(2)
+        made = bool(browser.js("!!document.querySelector('#made-token')"))
+        print("\n   (3) the form that was open in the first tab, submitted after the arrival:")
+        show(log[before:])
+        print(f"       it says: {browser.text()}")
+        mark("3 form still accepted (IS-99)", made, "the token was made: the CSRF cookie the form was made with was not replaced by the arrival")
+
+        # a second arrival within ten seconds is not hopped (the cookie), and a browser that keeps calling the refresh cross-site cannot loop
+        arrive("private", other_tab)  # a fresh hop: the cookie is set now
+        browser.go(elsewhere)
+        browser.wait_until("document.getElementById('private')")
+        before = len(log)
+        browser.js("document.getElementById('private').click()")
+        browser.wait_until(f"location.origin === {forge!r}")
+        browser.wait(2.5)
+        second = log[before:]
+        print("   a second arrival right after (the hop cookie is still there):")
+        show(second)
+
+        # the second arrival: not hopped
+        mark("4a not hopped twice", not any(r["hop"] for r in second) and bool(second), "the arrival within ten seconds went straight to the page")
+
+        # (4) the paths that must not be repeated: no hop page, still on planeter
+        print("\n   (4) links from the other site whose path must not be repeated:")
+        all_ok = True
+        for index, (name, _) in enumerate(BAD_PATHS):
+            seen, where, text = arrive(f"bad{index}", other_tab)
+            on_site = standin.path_of(where).startswith(forge)
+            hopped = [r for r in seen if r["hop"]]
+            print(f"     {name}: {len(seen)} request(s), {len(hopped)} hop page(s); the tab is on {standin.path_of(where)[:80]}")
+            show(seen)
+            all_ok &= on_site and not hopped and bool(seen)
+        mark("4 hop count and bad paths", all_ok, "none of the four was hopped, and none left planeter (the good link was hopped once: 1b)")
+    finally:
+        if browser:
+            browser.close()
+        if stop:
+            stop()
+        for server in servers:
+            server.shutdown()
+            server.server_close()
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -284,7 +461,7 @@ def main():
     how.add_argument("--planeter")
     how.add_argument("--image")
     run.add_argument("--chromium", default=None)
-    run.add_argument("--layout", choices=[layout[0] for layout in LAYOUTS], default=None)
+    run.add_argument("--layout", choices=[layout[0] for layout in LAYOUTS] + ["hop"], default=None)
     arguments = parser.parse_args()
     if arguments.command == "certificates":
         certificates(arguments.directory)
@@ -293,7 +470,7 @@ def main():
     if chromium is None:
         raise CannotRun("no Chromium found (name one with --chromium)")
     if arguments.planeter:
-        planeter = Here(arguments.planeter, arguments.directory)
+        planeter = Here(arguments.planeter, arguments.directory, provider=arguments.layout != "hop")
     else:
         planeter = InContainer(arguments.image, arguments.directory)
     try:
@@ -302,6 +479,9 @@ def main():
             for name, idp, forge in LAYOUTS
             if arguments.layout in (None, name)
         }
+        if arguments.layout in (None, "hop"):
+            looks = hop_looks(arguments.directory, planeter, chromium)
+            passed["hop (" + ", ".join(f"{k.split()[0]} {'PASS' if v else 'FAIL'}" for k, v in looks.items()) + ")"] = bool(looks) and all(looks.values())
     finally:
         planeter.close()
     print("\nbrowser gate: " + "; ".join(f"{name} {'PASS' if ok else 'FAIL'}" for name, ok in passed.items()))

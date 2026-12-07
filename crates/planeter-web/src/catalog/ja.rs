@@ -2996,4 +2996,9 @@ pub const CATALOG: &[Entry] = &[
         "log.older",
         "表示しているのは新しい {max} 件だけです。それより前の記録は残してあり、このサーバーを運用している人が読めます。",
     ),
+    // 別のサイトからのリンクが通るページ（RFC 014 Amendment 4）
+    msg("hop.title", "少々お待ちください"),
+    msg("hop.heading", "少々お待ちください"),
+    msg("hop.sentence", "お探しのページへ移動しています。"),
+    msg("hop.continue", "続ける"),
 ];

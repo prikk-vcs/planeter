@@ -42,11 +42,23 @@ class Chromium:
         self.requests = []  # document requests, in order: {"id", "url", "status", "sent", "withheld"}
         self.cookie_notes = {}  # request id -> one list of associated cookies per hop
         self.version = self.call("Browser.getVersion")["product"]
+        self.session = self.new_tab()
+        self.use(self.session)
+
+    def new_tab(self):
+        """Open another tab; returns its session. `use` makes it the one the other methods speak to."""
         target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
-        self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-        self.page("Network.enable")
-        self.page("Page.enable")
-        self.page("Runtime.enable")
+        session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        for domain in ("Network", "Page", "Runtime"):
+            self.call(f"{domain}.enable", None, session)
+        return session
+
+    def use(self, session):
+        self.session = session
+
+    def forget(self, name, url):
+        """Delete one cookie of `url` (the looks of the hop start each arrival with none of its own cookie)."""
+        self.page("Network.deleteCookies", {"name": name, "url": url})
 
     # -- the protocol
     def _next(self, within):
