@@ -3,7 +3,7 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.12.0] — unreleased until tagged — a person looks after their own access; prikk 0.63.0 is the floor; two long-standing faults are fixed
+## [0.12.0] — 2026-12-07 — a person looks after their own access; prikk 0.63.0 is the floor; two long-standing faults are fixed
 
 ### Before you upgrade
 
