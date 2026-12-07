@@ -128,6 +128,12 @@ Step 1: real server and real prikk; every operator command with every refusal le
 
 **E. Not measured, said so.** Firefox and Safari are not on the development machine: **whether they treat the refresh from planeter's own page as planeter's own is shown only for Chromium**, and the notes of 0.12.1 say so. A browser that does not follow the refresh shows the Continue link, which works. Safari before 16.4 sends no `Sec-Fetch-*` headers and is not hopped.
 
+**F. As built and measured (2026-12-08, step 3 of 0.12.1; architect's reading).**
+1. **The path rule is stricter than B.2, and stays so:** a target over 2048 bytes, a non-ASCII byte, a percent-encoded control character, and an encoded `/` or `\` as the second character are not hopped. `/raw/` is not a page, beside `/api`, the callback and `/static/`. A browser sends none of the refused forms in a real link; they are there so that nothing odd is ever repeated.
+2. **The price of the loop guard, accepted:** the cookie `planeter_hop` is `Lax`, so it travels with the *next* cross-site navigation too. **A second link followed from another site within ten seconds is not hopped:** a private page answers as signed out for that arrival, and the arrival sets a new CSRF cookie (IS-99 for those ten seconds). Measured in Chromium. A guard that is tied to one target needs data in the cookie, or one cookie per target (a cookie jar an outside site could fill), and neither is worth it; the notes of 0.12.1 say it in one sentence.
+3. **Measured in Chromium 158** (`tools/browser-gate`, layout `hop`): the refresh the hop page starts is `Sec-Fetch-Site: same-origin` and carries the `Strict` cookies; the five looks of D pass; with the path rule removed look (4) fails (the tab left planeter). Firefox and Safari: still not measured (E stands).
+4. **Words (read by the architect):** English *One moment* / *Taking you to the page you asked for.* / *Continue to the page*; Japanese 「少々お待ちください」 / 「開こうとしているページへ移動しています。」 / 「ページへ進む」. A link must say where it goes when it is read alone (a screen reader lists links), so it is not a bare *Continue*.
+
 **Threat model (v0.12.1):** C-23h gains the hop; IS-97 and IS-99 close for browsers that send the headers; the residual is the two browsers above. **Not changed:** every cookie's attributes; the callback page (Amendment 3); the answers a signed-out person gets.
 
 ## Amendment 2 (2026-12-02: step 2 is released as 0.12.0, and it is cut to what a person needs; the review of D-8 and D-9 against the code found four things the first draft did not know)
