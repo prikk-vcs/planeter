@@ -109,6 +109,16 @@ jobs:
           cargo build --locked -p planeter
           python3 tools/browser-gate/gate.py run "$D" --planeter target/debug/planeter --chromium google-chrome
 
+      # The account pages (RFC 014 step 2) in a real headless browser, English by keyboard and Japanese: sign in, make and use a token, revoke it,
+      # change the password, end another sign-in, read the log. `tools/pages-look` (the same disposable-runner rule; nothing goes into a trust store).
+      - name: Pages look (the account pages, in headless Chrome)
+        run: |
+          set -euo pipefail
+          python3 -I tools/upgrade-look/upgrade_look.py --self-test
+          python3 -I tools/upgrade-look/fetch.py --self-test
+          python3 -I tools/pages-look/pages_look.py --self-test
+          python3 -I tools/pages-look/pages_look.py "$RUNNER_TEMP/pages-look" "$RUNNER_TEMP/pages-look-out" --binary target/debug/planeter --chromium google-chrome
+
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.
     # This job's toolchain must equal `rust-version` in Cargo.toml (pin-check enforces it); it is the one
