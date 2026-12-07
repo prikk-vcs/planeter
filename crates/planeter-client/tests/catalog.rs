@@ -350,7 +350,7 @@ const COUNT_NAMES: [&str; 3] = ["count", "seconds", "minutes"];
 
 /// Every message of the client that carries a count (found by its `{count}`, `{seconds}` or `{minutes}` placeholder, never listed by hand for the search), with
 /// its English singular and plural. A new counted message is a failure of this test until it is listed, with its forms.
-const COUNTED: [(&str, &str, &str); 14] = [
+const COUNTED: [(&str, &str, &str); 16] = [
     (
         "server.rate_limited",
         "The server is asked too often from here. Wait {seconds} second, then try again.",
@@ -380,6 +380,16 @@ const COUNTED: [(&str, &str, &str); 14] = [
         "propose.dry_run",
         "Dry run: nothing was sent. This would propose {count} patch ({size}) on top of {base} to {url}.",
         "Dry run: nothing was sent. This would propose {count} patches ({size}) on top of {base} to {url}.",
+    ),
+    (
+        "propose.quota.open_proposals",
+        "You have {count} open proposal in this repository, and this server allows {limit}.",
+        "You have {count} open proposals in this repository, and this server allows {limit}.",
+    ),
+    (
+        "propose.quota.revisions",
+        "This proposal has {count} revision, and one proposal can hold {limit}.",
+        "This proposal has {count} revisions, and one proposal can hold {limit}.",
     ),
     (
         "propose.too_many_objects",
