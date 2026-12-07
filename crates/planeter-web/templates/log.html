@@ -10,7 +10,7 @@
 {% else %}<table>
 <caption class="visually-hidden">{{ t.get(Key::LogListHeading) }}</caption>
 <thead><tr><th scope="col">{{ t.get(Key::LogColWhen) }}</th><th scope="col">{{ t.get(Key::LogColWhat) }}</th><th scope="col">{{ t.get(Key::LogColWho) }}</th></tr></thead>
-<tbody>{% for r in rows %}<tr><th scope="row">{{ r.when }}</th><td><bdi>{{ r.what }}</bdi></td><td>{{ r.who }}</td></tr>
+<tbody>{% for r in rows %}<tr><th scope="row" class="when">{{ r.when }}</th><td class="what"><bdi>{{ r.what }}</bdi></td><td>{{ r.who }}</td></tr>
 {% endfor %}</tbody>
 </table>
 {% endif %}{% if older %}<p class="muted">{{ t.msg(Key::LogOlder).with("max", max) }}</p>

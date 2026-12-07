@@ -342,7 +342,7 @@ async fn a_display_name_is_shown_whole_in_order_escaped_and_isolated_with_the_ac
         }
         assert!(
             who.contains(&format!(
-                "<bdi class=\"name\">{escaped}</bdi> <bdi class=\"muted\">user-7</bdi>"
+                "<bdi class=\"name\">{escaped}</bdi> (<bdi class=\"muted\">user-7</bdi>)"
             )),
             "name {name:?}: {who}"
         );

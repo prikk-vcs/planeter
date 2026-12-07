@@ -2823,7 +2823,7 @@ pub const CATALOG: &[Entry] = &[
     msg("tokens.col.used", "最後に使った日時"),
     msg("tokens.col.expires", "期限"),
     msg("tokens.col.action", "操作"),
-    msg("tokens.used", "{time} ごろ"),
+    msg("tokens.used", "{time} からの 1 時間以内"),
     msg("tokens.never", "使われていません"),
     msg("tokens.revoke", "取り消す"),
     msg("tokens.revoke_named", "トークン {name} を取り消す"),
@@ -2962,7 +2962,7 @@ pub const CATALOG: &[Entry] = &[
     msg("signins.col.used", "最後に使った日時"),
     msg("signins.col.ends", "終わる日時"),
     msg("signins.col.action", "操作"),
-    msg("signins.used", "{time} ごろ"),
+    msg("signins.used", "{time} からの 1 時間以内"),
     msg("signins.this", "今使っているログイン中の状態です。"),
     msg("signins.end", "終わらせる"),
     msg(

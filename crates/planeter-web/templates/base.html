@@ -12,7 +12,7 @@
 <header>
   <a href="/">{{ t.product() }}</a>
   {% block nav %}{% endblock %}
-  {% block who %}<div class="who">{% if let Some(u) = user %}<span class="account">{% if let Some(n) = u.name %}<bdi class="name">{{ n }}</bdi> <bdi class="muted">{{ u.id }}</bdi>{% else %}<bdi class="name">{{ u.id }}</bdi>{% endif %}</span> <a href="/account">{{ t.get(Key::LayoutAccount) }}</a> <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t.get(Key::LayoutSignOut) }}</button></form>{% else %}<a href="/login">{{ t.get(Key::LayoutSignIn) }}</a>{% endif %}</div>{% endblock %}
+  {% block who %}<div class="who">{% if let Some(u) = user %}<span class="account">{% if let Some(n) = u.name %}<bdi class="name">{{ n }}</bdi> (<bdi class="muted">{{ u.id }}</bdi>){% else %}<bdi class="name">{{ u.id }}</bdi>{% endif %}</span><span class="sep" aria-hidden="true"> · </span><a href="/account">{{ t.get(Key::LayoutAccount) }}</a><span class="sep" aria-hidden="true"> · </span><form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t.get(Key::LayoutSignOut) }}</button></form>{% else %}<a href="/login">{{ t.get(Key::LayoutSignIn) }}</a>{% endif %}</div>{% endblock %}
 </header>
 <main id="main">
 {% block body %}{% endblock %}

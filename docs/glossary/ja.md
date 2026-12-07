@@ -88,7 +88,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `tokens.col.used` | "Last used" | "最後に使った日時" |
 | `tokens.col.expires` | "Expires" | "期限" |
 | `tokens.col.action` | "Action" | "操作" |
-| `tokens.used` | "about {time}" | "{time} ごろ" |
+| `tokens.used` | "in the hour from {time}" | "{time} からの 1 時間以内" |
 | `tokens.never` | "never" | "使われていません" |
 | `tokens.revoke` | "Revoke" | "取り消す" |
 | `tokens.revoke_named` | "Revoke the token {name}" | "トークン {name} を取り消す" |
@@ -146,7 +146,7 @@ the two catalogs). A reviewer's correction changes this cell and `ja.rs` togethe
 | `signins.col.used` | "Last used" | "最後に使った日時" |
 | `signins.col.ends` | "Ends" | "終わる日時" |
 | `signins.col.action` | "Action" | "操作" |
-| `signins.used` | "about {time}" | "{time} ごろ" |
+| `signins.used` | "in the hour from {time}" | "{time} からの 1 時間以内" |
 | `signins.this` | "This is the sign-in you are using now." | "今使っているログイン中の状態です。" |
 | `signins.end` | "End" | "終わらせる" |
 | `signins.end_named` | "End the sign-in that started {time}" | "{time} に始まったログイン中の状態を終わらせる" |

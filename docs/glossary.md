@@ -150,7 +150,7 @@ both (`account_words`).
 | `tokens.col.used` | (none) | "Last used" | Derived |
 | `tokens.col.expires` | (none) | "Expires" | Derived |
 | `tokens.col.action` | (none) | "Action" | Derived |
-| `tokens.used` | (none) | "about {time}" | Derived |
+| `tokens.used` | (none) | "in the hour from {time}" | Derived |
 | `tokens.never` | (none) | "never" | Derived |
 | `tokens.revoke` | (none) | "Revoke" | Derived |
 | `tokens.revoke_named` | (none) | "Revoke the token {name}" | Derived |
@@ -208,7 +208,7 @@ both (`account_words`).
 | `signins.col.used` | (none) | "Last used" | Derived |
 | `signins.col.ends` | (none) | "Ends" | Derived |
 | `signins.col.action` | (none) | "Action" | Derived |
-| `signins.used` | (none) | "about {time}" | Derived |
+| `signins.used` | (none) | "in the hour from {time}" | Derived |
 | `signins.this` | (none) | "This is the sign-in you are using now." | Derived |
 | `signins.end` | (none) | "End" | Derived |
 | `signins.end_named` | (none) | "End the sign-in that started {time}" | Derived |
