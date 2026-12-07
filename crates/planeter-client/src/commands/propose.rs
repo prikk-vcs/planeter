@@ -99,6 +99,46 @@ fn number(v: &serde_json::Value, k: &str) -> String {
     }
 }
 
+/// What the quota counts, in words (IS-86): one sentence for each of the four quotas the server has, with the figures in the unit a person
+/// reads (a count, or a size). A quota this program does not know, or an answer without its figures, gets the general sentence, which is
+/// all that is known then.
+pub fn quota_sentence(l: crate::catalog::Lang, r: &serde_json::Value) -> String {
+    let figure = |k: &str| r.get(k).and_then(serde_json::Value::as_u64);
+    let (Some(limit), Some(used)) = (figure("limit"), figure("used")) else {
+        return general_quota_sentence(l, r);
+    };
+    match number(r, "quota").as_str() {
+        "open_proposals" => t(l, Key::ProposeQuotaOpenProposals)
+            .n(used)
+            .with("used", used)
+            .with("limit", limit)
+            .text(),
+        "revisions_per_proposal" => t(l, Key::ProposeQuotaRevisions)
+            .n(used)
+            .with("used", used)
+            .with("limit", limit)
+            .text(),
+        "accepted_bytes" => t(l, Key::ProposeQuotaAcceptedBytes)
+            .with("used", crate::catalog::size(used))
+            .with("limit", crate::catalog::size(limit))
+            .text(),
+        "repository_capacity" => t(l, Key::ProposeQuotaCapacity)
+            .with("used", crate::catalog::size(used))
+            .with("limit", crate::catalog::size(limit))
+            .text(),
+        _ => general_quota_sentence(l, r),
+    }
+}
+
+fn general_quota_sentence(l: crate::catalog::Lang, r: &serde_json::Value) -> String {
+    t(l, Key::ProposeQuota)
+        .with("quota", number(r, "quota"))
+        .with("limit", number(r, "limit"))
+        .with("used", number(r, "used"))
+        .with("unit", number(r, "unit"))
+        .text()
+}
+
 /// The one sentence for the quota the server named (IS-86): what to do about it where this program knows, and, for a `quota` it does not know,
 /// a sentence that names no remedy (as `fetch.no_sequence` claims no cause it cannot know).
 pub fn quota_remedy_key(quota: &str) -> Key {
@@ -163,12 +203,7 @@ fn refusal(
             let r = raw.cloned().unwrap_or_default();
             Some(format!(
                 "{}\n{}",
-                t(l, Key::ProposeQuota)
-                    .with("quota", number(&r, "quota"))
-                    .with("limit", number(&r, "limit"))
-                    .with("used", number(&r, "used"))
-                    .with("unit", number(&r, "unit"))
-                    .text(),
+                quota_sentence(l, &r),
                 t(l, quota_remedy_key(&number(&r, "quota"))).text()
             ))
         }

@@ -807,12 +807,56 @@ fn every_refusal_of_the_propose_route_is_one_reason_and_one_remedy_and_the_serve
             serde_json::json!({"intent": "i-1", "cause": "accept_failed"}),
             &["did not finish taking your work in", "--retry"],
         ),
+        // IS-86: one sentence for what each known quota counts and one for what to do, and no word of the wire (`open_proposals`, `count`)
         (
-            "quota",
+            "quota-open",
             422,
             "quota_exceeded",
             serde_json::json!({"quota": "open_proposals", "limit": 5, "used": 5, "unit": "count"}),
-            &["reached a limit", "open_proposals", "close one of yours"],
+            &[
+                "You have 5 open proposals in this repository, and this server allows 5.",
+                "Close one of your open proposals, then send this one again.",
+            ],
+        ),
+        (
+            "quota-revisions",
+            422,
+            "quota_exceeded",
+            serde_json::json!({"quota": "revisions_per_proposal", "limit": 20, "used": 20, "unit": "count"}),
+            &[
+                "This proposal has 20 revisions, and one proposal can hold 20.",
+                "Open a new proposal for the rest of the work.",
+            ],
+        ),
+        (
+            "quota-sent",
+            422,
+            "quota_exceeded",
+            serde_json::json!({"quota": "accepted_bytes", "limit": 104857600u64, "used": 104857600u64, "unit": "bytes"}),
+            &[
+                "You have already sent 100.0 MiB to this repository, and this server allows 100.0 MiB.",
+                "Ask the person who runs the server to raise it.",
+            ],
+        ),
+        (
+            "quota-capacity",
+            422,
+            "quota_exceeded",
+            serde_json::json!({"quota": "repository_capacity", "limit": 1073741824u64, "used": 1073741824u64, "unit": "bytes"}),
+            &[
+                "The proposals of this repository take 1.0 GiB of the 1.0 GiB that this server allows for them.",
+                "Ask the person who runs the server to raise it.",
+            ],
+        ),
+        (
+            "quota-unknown",
+            422,
+            "quota_exceeded",
+            serde_json::json!({"quota": "something_new", "limit": 3, "used": 3, "unit": "count"}),
+            &[
+                "You have reached a limit on this server: 3 count for something_new, and 3 are used.",
+                "this program does not know what would lift it",
+            ],
         ),
         (
             "recovery",
@@ -938,6 +982,22 @@ fn every_refusal_of_the_propose_route_is_one_reason_and_one_remedy_and_the_serve
                 "{name}: {phrase:?} not in {}",
                 r.err
             );
+        }
+        if name.starts_with("quota-") && name != "quota-unknown" {
+            for wire in [
+                "open_proposals",
+                "revisions_per_proposal",
+                "accepted_bytes",
+                "repository_capacity",
+                " count",
+                " bytes",
+            ] {
+                assert!(
+                    !r.err.contains(wire),
+                    "{name}: the wire word {wire:?} is not for a person: {}",
+                    r.err
+                );
+            }
         }
         assert!(
             !r.err.contains("SERVER-WORDS"),

@@ -248,6 +248,22 @@ pub static CATALOG: &[Entry] = &[
         "このサーバーの上限に達しました。{quota} の上限は {limit} {unit} で、{used} を使っています。",
     ),
     msg(
+        "propose.quota.open_proposals",
+        "このリポジトリで開いている提案が {used} 件あり、このサーバーで開けるのは {limit} 件までです。",
+    ),
+    msg(
+        "propose.quota.revisions",
+        "この提案にはリビジョンが {used} 件あり、一つの提案に置けるのは {limit} 件までです。",
+    ),
+    msg(
+        "propose.quota.accepted_bytes",
+        "このリポジトリにこれまでに送った量は {used} で、このサーバーで送れるのは {limit} までです。",
+    ),
+    msg(
+        "propose.quota.capacity",
+        "このリポジトリの提案が使っているのは {used} で、このサーバーが提案に認めているのは {limit} までです。",
+    ),
+    msg(
         "propose.quota_remedy.open_proposals",
         "開いている提案を一つ閉じてから、この提案をもう一度送ってください。",
     ),

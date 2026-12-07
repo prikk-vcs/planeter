@@ -637,3 +637,46 @@ fn each_quota_gets_its_own_remedy_and_an_unknown_one_names_none() {
         }
     }
 }
+
+/// IS-86: the first sentence of a quota refusal says what is counted in words and shows no wire word (`open_proposals`) and no unit word
+/// (`count`, `bytes`), in every language; a quota this program does not know, or an answer without its figures, gets the general sentence.
+#[test]
+fn a_known_quota_is_said_in_words_and_an_unknown_one_in_the_general_sentence() {
+    use planeter_client::commands::propose::quota_sentence;
+    let answer = |quota: &str, limit: u64, used: u64, unit: &str| serde_json::json!({"quota": quota, "limit": limit, "used": used, "unit": unit});
+    for lang in Lang::all() {
+        for (quota, unit, figures) in [
+            ("open_proposals", "count", ["5", "5"]),
+            ("revisions_per_proposal", "count", ["20", "19"]),
+            ("accepted_bytes", "bytes", ["100.0 MiB", "99.0 MiB"]),
+            ("repository_capacity", "bytes", ["1.0 GiB", "512.0 MiB"]),
+        ] {
+            let (limit, used) = match quota {
+                "open_proposals" => (5, 5),
+                "revisions_per_proposal" => (20, 19),
+                "accepted_bytes" => (100 << 20, 99 << 20),
+                _ => (1 << 30, 512 << 20),
+            };
+            let said = quota_sentence(lang, &answer(quota, limit, used, unit));
+            for wire in [quota, " count", " bytes"] {
+                assert!(
+                    !said.contains(wire),
+                    "{} {quota}: {wire:?} in {said}",
+                    lang.tag()
+                );
+            }
+            for figure in figures {
+                assert!(
+                    said.contains(figure),
+                    "{} {quota}: {figure} not in {said}",
+                    lang.tag()
+                );
+            }
+        }
+        // the general sentence: a name not known here, or no figures
+        let unknown = quota_sentence(lang, &answer("a_new_quota", 3, 3, "count"));
+        assert!(unknown.contains("a_new_quota"), "{unknown}");
+        let bare = quota_sentence(lang, &serde_json::json!({"quota": "open_proposals"}));
+        assert!(bare.contains("open_proposals"), "{bare}");
+    }
+}

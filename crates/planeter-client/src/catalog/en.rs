@@ -256,6 +256,24 @@ pub static CATALOG: &[Entry] = &[
         "propose.quota",
         "You have reached a limit on this server: {limit} {unit} for {quota}, and {used} are used.",
     ),
+    plural_msg(
+        "propose.quota.open_proposals",
+        "You have {used} open proposal in this repository, and this server allows {limit}.",
+        "You have {used} open proposals in this repository, and this server allows {limit}.",
+    ),
+    plural_msg(
+        "propose.quota.revisions",
+        "This proposal has {used} revision, and one proposal can hold {limit}.",
+        "This proposal has {used} revisions, and one proposal can hold {limit}.",
+    ),
+    msg(
+        "propose.quota.accepted_bytes",
+        "You have already sent {used} to this repository, and this server allows {limit}.",
+    ),
+    msg(
+        "propose.quota.capacity",
+        "The proposals of this repository take {used} of the {limit} that this server allows for them.",
+    ),
     msg(
         "propose.quota_remedy.open_proposals",
         "Close one of your open proposals, then send this one again.",
