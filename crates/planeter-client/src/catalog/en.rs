@@ -258,13 +258,13 @@ pub static CATALOG: &[Entry] = &[
     ),
     plural_msg(
         "propose.quota.open_proposals",
-        "You have {used} open proposal in this repository, and this server allows {limit}.",
-        "You have {used} open proposals in this repository, and this server allows {limit}.",
+        "You have {count} open proposal in this repository, and this server allows {limit}.",
+        "You have {count} open proposals in this repository, and this server allows {limit}.",
     ),
     plural_msg(
         "propose.quota.revisions",
-        "This proposal has {used} revision, and one proposal can hold {limit}.",
-        "This proposal has {used} revisions, and one proposal can hold {limit}.",
+        "This proposal has {count} revision, and one proposal can hold {limit}.",
+        "This proposal has {count} revisions, and one proposal can hold {limit}.",
     ),
     msg(
         "propose.quota.accepted_bytes",

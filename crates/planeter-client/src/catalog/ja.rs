@@ -249,11 +249,11 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.quota.open_proposals",
-        "このリポジトリで開いている提案が {used} 件あり、このサーバーで開けるのは {limit} 件までです。",
+        "このリポジトリで開いている提案が {count} 件あり、このサーバーで開けるのは {limit} 件までです。",
     ),
     msg(
         "propose.quota.revisions",
-        "この提案にはリビジョンが {used} 件あり、一つの提案に置けるのは {limit} 件までです。",
+        "この提案にはリビジョンが {count} 件あり、一つの提案に置けるのは {limit} 件までです。",
     ),
     msg(
         "propose.quota.accepted_bytes",

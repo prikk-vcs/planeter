@@ -110,12 +110,10 @@ pub fn quota_sentence(l: crate::catalog::Lang, r: &serde_json::Value) -> String 
     match number(r, "quota").as_str() {
         "open_proposals" => t(l, Key::ProposeQuotaOpenProposals)
             .n(used)
-            .with("used", used)
             .with("limit", limit)
             .text(),
         "revisions_per_proposal" => t(l, Key::ProposeQuotaRevisions)
             .n(used)
-            .with("used", used)
             .with("limit", limit)
             .text(),
         "accepted_bytes" => t(l, Key::ProposeQuotaAcceptedBytes)
