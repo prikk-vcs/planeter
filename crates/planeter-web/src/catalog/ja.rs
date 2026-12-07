@@ -2999,6 +2999,6 @@ pub const CATALOG: &[Entry] = &[
     // 別のサイトからのリンクが通るページ（RFC 014 Amendment 4）
     msg("hop.title", "少々お待ちください"),
     msg("hop.heading", "少々お待ちください"),
-    msg("hop.sentence", "お探しのページへ移動しています。"),
-    msg("hop.continue", "続ける"),
+    msg("hop.sentence", "開こうとしているページへ移動しています。"),
+    msg("hop.continue", "ページへ進む"),
 ];

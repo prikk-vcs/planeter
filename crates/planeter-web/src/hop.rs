@@ -443,7 +443,7 @@ mod tests {
         );
         assert!(!body.contains("<script"));
         assert!(body.contains("content=\"0; url=/alice/private\""));
-        assert!(body.contains("<a href=\"/alice/private\">Continue</a>"));
+        assert!(body.contains("<a href=\"/alice/private\">Continue to the page</a>"));
         // the target is the only thing that changes: the page says nothing about it
         let (_, other) = page("/someone/else");
         assert_eq!(

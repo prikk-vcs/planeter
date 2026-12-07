@@ -2960,5 +2960,5 @@ pub const CATALOG: &[Entry] = &[
     msg("hop.title", "One moment"),
     msg("hop.heading", "One moment"),
     msg("hop.sentence", "Taking you to the page you asked for."),
-    msg("hop.continue", "Continue"),
+    msg("hop.continue", "Continue to the page"),
 ];
