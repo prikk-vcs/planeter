@@ -589,9 +589,36 @@ fn the_client_asks_nobody_to_raise_what_cannot_be_raised() {
         for bad in ["Ask", "依頼"] {
             assert!(!patches.contains(bad), "{}: {patches}", lang.tag());
         }
-        let remedy = t(lang, Key::ProposeQuotaRemedy).text();
-        for bad in ["maintainer", "メンテナー"] {
-            assert!(!remedy.contains(bad), "{}: {remedy}", lang.tag());
+        for key in [
+            Key::ProposeQuotaRemedyOpenProposals,
+            Key::ProposeQuotaRemedyRevisions,
+            Key::ProposeQuotaRemedyStored,
+            Key::ProposeQuotaRemedyUnknown,
+        ] {
+            let remedy = t(lang, key).text();
+            for bad in ["maintainer", "メンテナー"] {
+                assert!(!remedy.contains(bad), "{}: {remedy}", lang.tag());
+            }
+        }
+    }
+}
+
+/// IS-86: one sentence per quota, chosen by the server's `quota`; a name this program does not know gets the sentence that names no remedy.
+#[test]
+fn each_quota_gets_its_own_remedy_and_an_unknown_one_names_none() {
+    use planeter_client::commands::propose::quota_remedy_key;
+    assert!(matches!(quota_remedy_key("open_proposals"), Key::ProposeQuotaRemedyOpenProposals));
+    assert!(matches!(quota_remedy_key("revisions_per_proposal"), Key::ProposeQuotaRemedyRevisions));
+    assert!(matches!(quota_remedy_key("accepted_bytes"), Key::ProposeQuotaRemedyStored));
+    assert!(matches!(quota_remedy_key("repository_capacity"), Key::ProposeQuotaRemedyStored));
+    for unknown in ["", "?", "a_new_quota", "OPEN_PROPOSALS"] {
+        assert!(matches!(quota_remedy_key(unknown), Key::ProposeQuotaRemedyUnknown), "{unknown}");
+    }
+    for lang in Lang::all() {
+        let said = t(lang, Key::ProposeQuotaRemedyUnknown).text();
+        // it names no one to ask and nothing to close
+        for bad in ["Ask", "Close", "Open a", "依頼", "閉じ", "開いて"] {
+            assert!(!said.contains(bad), "{}: {said}", lang.tag());
         }
     }
 }

@@ -257,8 +257,20 @@ pub static CATALOG: &[Entry] = &[
         "You have reached a limit on this server: {limit} {unit} for {quota}, and {used} are used.",
     ),
     msg(
-        "propose.quota_remedy",
-        "For open proposals, close one of yours; for revisions, open a new proposal; for what the server stores, ask the person who runs it to raise the limit.",
+        "propose.quota_remedy.open_proposals",
+        "Close one of your open proposals, then send this one again.",
+    ),
+    msg(
+        "propose.quota_remedy.revisions",
+        "One proposal can hold only so many revisions. Open a new proposal for the rest of the work.",
+    ),
+    msg(
+        "propose.quota_remedy.stored",
+        "This is a limit on what the server stores. Ask the person who runs the server to raise it.",
+    ),
+    msg(
+        "propose.quota_remedy.unknown",
+        "This is a limit set by the server, and this program does not know what would lift it.",
     ),
     msg(
         "propose.needs_recovery",

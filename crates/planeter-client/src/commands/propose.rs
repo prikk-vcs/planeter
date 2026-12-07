@@ -99,6 +99,17 @@ fn number(v: &serde_json::Value, k: &str) -> String {
     }
 }
 
+/// The one sentence for the quota the server named (IS-86): what to do about it where this program knows, and, for a `quota` it does not know,
+/// a sentence that names no remedy (as `fetch.no_sequence` claims no cause it cannot know).
+pub fn quota_remedy_key(quota: &str) -> Key {
+    match quota {
+        "open_proposals" => Key::ProposeQuotaRemedyOpenProposals,
+        "revisions_per_proposal" => Key::ProposeQuotaRemedyRevisions,
+        "accepted_bytes" | "repository_capacity" => Key::ProposeQuotaRemedyStored,
+        _ => Key::ProposeQuotaRemedyUnknown,
+    }
+}
+
 /// The sentences of the reasons of `400 invalid_request` on the propose route (the closed list: `planeter-transport`'s `MetaError::reason`,
 /// the two the JSON reading adds, and the framing reasons of the transport route). Reasons with one cause share one sentence, and a reason
 /// that is not on the list says so and gives its word.
@@ -158,7 +169,7 @@ fn refusal(
                     .with("used", number(&r, "used"))
                     .with("unit", number(&r, "unit"))
                     .text(),
-                t(l, Key::ProposeQuotaRemedy).text()
+                t(l, quota_remedy_key(&number(&r, "quota"))).text()
             ))
         }
         // A request the server did not take as written: its reason is a closed word of the server, and the person is told in a sentence

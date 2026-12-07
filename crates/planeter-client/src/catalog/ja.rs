@@ -248,8 +248,20 @@ pub static CATALOG: &[Entry] = &[
         "このサーバーの上限に達しました。{quota} の上限は {limit} {unit} で、{used} を使っています。",
     ),
     msg(
-        "propose.quota_remedy",
-        "開いている提案の数の上限なら一つ閉じ、リビジョンの数の上限なら新しい提案を開き、サーバーの保存量の上限ならこのサーバーを運用している人に引き上げを依頼してください。",
+        "propose.quota_remedy.open_proposals",
+        "開いている提案を一つ閉じてから、この提案をもう一度送ってください。",
+    ),
+    msg(
+        "propose.quota_remedy.revisions",
+        "一つの提案に置けるリビジョンの数には上限があります。残りの作業は、新しい提案を開いて送ってください。",
+    ),
+    msg(
+        "propose.quota_remedy.stored",
+        "サーバーに保存できる量の上限です。このサーバーを運用している人に、上限を引き上げるよう依頼してください。",
+    ),
+    msg(
+        "propose.quota_remedy.unknown",
+        "これはサーバー側で決まっている上限で、何をすれば解けるのか、このプログラムにはわかりません。",
     ),
     msg(
         "propose.needs_recovery",
