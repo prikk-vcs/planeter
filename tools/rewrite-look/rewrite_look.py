@@ -237,10 +237,12 @@ def scene_refused(work, binary, big):
         for lang in ("en_US.UTF-8", "ja_JP.UTF-8"):
             s.forget_log()
             status, said, _ = s.start(lang)
-            lines = s.lines_of(said, "planeter:")
-            print(f"   [{lang}] exit {status}; it says: {' | '.join(lines)}")
+            word = "free room" if lang.startswith("en") else "空き容量"
+            lines = s.lines_of(said, word)
+            print(f"   [{lang}] exit {status}; the refusal: {' | '.join(lines)}")
             check(status == 1, f"{lang}: the start exits 1")
-            check(len([l for l in lines if "planeter:" in l]) == 1, f"{lang}: one sentence")
+            check(len(lines) == 1 and lines[0].startswith("planeter: "), f"{lang}: one sentence, in the language asked for")
+            check(not s.lines_of(said, "Rewriting", "rewritten", "取り除くため", "秒で書き直しました"), f"{lang}: no line of a rewrite that began")
         after = content(s.db)
         files_after = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
         print(f"   content after:  {after}")
@@ -338,10 +340,12 @@ def scene_short(work, binary, small):
         before = content_after_marker(s.db)
         s.forget_log()
         status, said, _ = s.start()
-        print(f"   exit {status}; it says: {' | '.join(s.lines_of(said, 'planeter:'))}")
+        refusal = s.lines_of(said, "free room")
+        print(f"   exit {status}; the refusal: {' | '.join(refusal)}")
         after = content_after_marker(s.db)
         check(status == 1, "the retry is refused with exit 1")
-        check(len([l for l in said if "planeter:" in l]) == 1, "one sentence")
+        check(len(refusal) == 1, "one sentence")
+        check(not s.lines_of(said, "Rewriting", "rewritten"), "no line of a rewrite that began")
         check(before == after, "nothing changed (every row of the ballast and of `login_sessions` is what it was)")
         check(marker(s.db) is True, "the marker stays")
     finally:
