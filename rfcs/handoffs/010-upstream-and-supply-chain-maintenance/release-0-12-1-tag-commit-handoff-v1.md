@@ -11,7 +11,7 @@ Your two runs are **approved**. The sign-off is committed (`bbc3624`). **Pull, t
 
 ## 1. The tag commit: `CHANGELOG.md` only
 
-1. **The heading date:** `## [0.12.1] — YYYY-MM-DD — …`. **The day is the owner's: take it from the message that hands you this file.** If no day was given, stop and ask; do not take it from the clock.
+1. **The heading date: withdrawn (D-193).** My instruction to take a day from the owner was wrong: the owner does not want a release date asked for or written ahead of the release. **The heading stays "unreleased until tagged", and nobody but the architect writes the date, under a rule the owner is settling.** Items 2 to 4 and your punctuation fix are applied in `2e4a1b9`; there is no tag commit left for the dev team to make.
 2. **The Japanese bullet** under "What is not done, or not shown" is now false (nothing ships flagged). Remove it from that list, and say it where it is true, as one sentence under "Fixed" or the heading's text: "The 18 Japanese messages that are new or changed were read on 2026-12-08 by the project's architect (an AI assistant, not a native speaker), on the owner's delegation; four were corrected (`docs/messages-and-languages.md`)." Four, not two.
 3. **The client bullet** (IS-86): after "the first sentence says what the limit counts", add ", and, for the two limits in bytes, that this proposal would go over it".
 4. **The `sui-id` bullet** says the measured run is "(Firefox, a second factor, the consent page)": Firefox is not something we have (`not on this machine`). Say "(a first sign-in, a second factor, the consent page, in a real browser)".
