@@ -3,6 +3,39 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
+## [0.12.1] — unreleased until tagged — a link from another site arrives signed in; the first start checks the disk; small corrections
+
+0.12.1 is **a patch release**: no feature, no change of the database's tables, of the settings or of what `/api` answers, and the prikk floor stays **0.63.0**.
+
+### Before you upgrade
+
+**Nothing you must do.** One thing to know if you upgrade from **0.11.0 or earlier** (from 0.12.0 there is nothing):
+
+- **The first start now looks at the disk before it changes anything.** 0.12.0 rewrote the whole database file at its first start without checking, and advised "plan for at least the size of the database in free disk, and allow twice". The check is now made, and it is a little stricter than that advice: the disk where the database is kept needs **twice (the database file and its write-ahead log, the `-wal` file beside it), and a sixteenth more** (measured on the real server: a 200 MiB file took 404 MiB of room while it was rewritten); and if the directory SQLite keeps its temporary files in (`SQLITE_TMPDIR`, `TMPDIR`, else `/var/tmp`) is on another filesystem, that one needs the size of the file. **If there is not enough, the server says so in one sentence, with the numbers, exits with status 1, and has changed nothing**: it has dropped nothing: free the room and start again. Back up first, with the server stopped, as 0.12.0 said.
+
+### Fixed
+
+- **A link to planeter from another site arrives signed in, in a browser that says where a navigation came from** (IS-97, IS-99; RFC 014 Amendment 4; [`docs/accounts.md`](docs/accounts.md)). Until now the browser withheld planeter's sign-in cookie from a navigation another site started (a chat, a mail, a page), so a link to your own private repository answered "not found". Now planeter answers such a navigation with a small page, "One moment", that sends the browser on to the same address by itself and has a link, "Continue to the page", for anyone who needs it; the second arrival carries the cookie. **Measured in Chromium only.**
+- **The first start's rewrite of the database is no longer forgotten, and it says what it is doing** (IS-111; [`docs/accounts.md`](docs/accounts.md)). In 0.12.0 the old table of sign-ins was dropped and the file rewritten in two separate steps: a rewrite that failed, or a server killed in the middle of it, left the old cookie values in the file's free pages with the table already gone, and the next start did nothing. Now the drop writes a marker in the same step, the marker is removed only after the rewrite and the emptying of the write-ahead log have both succeeded, and **every start that finds the marker finishes the job** (only the server's own start does; an operator command leaves the marker for it). The server prints one line when the rewrite begins (the size) and one when it ends (the seconds, the sizes before and after).
+- **The account pages' details** (IS-110): the header's name, handle and "Your account" are three things you can tell apart (and the link is a link); the scope buttons sit on their labels' line; the log's time column does not wrap; **a last-used time says the hour it was in** ("in the hour from {time}" / 「{time} からの 1 時間以内」), because it is rounded down to the hour and read as earlier than its start; and at **320 px wide and at 200 % zoom no account page scrolls sideways**, in English and in Japanese.
+- **`planeter-client` says what a refused proposal ran into, in words, and what to do** (IS-86): for each of the four limits the server has (open proposals, revisions in a proposal, what you have sent to a repository, what a repository's proposals take) the first sentence says what the limit counts, and the remedy follows from the limit (close one of your proposals; open a new one; ask the person who runs the server). A limit the client does not know gets a sentence that names no remedy it cannot know.
+- **`serde_json` 1.0.151 is replaced by 1.0.157** (IS-113): 1.0.151, which 0.12.0 shipped, carries RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (published 2026-12-07, after 0.12.0): a `RawValue` read out of a map skips JSON validation, and a crafted input can overflow the stack past the depth limit. **What they could reach, read from our source** ([`docs/dependency-policy.md`](docs/dependency-policy.md), the row of 2026-12-08): **no request to the server**, because the server reads every request body into a typed structure and never a `Value`, a map or a `RawValue`; the residue is a stack overflow caused by a hostile sign-in provider (its answers are read as a `Value`) or, in `planeter-client`, by a hostile server the user named.
+
+### If you build on the `planeter-*` crates
+
+- `planeter-auth`: **`SqliteAccountStore::new` no longer rewrites the database file**; `SqliteAccountStore::new_observing` does (it is the one the server uses), and `AuthError` has a new variant, `NoRoomToRewrite` (the enum is `#[non_exhaustive]`).
+- `planeter-store`: `SqliteDb::path()` and a module `space` (the free room of a filesystem); on Unix the crate depends on `libc`, already in the tree. **The workspace has one `unsafe` call now, in `planeter-store/src/space.rs`, to ask the filesystem for its free room; a test holds it to one** (every other crate still forbids `unsafe`).
+
+### What is not done, or not shown
+
+- **A second link from another site, within ten seconds of the first, arrives signed out** (the small page is given once in ten seconds; the cost was accepted, RFC 014 Amendment 4): a private repository of yours then answers "not found", and a form you had open in another tab may be refused afterwards. Reload that page, or follow any link on planeter's own pages.
+- **The hop was measured in Chromium only.** Firefox and Safari were not run, and **a browser that does not send the `Sec-Fetch-*` headers still arrives signed out**, as in 0.12.0.
+- **At 320 px and at 200 % zoom the tokens table and the sessions table are cramped** (IS-112): words break inside a word and one column can show a character per line. Nothing scrolls sideways; the tables are not yet laid out as stacked rows.
+- **sui-id 0.97.1 has not yet been run against planeter** (IS-109): the measured run (Firefox, a second factor, the consent page) is not done; nothing about the sign-in through sui-id changes in this release.
+- **File and branch views and the content API still carry no verification statement** (IS-101), and **"Sign in again" still does not mean a new password with a sign-in provider** (IS-96): both are as 0.12.0 said.
+- **prikk 0.64.0 and 0.65.0 are not adopted**; the floor is 0.63.0.
+- **Japanese:** 18 Japanese messages are new or changed since the reading of 2026-12-06 (the server's 10 and `planeter-client`'s 8: the hop page, the start-up lines of the rewrite, the last-used time, the quota sentences); they ship flagged until the reading is recorded (`docs/messages-and-languages.md`).
+
 ## [0.12.0] — 2026-12-07 — a person looks after their own access; prikk 0.63.0 is the floor; two long-standing faults are fixed
 
 ### Before you upgrade
