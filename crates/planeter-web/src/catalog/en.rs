@@ -2745,7 +2745,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "provider.line.rewrite_unfinished",
-        "The database file was rewritten, but its log could not be emptied now, because another program is reading it. The next start finishes it.",
+        "The database file was rewritten, but its write-ahead log (the -wal file) could not be emptied now, because another program is reading it. The next start finishes it.",
     ),
     msg(
         "provider.line.rewrite_no_room",
