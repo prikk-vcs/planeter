@@ -3,7 +3,7 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.12.1] — unreleased until tagged — a link from another site arrives signed in; the first start checks the disk; small corrections
+## [0.12.1] — 2026-12-08 — a link from another site arrives signed in; the first start checks the disk; small corrections
 
 0.12.1 is **a patch release**: no feature, no change of the database's tables, of the settings or of what `/api` answers, and the prikk floor stays **0.63.0**. The 18 Japanese messages that are new or changed were read on 2026-12-08 by the project's architect (an AI assistant, not a native speaker), on the owner's delegation; four were corrected ([`docs/messages-and-languages.md`](docs/messages-and-languages.md)).
 
