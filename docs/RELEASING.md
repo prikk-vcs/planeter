@@ -81,7 +81,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
    gates showed that a few niced workers on a many-core host expose nothing.
 1b. **Languages.** Run `cargo run -p planeter-i18n-sheet -- --status` and list its lines in the release notes: for each signed-off language, how
    many messages are newer than its sign-off (they ship, flagged until a reviewer has read them; `docs/messages-and-languages.md`). Do not
-   write the number into other documents.
+   write the number into other documents. **CI makes the sheet** at every push (the `build` job, step "Japanese sheet"): the artifact `ja-sheet` of the run holds `sheet-ja.md` (the whole sheet, with the "since sign-off" column) and `status.txt` (the same lines as `--status`); a candidate's reading sheet is that artifact, so that nobody has to compile it on a busy machine.
 2. `CHANGELOG.md` has a `## [X.Y.Z]` section for the release (the workflow refuses to publish
    without one).
 3. `Cargo.toml` `[workspace.package] version = "X.Y.Z"` equals the tag (the workflow's first gate). **The version is changed in the root `Cargo.toml`
@@ -107,7 +107,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
    **both** versions against a fresh clone of the advisory database and the repository's `Cargo.lock` with the same verdict and advisory count.
    The pin may stay for a release cycle: an old tool that cannot read a new database fails loudly, it does not pass.
 
-**A tag commit after a release-tier commit** (RFC 010 Amendment 2): when the diff from the release-tier commit touches only documents, test scripts under `tools/tests/`, catalog wording with the tests that quote it and the Japanese sign-off record data, the tag commit needs CI green on it (all jobs) and the targeted tests of what changed, not a second release tier; anything else in the diff, and the release tier runs on the final commit. The architect checks the diff before tagging.
+**A tag commit after a release-tier commit** (RFC 010 Amendment 2): when the diff from the release-tier commit touches only documents, test scripts under `tools/tests/`, **gate scripts that CI and the review tier also run** (`tools/gates.sh`, `tools/package-keys/check.sh`, and a CI step that runs one: each has its own red and green, CI runs it, and none reaches the release workflow, the image or any binary), catalog wording with the tests that quote it and the Japanese sign-off record data, the tag commit needs CI green on it (all jobs) and the targeted tests of what changed, not a second release tier; anything else in the diff, and the release tier runs on the final commit. The architect checks the diff before tagging.
 
 ## The tag (owner)
 
@@ -550,7 +550,7 @@ what each package contains; the client's package leaves out `tests/fixtures/` (t
 
 **The tests of a published crate are the repository's, not the package's.** A package leaves out what a published crate must not carry: **`planeter-auth` and `planeter-client` leave out
 `tests/fixtures/`** (the TLS certificates and private keys of their tests, the key table `oidc-alg-keys.json`, the OIDC test key `oidc-test-key.pem`, the provider stand-in and the interoperability
-procedure), and **`planeter-web` leaves out three test files** (`tests/local_passwords.rs`, `tests/provider_held.rs`, `tests/session_lifetime.rs`) **and the one fixture `tests/fixtures/oidc-test-key.pem`** (its other fixtures are packaged).
+procedure), and **`planeter-web` leaves out four test files** (`tests/local_passwords.rs`, `tests/provider_held.rs`, `tests/session_lifetime.rs`, `tests/way_back.rs`) **and the one fixture `tests/fixtures/oidc-test-key.pem`** (its other fixtures are packaged).
 **Running `cargo test` from an unpacked crate therefore fails the tests that read what the package leaves out** (a test that reads a missing fixture fails; the two that read the OIDC test key say which file is not in a published package): in `planeter-auth`, the unit tests of `src/oidc.rs` that sign a token and the integration tests `jwks_refresh`, `oidc_algorithms`, `oidc_curl_arguments` and `oidc_private_provider`; in `planeter-client`, the tests that start a TLS stand-in (`tests/http.rs`, through `tests/common`); in `planeter-web`, `tests/oidc.rs`.
 That is by design and not a defect to repair with a skip (a skip could hide a fixture that is missing from the repository) or with a key literal in a packaged file (the
 `package-keys` step would fail it): **the packages are built and verified by `cargo publish` (the dry run builds each from its package), and tested in the workspace**, where the tests run from the repository on every commit. (Development machine and release procedure, not the running service.)
