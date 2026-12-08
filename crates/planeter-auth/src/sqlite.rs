@@ -197,7 +197,7 @@ fn log_path(path: &std::path::Path) -> std::path::PathBuf {
 fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
     ["SQLITE_TMPDIR", "TMPDIR"]
         .iter()
-        .filter_map(|v| std::env::var_os(v))
+        .filter_map(std::env::var_os)
         .map(std::path::PathBuf::from)
         .chain(["/var/tmp", "/usr/tmp", "/tmp"].map(std::path::PathBuf::from))
         .find(|p| p.is_dir())
