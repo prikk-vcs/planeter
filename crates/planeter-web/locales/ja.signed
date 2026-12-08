@@ -917,6 +917,10 @@ provider.error.session_hours	7e66bcb20f77a670
 provider.line.allow_private	f894b95bd007a37f
 provider.line.session_hours	62b99ac502b42c92
 provider.line.old_sign_ins_ended	0af35b8fa2dbd066
+provider.line.rewrite_begin	f4208cfd914e0517
+provider.line.rewrite_end	2436cc9ce7538bf3
+provider.line.rewrite_unfinished	745b29d6f7501af4
+provider.line.rewrite_no_room	3ac85cf0fee62e50
 provider.error.local_passwords_value	3882b2f4d040a347
 provider.error.local_passwords_no_provider	c4d90368d56aba0f
 provider.line.local_passwords_off	0cc53f4a386b6c28
@@ -947,7 +951,7 @@ tokens.col.created	bfebb45048501284
 tokens.col.used	14bfc71e8e7d8496
 tokens.col.expires	ea471a65f2637ad4
 tokens.col.action	d1f66435e0bab688
-tokens.used	8c8aea4c994db8f8
+tokens.used	7a3e5597a1c5abf7
 tokens.never	1d84ddaffe7a8873
 tokens.revoke	8cf15688f4e6c10d
 tokens.revoke_named	7732a63ecdef5446
@@ -1005,7 +1009,7 @@ signins.col.started	81db37fcf9c86ae9
 signins.col.used	14bfc71e8e7d8496
 signins.col.ends	3f305cc3debac1cc
 signins.col.action	d1f66435e0bab688
-signins.used	8c8aea4c994db8f8
+signins.used	7a3e5597a1c5abf7
 signins.this	9ccdc7c75f0a18d6
 signins.end	e3298ce30ab45e78
 signins.end_named	706f36325225e550
@@ -1021,3 +1025,7 @@ log.col.what	8e7bad224cea27dc
 log.col.who	b290870abd1cfb76
 log.none	c6181bbab12982a3
 log.older	16dbf2ac197729c3
+hop.title	18651a1334d216e6
+hop.heading	18651a1334d216e6
+hop.sentence	75ff3440c9597099
+hop.continue	b53d2c45eac9787c

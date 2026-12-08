@@ -61,7 +61,14 @@ propose.revision_keeps	0dd65884a10d4d84
 propose.incomplete	5213cc5af15ab8c5
 propose.incomplete_retry	669c99de3568ac83
 propose.quota	76ed2a3fb38d6b93
-propose.quota_remedy	7f901c5ef905468b
+propose.quota.open_proposals	abadbd813c74cb0e
+propose.quota.revisions	12da110ce76f95fc
+propose.quota.accepted_bytes	587330b000817409
+propose.quota.capacity	fe6cbdf54ce25cf0
+propose.quota_remedy.open_proposals	e765b88beb13ed5f
+propose.quota_remedy.revisions	69a33e1bcd6acafd
+propose.quota_remedy.stored	cf7dba184a4a0dc7
+propose.quota_remedy.unknown	f021e6f0e7c79288
 propose.needs_recovery	f4b3a24d14be9726
 propose.declaration	f41593009532be55
 propose.base_unknown	79e1579455193b37
