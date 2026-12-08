@@ -2780,7 +2780,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "provider.line.rewrite_no_room",
-        "このバージョンの最初の起動では、データベースのファイルを一度だけ書き直します。それには {place} に {needed} の空き容量が必要ですが、空きは {found} です。空き容量を増やして、もう一度起動してください。何も変更していません。",
+        "このバージョンの最初の起動では、データベースのファイルを一度だけ書き直します。それには {place} に {needed} の空き容量が必要ですが、空きは {found} です。空き容量を増やして、もう一度起動してください。何も変えていません。",
     ),
     msg(
         "provider.error.local_passwords_value",
