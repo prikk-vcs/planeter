@@ -277,7 +277,7 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.quota_remedy.unknown",
-        "これはサーバー側で決まっている上限で、何をすれば解けるのか、このプログラムにはわかりません。",
+        "これはサーバー側で決まっている上限で、何をすればこの上限が上がるのか、このプログラムにはわかりません。",
     ),
     msg(
         "propose.needs_recovery",
