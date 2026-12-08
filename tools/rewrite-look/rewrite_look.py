@@ -261,7 +261,9 @@ def scene_roomy(work, binary, big):
     try:
         make_database(s.db, big)
         before_used = s.used()
-        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used before {mib(before_used)}")
+        base = os.path.getsize(s.db) + (os.path.getsize(s.db + "-wal") if os.path.exists(s.db + "-wal") else 0)
+        needed = 2 * base + base // 16  # what the server's check asks for (planeter-auth `check_room`)
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used before {mib(before_used)}; the check asks for {mib(needed)} (2 x (file + log) + a sixteenth)")
         status, said, seconds = s.start()
         for line in s.lines_of(said, "Rewriting", "rewritten", "書き直"):
             print(f"   server: {line}")
@@ -272,7 +274,7 @@ def scene_roomy(work, binary, big):
         check(marker(s.db) is False, "no marker is left")
         check(holds_secret(s.db, s.log) is None, "no old value in the file, its log or the server's log")
         s.stop()
-        check(growth <= 2 * before_used + (64 << 20), f"the extra room taken ({mib(growth)}) is within the twice the file (+64 MiB) that the check requires")
+        check(growth <= needed, f"the extra room taken ({mib(growth)}) is within what the server's check asked for ({mib(needed)}), with no slack")
     finally:
         s.close()
 

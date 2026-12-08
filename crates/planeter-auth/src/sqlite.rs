@@ -204,7 +204,8 @@ fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
 }
 
 /// The room the rewrite needs, checked **before the drop** and before a retry. SQLite's own words: `VACUUM` "may require as much as twice
-/// the size of the original database file in free disk space", so the database's filesystem must have **twice the file plus the log**; and
+/// the size of the original database file in free disk space", so the database's filesystem must have **twice (the file plus its log), and a
+/// sixteenth more** (measured: a little over twice the file); and
 /// where the temporary directory is another filesystem, that one must have the size of the database. A filesystem that cannot be asked is
 /// taken to have room (the rewrite then fails as it always could, and the marker makes the next start try again).
 fn check_room(db: &SqliteDb) -> Result<()> {
@@ -212,9 +213,10 @@ fn check_room(db: &SqliteDb) -> Result<()> {
         return Ok(());
     };
     let database = file_len(path);
-    let needed = database
-        .saturating_mul(2)
-        .saturating_add(file_len(&log_path(path)));
+    // What the look measured on the real server (a 200 MiB file took 404 MiB more, 2.02 times): twice the file **and its log**, and a
+    // sixteenth more, so that the first sentence of a refusal is true.
+    let base = database.saturating_add(file_len(&log_path(path)));
+    let needed = base.saturating_mul(2).saturating_add(base / 16);
     let here = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => std::path::Path::new("."),
