@@ -4,7 +4,7 @@
 |---|---|
 | Document | The security pass before a patch release, for what changed since 0.12.0 (the earlier reviews stay as the records of those releases). A **review by the architect of the design, the code paths and the evidence**, not an external audit. 0.12.1 is a patch: no feature, no table, no setting, no `/api` change, the prikk floor stays 0.63.0. |
 | Date | 2026-12-08. Basis: threat model v0.12.1 (C-23h, C-23i, C-23j, RR-24 (4), RR-25), RFC 014 Amendment 4, the step reports and their reviews (`release-0-12-1-step3-report-review-v1.md`, `-stop2-review-v1.md`, `-step4-review-v1.md`, `-candidate-review-v1.md`), SCHEDULE D-188…D-191, STATUS IS-86, IS-97, IS-99, IS-109…IS-113. Evidence: candidate `068505c`, CI run `48049320137` (all eight jobs, with the browser gate, the pages look, the rewrite look and the sheet), the dry run of `release.yml` `48049335161` (gates, both builds, both image builds; nothing published). |
-| Verdict | **No open finding blocks 0.12.1.** Cleared for the tag on the conditions in the candidate review (the publish dry run of the eleven crates on CI; the Japanese sign-off record; the tag commit). Where this review says "measured", the measurement is a logged run (the team's or CI's); where it says "reading", it is mine. |
+| Verdict | **No open finding blocks 0.12.1.** Of the candidate review's conditions, two are met (the publish dry run of the eleven crates, CI run `48062039261`; the Japanese sign-off record, `bbc3624`); **what is left is the tag commit and its review.** Where this review says "measured", the measurement is a logged run (the team's or CI's); where it says "reading", it is mine. |
 
 **What this patch corrects in 0.12.0.** (1) `serde_json` 1.0.151 (RUSTSEC-2026-0649 and -0650, published the day after the release). (2) The first start's rewrite of the database was two steps with nothing joining them: a rewrite that failed or was killed left the old cookie values in the file and the next start did nothing, and the first start did not look at the disk. Both are in the notes of 0.12.1.
 
@@ -22,7 +22,7 @@
 
 ## What I did not see, and what I claim
 
-- **The publish dry run of the eleven crates** was not run on the candidate. I tried once, on a quiet-looking machine; the heat stop (95 °C, other projects) ended it in ten seconds. It goes to CI by dispatch before the tag (candidate review).
+- **The publish dry run of the eleven crates** ran on CI by dispatch (`48062039261`, head `00e390b`): eleven packaged, each built from its package, nothing uploaded. My own local attempt had been ended by the heat stop. After it, only client wording, its two test expectations and the sign-off data changed (`bb6ea65`, `bbc3624`).
 - **Not run for this patch:** three clean runs and loaded repeats of the timing-sensitive tests; the review tier's tests without prikk; the delivery part of the upgrade look. CI ran the same tests green on five commits.
 - **Firefox and Safari** for the hop; **sui-id 0.97.1** (IS-109); **gigabytes** for the rewrite; the aarch64 tarball (the build is the dry run's, not opened).
 - **Upgrade from 0.12.0 (released tarball to the dry run's):** run (`tools/upgrade-look`, no compile): no table or row changed, the old cookie opens the private page, the old token reads, `verify` ok, format 10, going back to 0.12.0 on a touched copy works. **From 0.11.0 or earlier the rewrite part is the CI look's, not the upgrade look's.**
