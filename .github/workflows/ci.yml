@@ -132,6 +132,22 @@ jobs:
           trap 'sudo umount "$SMALL" || true' EXIT
           python3 -I tools/rewrite-look/rewrite_look.py "$RUNNER_TEMP/rewrite-look" --binary target/debug/planeter --big-mib 200 --small-mib 30 --small-fs "$SMALL"
 
+      # The Japanese reading sheet (what the architect reads at a candidate) is made here, so that nobody has to compile it on a machine that
+      # is busy with other work: the status of the sign-off, and the sheet itself, kept as an artifact of the run.
+      - name: Japanese sheet (the rows to read, kept)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ja-sheet"
+          cargo run --locked -p planeter-i18n-sheet -- --status | tee "$RUNNER_TEMP/ja-sheet/status.txt"
+          cargo run --locked -p planeter-i18n-sheet -- --lang ja --out "$RUNNER_TEMP/ja-sheet/sheet-ja.md"
+
+      - name: Japanese sheet (upload)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ja-sheet
+          path: ${{ runner.temp }}/ja-sheet
+          retention-days: 30
+
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.
     # This job's toolchain must equal `rust-version` in Cargo.toml (pin-check enforces it); it is the one
