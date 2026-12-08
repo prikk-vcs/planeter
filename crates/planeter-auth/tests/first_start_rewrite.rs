@@ -66,7 +66,7 @@ fn the_first_start_rewrites_the_file_says_so_and_leaves_no_old_value_and_no_mark
     let mut seen = Vec::new();
     let db = SqliteDb::open(&path).unwrap();
     let store = SqliteAccountStore::new_observing(db, &mut |e| seen.push(e)).unwrap();
-    assert_eq!(store.migration().old_sign_ins_ended, 1);
+    assert_eq!(store.migration().old_sign_ins_ended, 300);
     assert_eq!(seen.len(), 2, "{seen:?}");
     let RewriteEvent::Begin { database_bytes, .. } = seen[0] else {
         panic!("{seen:?}")
@@ -129,7 +129,7 @@ fn only_the_servers_constructor_rewrites_the_others_leave_the_marker_for_its_nex
     // Every other constructor drops the old table and writes the marker in the same transaction, and does not rewrite.
     let db = SqliteDb::open(&path).unwrap();
     let store = SqliteAccountStore::new(db.clone()).unwrap();
-    assert_eq!(store.migration().old_sign_ins_ended, 1);
+    assert_eq!(store.migration().old_sign_ins_ended, 300);
     planeter_auth::SqliteCredentialStore::new(db.clone()).unwrap();
     planeter_auth::SqliteSessionStore::new(db).unwrap();
     assert!(marker_exists(&path), "the marker stands");
