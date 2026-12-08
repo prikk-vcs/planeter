@@ -25,7 +25,7 @@
    stack: prikk (the VCS) and curl (outbound HTTPS) run under bubblewrap with `--unshare-all --clearenv`,
    read-only system view, and only the mounts they need. An in-process TLS/SSH/HTTP stack is adopted
    only when the subprocess pattern cannot express the requirement.
-5. **Keyless, unsafe-free, gated.** `#![forbid(unsafe_code)]` in every crate; no crate may bring a
+5. **Keyless, unsafe-free, gated.** `#![forbid(unsafe_code)]` in every crate except `planeter-store`, which has one `unsafe` block (`space.rs`, the free room of a filesystem, IS-111; the crate root `deny`s it and `tests/unsafe_scan.rs` keeps it one); no crate may bring a
    signing path for prikk history (ENF-2 checks the built artifacts); the layering gate refuses a lower
    crate depending on an upper one.
 6. **`--locked` everywhere**; the lock is committed; a stale lock in a push is a bug (it happened once).

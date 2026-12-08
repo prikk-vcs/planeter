@@ -2,7 +2,7 @@
 //! name**. Two ways:
 //!
 //! * **the terminal**: the prompt is written to standard error, the echo of the terminal is turned off by running `stty -echo` (no new
-//!   dependency and no `unsafe`: the lock holds only `libc`, and these crates forbid `unsafe`), the password is read twice, and **a guard
+//!   dependency and no `unsafe`: the lock holds only `libc`, and the workspace forbids `unsafe` except one block in `planeter-store/src/space.rs`), the password is read twice, and **a guard
 //!   turns the echo on again on every way out of the function** (a normal return, an error, a panic that unwinds). A `SIGKILL` and a
 //!   Ctrl-C cannot be guarded: the help says "if your terminal stops echoing, run `stty sane`". If echo cannot be turned off, **no
 //!   password is asked for**: the password would be shown;

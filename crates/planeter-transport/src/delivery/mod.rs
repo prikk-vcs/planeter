@@ -22,7 +22,7 @@
 //!
 //! # How the stage takes the live directory's place — and the 503 window
 //!
-//! The workspace forbids `unsafe`, and `renameat2(RENAME_EXCHANGE)` (one atomic step, no moment without the repository) is reachable
+//! The workspace forbids `unsafe` except one block in `planeter-store/src/space.rs`, and `renameat2(RENAME_EXCHANGE)` (one atomic step, no moment without the repository) is reachable
 //! only through `libc` (an `unsafe` call) or a crate (`rustix`, `nix`) that is not in the lock. **This version therefore uses two ordinary
 //! renames** — the live directory to `<delivery>/previous`, then the stage to the live path — which leaves a **window** (milliseconds:
 //! two renames on one filesystem) in which the repository's directory does not exist; a request that opens it then is answered
