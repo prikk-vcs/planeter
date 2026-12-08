@@ -2736,6 +2736,22 @@ pub const CATALOG: &[Entry] = &[
         "{count} sign-ins from before this version ended: a sign-in is now kept in a form that cannot be used from the file.",
     ),
     msg(
+        "provider.line.rewrite_begin",
+        "Rewriting the database file once, to remove the old sign-in values from it: it is {size} now. This takes a while for a large file; do not stop the server.",
+    ),
+    msg(
+        "provider.line.rewrite_end",
+        "The database file was rewritten in {seconds} s: it was {before} and is {after}.",
+    ),
+    msg(
+        "provider.line.rewrite_unfinished",
+        "The database file was rewritten, but its log could not be emptied now, because another program is reading it. The next start finishes it.",
+    ),
+    msg(
+        "provider.line.rewrite_no_room",
+        "The first start of this version rewrites the database file once, and that needs {needed} of free room in {place}; {found} is free. Free some room and start again. Nothing was changed.",
+    ),
+    msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS must be on or off, and it is {value}. Set it to on or off, or remove it.",
     ),

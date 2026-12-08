@@ -69,6 +69,8 @@ pulldown-cmark = { version = "0.12", default-features = false }
 # Bundled SQLite (compiled from the vendored amalgamation; public-domain SQLite, MIT bindings), so that a deployment
 # needs no system library: a decision of the project, whichever crate opens a database.
 rusqlite = { version = "0.41", features = ["bundled"] }
+# IS-111 (0.12.1): `statvfs`, for the free-room check before the first start's rewrite of the database (planeter-store, one function).
+libc = "0.2"
 # D-50 (2026-10-29): the client's HTTP/TLS stack is ureq 3 + rustls with the aws-lc-rs provider + the compiled-in webpki-roots,
 # https only. No cookies, gzip, json or platform verifier. `rustls` is named so that the provider can be installed (ureq's
 # `rustls-no-provider` leaves the choice to the program); it adds no crate to the tree (ureq already depends on it).

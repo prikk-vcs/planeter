@@ -23,6 +23,8 @@ use crate::store::{RepositoryStore, Result, StoreError};
 #[derive(Clone)]
 pub struct SqliteDb {
     conn: Arc<Mutex<Connection>>,
+    /// The database file, when there is one (an in-memory database has none).
+    path: Option<PathBuf>,
 }
 
 impl SqliteDb {
@@ -30,16 +32,21 @@ impl SqliteDb {
     /// crate's schema.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path.as_ref()).map_err(backend)?;
-        Self::init(conn)
+        Self::init(conn, Some(path.as_ref().to_path_buf()))
+    }
+
+    /// The database file, or `None` for an in-memory database.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
     }
 
     /// An in-memory database (tests/dev). State lives only as long as this handle.
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(backend)?;
-        Self::init(conn)
+        Self::init(conn, None)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;\n\
              PRAGMA foreign_keys = ON;\n\
@@ -48,6 +55,7 @@ impl SqliteDb {
         .map_err(backend)?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            path,
         };
         db.apply_schema(STORE_SCHEMA)?;
         // A database made before a column existed gets it now (idempotent: nothing happens when it is there).

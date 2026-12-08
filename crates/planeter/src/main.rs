@@ -923,12 +923,40 @@ async fn main() {
         auth_gate.wait().as_secs()
     );
 
-    let (accounts, credentials) = match (
-        SqliteAccountStore::new(db.clone()),
-        SqliteCredentialStore::new(db.clone()),
-    ) {
-        (Ok(a), Ok(c)) => (a, c),
-        (Err(e), _) | (_, Err(e)) => {
+    // The language of the start-up lines is the environment's (the same choice the operator commands make).
+    let provider_t =
+        planeter_web::catalog::T::new(planeter_web::catalog::Lang::from_environment(|n| {
+            std::env::var(n).ok()
+        }));
+    // IS-111: the first start of 0.12 rewrites the whole database file once. A short disk is said before anything is changed (one sentence,
+    // exit 1); the rewrite says when it begins and when it ends, with the sizes and the seconds.
+    // The account store comes first and **alone**: it is the one that rewrites (and refuses a short disk), and the credential store, which
+    // would drop the old table too, must not be opened after a refusal.
+    let accounts = match SqliteAccountStore::new_observing(db.clone(), &mut |event| {
+        for line in provider_env::rewrite_line(&event, &provider_t) {
+            eprintln!("planeter: {line}");
+        }
+    }) {
+        Ok(a) => a,
+        Err(planeter_auth::AuthError::NoRoomToRewrite {
+            needed,
+            found,
+            place,
+        }) => {
+            eprintln!(
+                "planeter: {}",
+                provider_env::no_room_sentence(needed, found, &place, &provider_t)
+            );
+            exit_releasing_lock(1);
+        }
+        Err(e) => {
+            eprintln!("planeter: cannot initialise auth tables: {e}");
+            exit_releasing_lock(1);
+        }
+    };
+    let credentials = match SqliteCredentialStore::new(db.clone()) {
+        Ok(c) => c,
+        Err(e) => {
             eprintln!("planeter: cannot initialise auth tables: {e}");
             exit_releasing_lock(1);
         }
@@ -970,10 +998,6 @@ async fn main() {
 
     // The provider settings and the lifetime of a sign-in (RFC 014 D-11, D-13): a wrong value refuses the start, in the language of the
     // environment (the same choice the operator commands make).
-    let provider_t =
-        planeter_web::catalog::T::new(planeter_web::catalog::Lang::from_environment(|n| {
-            std::env::var(n).ok()
-        }));
     let provider_settings = match provider_env::read(&|n| std::env::var(n).ok(), &provider_t) {
         Ok(s) => s,
         Err(sentence) => {

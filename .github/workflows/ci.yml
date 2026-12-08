@@ -119,6 +119,19 @@ jobs:
           python3 -I tools/pages-look/pages_look.py --self-test
           python3 -I tools/pages-look/pages_look.py "$RUNNER_TEMP/pages-look" "$RUNNER_TEMP/pages-look-out" --binary target/debug/planeter --chromium google-chrome
 
+      # IS-111 (0.12.1): what the first start of 0.12 does to the database file, on the real server, in a small filesystem: a short disk is refused
+      # with one sentence and nothing changed; with room, two lines (begin, end) and no old sign-in value left in the file, its log or the server's
+      # log; a kill or a failure inside the rewrite is finished by the next start. `tools/rewrite-look` (the DEBUG binary: the fault points are in
+      # debug builds only). The tmpfs is this disposable runner's (a user namespace is blocked here by AppArmor); it is unmounted whatever happens.
+      - name: Rewrite look (the first start's rewrite of the database file, in a small tmpfs)
+        run: |
+          set -euo pipefail
+          SMALL="$RUNNER_TEMP/rewrite-look-fs"
+          mkdir -p "$SMALL"
+          sudo mount -t tmpfs -o size=1100m,mode=1777 tmpfs "$SMALL"
+          trap 'sudo umount "$SMALL" || true' EXIT
+          python3 -I tools/rewrite-look/rewrite_look.py "$RUNNER_TEMP/rewrite-look" --binary target/debug/planeter --big-mib 200 --small-mib 30 --small-fs "$SMALL"
+
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.
     # This job's toolchain must equal `rust-version` in Cargo.toml (pin-check enforces it); it is the one

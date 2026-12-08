@@ -120,6 +120,69 @@ pub fn old_sign_ins_line(removed: usize, t: &T) -> Option<String> {
     })
 }
 
+/// A size for the operator, in whole MiB or GiB (`round_up`: the room a rewrite needs is never said smaller than it is, and the room found
+/// is never said larger).
+fn room(bytes: u64, round_up: bool) -> String {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let whole = |unit: u64| {
+        if round_up {
+            bytes.div_ceil(unit)
+        } else {
+            bytes / unit
+        }
+    };
+    if bytes >= GIB {
+        format!("{} GiB", whole(GIB))
+    } else {
+        format!("{} MiB", whole(MIB))
+    }
+}
+
+/// The start-up lines for one step of the one-time rewrite of the database file (IS-111): one for the begin, one for the end, and a second
+/// at the end when the log could not be emptied.
+pub fn rewrite_line(event: &planeter_auth::RewriteEvent, t: &T) -> Vec<String> {
+    use planeter_auth::RewriteEvent::{Begin, End};
+    match event {
+        Begin {
+            database_bytes,
+            log_bytes,
+        } => vec![
+            t.msg(Key::ProviderLineRewriteBegin)
+                .with("size", room(database_bytes + log_bytes, true))
+                .text(),
+        ],
+        End {
+            before_bytes,
+            after_bytes,
+            seconds,
+            finished,
+        } => {
+            let mut lines = vec![
+                t.msg(Key::ProviderLineRewriteEnd)
+                    .with("seconds", *seconds)
+                    .with("before", room(*before_bytes, true))
+                    .with("after", room(*after_bytes, true))
+                    .text(),
+            ];
+            if !finished {
+                lines.push(t.msg(Key::ProviderLineRewriteUnfinished).text());
+            }
+            lines
+        }
+    }
+}
+
+/// The sentence that refuses the start when the disk has no room for the rewrite: what is needed and what is free, in whole MiB or GiB, and
+/// where. Nothing was changed.
+pub fn no_room_sentence(needed: u64, found: u64, place: &str, t: &T) -> String {
+    t.msg(Key::ProviderLineRewriteNoRoom)
+        .with("needed", room(needed, true))
+        .with("found", room(found, false))
+        .with("place", place)
+        .text()
+}
+
 /// Whether `PLANETER_LOCAL_PASSWORDS` says `off`: what the account commands read, to say that a password they set cannot be used to sign in
 /// on this server. (The server judges the whole setting at start-up and refuses a wrong one; a command only asks whether it is `off`.)
 pub fn passwords_are_off(env: &dyn Fn(&str) -> Option<String>) -> bool {

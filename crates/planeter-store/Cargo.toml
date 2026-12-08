@@ -12,3 +12,7 @@ description = "planeter's persistence: repository/identity records, roles and me
 [dependencies]
 # M1 pre-tag item 2: the persistent backend behind the *Store traits. SQLite is bundled (the root's [workspace.dependencies]).
 rusqlite = { workspace = true }
+# IS-111 (0.12.1): the free room of a filesystem (`statvfs`), asked once before the first start's rewrite of the database. The only new
+# dependency of 0.12.1; it is already in the tree (tokio and others), at the same version, so no crate is added.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }

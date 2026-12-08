@@ -59,7 +59,7 @@ pub use session::{
     SessionListing, SessionStore, random_handle, random_token, session_hours_from, tokens_match,
 };
 pub use sqlite::{
-    AccountsMigration, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
+    AccountsMigration, RewriteEvent, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 pub use sshkey::{SshKeyError, SshPublicKey};
 pub use throttle::{DEFAULT_LOCK_SECS, DEFAULT_MAX_FAILURES, LoginThrottle, RateLimiter};

@@ -115,7 +115,8 @@ fn tables(path: &Path) -> Vec<String> {
 fn open_all(path: &Path) -> (SqliteAccountStore, SqliteCredentialStore) {
     let db = SqliteDb::open(path).unwrap();
     (
-        SqliteAccountStore::new(db.clone()).unwrap(),
+        // the server's constructor: it is the one that rewrites the file (IS-111)
+        SqliteAccountStore::new_observing(db.clone(), &mut |_| {}).unwrap(),
         SqliteCredentialStore::new(db).unwrap(),
     )
 }

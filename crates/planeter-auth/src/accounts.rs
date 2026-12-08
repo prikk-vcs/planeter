@@ -176,7 +176,7 @@ impl AccountService {
         hasher: Arc<dyn PasswordHasher>,
         reserved: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     ) -> Result<Self, AccountError> {
-        prepare(&db)?;
+        prepare(&db, None)?;
         Ok(Self {
             db,
             hasher,

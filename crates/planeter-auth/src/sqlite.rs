@@ -127,12 +127,144 @@ pub(crate) fn random_token_id() -> String {
 /// hold both rules in the database. Nothing existing is renamed, removed or rewritten; a token's hash and secret are untouched.
 /// **The one exception is the old `sessions` table** (the cookies' own values in plain text): it is dropped, in this transaction, and the
 /// sessions are in `login_sessions` from now on. Everybody signs in once more; the count of rows removed is reported, never an id.
-pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
-    let (report, dropped_old_table) = prepare_in_one_transaction(db)?;
-    if dropped_old_table {
-        erase_the_old_session_ids(db)?;
+///
+/// **The rewrite of the file belongs to one caller** (IS-111): `rewrite` is `Some` only for [`SqliteAccountStore::new_observing`], the
+/// server's own start. Every other constructor still drops `sessions` and writes the marker (in the transaction), and **does not rewrite**:
+/// a marker with no rewrite is normal for anything but the server (a test, an operator command), and the server's next start finishes it,
+/// once, announced. So one start of the server rewrites at most once, however many stores it opens.
+pub(crate) fn prepare(
+    db: &SqliteDb,
+    rewrite: Option<&mut dyn FnMut(RewriteEvent)>,
+) -> Result<AccountsMigration> {
+    // Before anything is written: is there a rewrite to do, and is there room for it? (IS-111: a short disk changes nothing.)
+    if rewrite.is_some() && rewrite_is_due(db)? {
+        check_room(db)?;
+    }
+    let (report, marker_stands) = prepare_in_one_transaction(db)?;
+    if marker_stands && let Some(observe) = rewrite {
+        erase_the_old_session_ids(db, observe)?;
     }
     Ok(report)
+}
+
+/// What the rewrite of the file tells whoever started it (the server says each as a line; sizes in bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RewriteEvent {
+    /// The rewrite begins; `database_bytes` and `log_bytes` are the sizes of the file and of its `-wal` now.
+    Begin { database_bytes: u64, log_bytes: u64 },
+    /// It ended, after `seconds`. `finished` is false when the log could not be emptied now (another program was reading): the old values
+    /// may still be in the log, the marker stays, and the next start finishes it.
+    End {
+        before_bytes: u64,
+        after_bytes: u64,
+        seconds: u64,
+        finished: bool,
+    },
+}
+
+/// The marker of an unfinished rewrite: a table that exists from the moment `sessions` is dropped until the rewrite and the truncating
+/// checkpoint have both succeeded. It holds nothing; its presence is the marker.
+const REWRITE_MARKER: &str = "pending_rewrite";
+
+fn table_exists(conn: &rusqlite::Connection, name: &str) -> rusqlite::Result<bool> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![name],
+        |r| r.get::<_, i64>(0),
+    )? > 0)
+}
+
+/// Whether this start has to rewrite the file: the old `sessions` table is still there, or an earlier rewrite did not finish. Reads only.
+fn rewrite_is_due(db: &SqliteDb) -> Result<bool> {
+    let conn = db.lock().map_err(be)?;
+    Ok(table_exists(&conn, "sessions").map_err(be)?
+        || table_exists(&conn, REWRITE_MARKER).map_err(be)?)
+}
+
+fn file_len(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
+fn log_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push("-wal");
+    std::path::PathBuf::from(s)
+}
+
+/// The directory SQLite puts a temporary file in on Unix: `SQLITE_TMPDIR`, `TMPDIR`, then the first of `/var/tmp`, `/usr/tmp`, `/tmp` that is a
+/// directory. `VACUUM` writes its whole copy of the database there (this build keeps temporary files on disk: `SQLITE_TEMP_STORE` is not set,
+/// so the default, a file, holds; `PRAGMA temp_store` is not changed).
+fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
+    ["SQLITE_TMPDIR", "TMPDIR"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v))
+        .map(std::path::PathBuf::from)
+        .chain(["/var/tmp", "/usr/tmp", "/tmp"].map(std::path::PathBuf::from))
+        .find(|p| p.is_dir())
+}
+
+/// The room the rewrite needs, checked **before the drop** and before a retry. SQLite's own words: `VACUUM` "may require as much as twice
+/// the size of the original database file in free disk space", so the database's filesystem must have **twice the file plus the log**; and
+/// where the temporary directory is another filesystem, that one must have the size of the database. A filesystem that cannot be asked is
+/// taken to have room (the rewrite then fails as it always could, and the marker makes the next start try again).
+fn check_room(db: &SqliteDb) -> Result<()> {
+    let Some(path) = db.path() else {
+        return Ok(());
+    };
+    let database = file_len(path);
+    let needed = database
+        .saturating_mul(2)
+        .saturating_add(file_len(&log_path(path)));
+    let here = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    if let Ok(found) = planeter_store::space::free_bytes(here)
+        && found < needed
+    {
+        return Err(AuthError::NoRoomToRewrite {
+            needed,
+            found,
+            place: here.display().to_string(),
+        });
+    }
+    if let Some(temp) = sqlite_temp_dir()
+        && !planeter_store::space::same_filesystem(here, &temp).unwrap_or(true)
+        && let Ok(found) = planeter_store::space::free_bytes(&temp)
+        && found < database
+    {
+        return Err(AuthError::NoRoomToRewrite {
+            needed: database,
+            found,
+            place: temp.display().to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// A named stop of the rewrite, for the looks that kill or fail the real server (a **debug build** reads `PLANETER_FAILPOINT=<point>=<file>`
+/// as the delivery engine's hook does: it writes the file and then stops there for good, so that the process can be killed exactly there;
+/// a point whose name ends in `_error` makes the step fail instead). The release build has no such code (ENF-2 greps for the name).
+#[cfg(debug_assertions)]
+fn failpoint(point: &str) -> Result<()> {
+    if let Ok(spec) = std::env::var("PLANETER_FAILPOINT")
+        && let Some((name, file)) = spec.split_once('=')
+        && name == point
+    {
+        let _ = std::fs::write(file, point);
+        if point.ends_with("_error") {
+            return Err(be(format!("failpoint {point}")));
+        }
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+fn failpoint(_point: &str) -> Result<()> {
+    Ok(())
 }
 
 /// **The old table's ids must not be left in the file.** `DROP TABLE` frees the pages of `sessions` but does not erase them (nor the pages of
@@ -141,10 +273,49 @@ pub(crate) fn prepare(db: &SqliteDb) -> Result<AccountsMigration> {
 /// the old scheme is in any file. Once (it runs only at the start that dropped the table), outside the transaction (`VACUUM` cannot run in
 /// one), at start-up before anything is served; its time grows with the size of the database. A checkpoint that cannot complete because
 /// another process is reading is not an error: the log is emptied at the next checkpoint.
-fn erase_the_old_session_ids(db: &SqliteDb) -> Result<()> {
+fn erase_the_old_session_ids(db: &SqliteDb, observe: &mut dyn FnMut(RewriteEvent)) -> Result<()> {
+    let sizes = || {
+        db.path()
+            .map_or((0, 0), |p| (file_len(p), file_len(&log_path(p))))
+    };
+    let (before_bytes, log_bytes) = sizes();
+    observe(RewriteEvent::Begin {
+        database_bytes: before_bytes,
+        log_bytes,
+    });
+    let started = std::time::Instant::now();
+    failpoint("rewrite_begin")?;
     let conn = db.lock().map_err(be)?;
+    failpoint("rewrite_vacuum_error")?;
     conn.execute_batch("VACUUM").map_err(be)?;
-    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    failpoint("rewrite_after_vacuum")?;
+    // The log is emptied too: a reader (an operator command beside the server) may hold it for a moment, so ask a few times. The marker is
+    // cleared only when this succeeded; otherwise the next start finishes it.
+    let mut finished = false;
+    for attempt in 0..5 {
+        let busy = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .map_err(be)?;
+        if busy == 0 {
+            finished = true;
+            break;
+        }
+        if attempt < 4 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    if finished {
+        conn.execute_batch("DROP TABLE IF EXISTS pending_rewrite")
+            .map_err(be)?;
+    }
+    observe(RewriteEvent::End {
+        before_bytes,
+        after_bytes: sizes().0,
+        seconds: started.elapsed().as_secs(),
+        finished,
+    });
     Ok(())
 }
 
@@ -225,6 +396,9 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
                 |r| r.get(0),
             )?;
             conn.execute_batch("DROP TABLE sessions")?;
+            // The marker, in the same transaction: the file still holds the old values until the rewrite has finished, and a start that finds
+            // the marker finishes it (a failed or killed rewrite is not forgotten).
+            conn.execute_batch("CREATE TABLE IF NOT EXISTS pending_rewrite (reason TEXT)")?;
             usize::try_from(n).unwrap_or(0)
         } else {
             0
@@ -236,7 +410,8 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
                 colliding_accounts,
                 old_sign_ins_ended,
             },
-            old_table_existed,
+            // a rewrite is due when this start dropped the table, or an earlier one left its marker
+            table_exists(conn, REWRITE_MARKER)?,
         ))
     })
 }
@@ -351,8 +526,18 @@ pub struct SqliteAccountStore {
 
 impl SqliteAccountStore {
     /// Open over `db`: apply the schema and migrate an older database (idempotent; see [`AccountsMigration`]).
+    /// Does **not** rewrite the database file (see [`new_observing`](Self::new_observing)): where the old `sessions` table is dropped, the
+    /// marker of the rewrite is left for the server's next start.
     pub fn new(db: SqliteDb) -> Result<Self> {
-        let migration = prepare(&db)?;
+        let migration = prepare(&db, None)?;
+        Ok(Self { db, migration })
+    }
+
+    /// **The server's constructor.** Like [`new`](Self::new), and it is the one that rewrites the database file once (IS-111) when the old
+    /// `sessions` table was dropped now or an earlier rewrite left its marker: the room is checked first (a short disk is
+    /// [`AuthError::NoRoomToRewrite`], nothing changed), and `observe` is told when the rewrite begins and ends, so that the server can say it.
+    pub fn new_observing(db: SqliteDb, observe: &mut dyn FnMut(RewriteEvent)) -> Result<Self> {
+        let migration = prepare(&db, Some(observe))?;
         Ok(Self { db, migration })
     }
 
@@ -499,7 +684,7 @@ pub struct SqliteCredentialStore {
 
 impl SqliteCredentialStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
-        prepare(&db)?;
+        prepare(&db, None)?;
         Ok(Self { db })
     }
 
@@ -900,7 +1085,7 @@ pub struct SqliteSessionStore {
 
 impl SqliteSessionStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
-        prepare(&db)?;
+        prepare(&db, None)?;
         Ok(Self { db, ttl: None })
     }
 

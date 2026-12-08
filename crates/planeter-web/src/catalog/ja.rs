@@ -2767,6 +2767,22 @@ pub const CATALOG: &[Entry] = &[
         "このバージョンより前のログイン {count} 件を終了しました。ログイン情報は、ファイルからは使えない形で保存されるようになりました。",
     ),
     msg(
+        "provider.line.rewrite_begin",
+        "古いログイン情報の値をファイルから取り除くため、データベースのファイルを一度だけ書き直します。今の大きさは {size} です。大きなファイルでは時間がかかります。サーバーを止めないでください。",
+    ),
+    msg(
+        "provider.line.rewrite_end",
+        "データベースのファイルを {seconds} 秒で書き直しました。大きさは {before} から {after} になりました。",
+    ),
+    msg(
+        "provider.line.rewrite_unfinished",
+        "データベースのファイルは書き直しましたが、別のプログラムが読んでいるため、ログ（-wal ファイル）を今は空にできませんでした。次の起動で仕上げます。",
+    ),
+    msg(
+        "provider.line.rewrite_no_room",
+        "このバージョンの最初の起動では、データベースのファイルを一度だけ書き直します。それには {place} に {needed} の空き容量が必要ですが、空きは {found} です。空き容量を増やして、もう一度起動してください。何も変更していません。",
+    ),
+    msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS は on か off にしてください。今の値は {value} です。on か off にするか、設定を外してください。",
     ),

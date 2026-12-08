@@ -65,6 +65,14 @@ pub enum AuthError {
     Disabled,
     /// A backend failure reading identity/credential state.
     Backend(String),
+    /// **The first start of 0.12 rewrites the whole database file once** (`VACUUM`: up to twice its size in free room) and there is not
+    /// enough room for it. Said **before anything is dropped or changed** (IS-111), so that freeing room and starting again is all there is
+    /// to do. `place` is the directory whose filesystem is short.
+    NoRoomToRewrite {
+        needed: u64,
+        found: u64,
+        place: String,
+    },
 }
 
 impl std::fmt::Display for AuthError {
@@ -73,6 +81,14 @@ impl std::fmt::Display for AuthError {
             AuthError::BadCredentials => f.write_str("authentication failed"),
             AuthError::Disabled => f.write_str("the account is disabled"),
             AuthError::Backend(e) => write!(f, "auth backend error: {e}"),
+            AuthError::NoRoomToRewrite {
+                needed,
+                found,
+                place,
+            } => write!(
+                f,
+                "not enough free room to rewrite the database file once: {needed} bytes are needed in {place} and {found} are free; nothing was changed"
+            ),
         }
     }
 }

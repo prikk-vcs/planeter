@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)] // not `forbid`: `space` asks the operating system for free room, with one `unsafe` call (IS-111)
 //! `planeter-store` — planeter lower (persistence) layer. See RFC 001 (foundations).
 //!
 //! The repository/identity records planeter keeps above anonymous prikk ([`model`]), the storage
@@ -15,6 +15,7 @@ pub mod model;
 pub mod recovery;
 pub mod review;
 pub mod revision;
+pub mod space;
 pub mod sqlite;
 pub mod stage;
 pub mod store;

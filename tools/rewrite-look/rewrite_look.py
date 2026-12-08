@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""THE REWRITE LOOK (IS-111): what the first start of 0.12 does to the database file, shown on the real server (a debug build, for the fault
+points) in a small tmpfs of its own, made in a user namespace (no root, nothing mounted on this machine).
+
+    tools/rewrite-look/rewrite_look.py WORK --binary PATH [--big-mib 300] [--small-mib 40] [--small-fs DIR]
+
+Five scenes. In each, the database is made as 0.11.0 left it: the old `sessions` table holds a recognisable value (the "secret"), and a ballast table
+makes the file big. After each scene the file, its `-wal` and the server's log are searched for the secret.
+
+  refused   the tmpfs is 100 MiB larger than the file: not the twice the rewrite needs. The start must say so in one sentence (English, then Japanese),
+            exit 1, and **change nothing**: the SHA-256 of the file, its `-wal` and its `-shm` are the same before and after.
+  roomy     room for twice the file and more. The start prints the two lines (begin, end), with sizes and seconds; the tmpfs's used space is sampled
+            every 50 ms, so that the peak is a measurement; no secret is left; no marker is left.
+  killed    `PLANETER_FAILPOINT=rewrite_begin=FILE` stops the server inside the rewrite, it is killed there (SIGKILL): the marker is in the file, the
+            old values are still in it; the next start finishes the rewrite and clears the marker.
+  failed    `PLANETER_FAILPOINT=rewrite_vacuum_error=FILE` makes the rewrite fail: the start exits 1; the marker is in the file; the next start retries.
+  short     the room is short at the retry too (a marker, a full disk): one sentence, exit 1, nothing changed.
+
+The small filesystem comes one of two ways. By default each scene mounts a tmpfs of its own in a user namespace (`unshare --user --map-root-user
+--mount`; works on a machine that allows user namespaces, no root, nothing is mounted on the machine). With `--small-fs DIR` DIR must already be a
+tmpfs at least as large as the largest scene needs (4 x `--big-mib`, and a little more; CI mounts it with `sudo`, where AppArmor blocks the user
+namespace): each scene then takes a directory in it and a filler file that leaves exactly the room the scene says it has, and removes both at the end.
+
+Exit 0 when every expectation is met, 1 when one is not. Standard library Python; needs `unshare` (util-linux), `prikk` on PATH for the server.
+Run it niced, capped and boxed (`tools/capped.sh`)."""
+import argparse
+import hashlib
+import os
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+
+SECRET = "plain-cookie-value-0123456789abcdef-must-not-survive"
+LISTENING = "planeter listening on "
+failures = []
+SMALL_FS = None  # a directory that is already a small tmpfs (--small-fs), or None: mount one per scene in a user namespace
+
+
+def check(ok, what):
+    print(f"   {'ok  ' if ok else 'FAIL'} {what}")
+    if not ok:
+        failures.append(what)
+
+
+def sha(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
+    except FileNotFoundError:
+        return "(absent)"
+
+
+def make_database(path, mib):
+    """A database as 0.11.0 left it, `mib` MiB big."""
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)")
+    c.execute("CREATE TABLE ballast (b BLOB)")
+    for i in range(50):
+        c.execute("INSERT INTO sessions VALUES (?, 'alice', 10, 4000000000)", (f"{SECRET}-{i}",))
+    c.commit()
+    for i in range(mib):
+        c.execute("INSERT INTO ballast VALUES (?)", (os.urandom(1 << 20),))
+        if i % 8 == 7:
+            c.commit()  # a small tmpfs must not hold the file twice while it is being made
+    c.commit()
+    c.execute("PRAGMA journal_mode = WAL")  # as 0.11.0 left it
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    c.close()
+
+
+def holds_secret(db, log):
+    needle = SECRET.encode()
+    for p in (db, db + "-wal", log):
+        try:
+            with open(p, "rb") as f:
+                while chunk := f.read(1 << 24):
+                    if needle in chunk:
+                        return p
+        except FileNotFoundError:
+            pass
+    return None
+
+
+def content(db):
+    """What a refused start must not touch, as a hash of **content** (opening a WAL database may rewrite the file's bytes without changing a
+    row): every row of the old `sessions` table and every ballast blob, and which of the tables the start would create exist."""
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    h = hashlib.sha256()
+    for row in c.execute("SELECT id, user, created_at, expires_at FROM sessions ORDER BY id"):
+        h.update(repr(row).encode())
+    for (blob,) in c.execute("SELECT b FROM ballast ORDER BY rowid"):
+        h.update(hashlib.sha256(blob).digest())
+    names = {n for (n,) in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    c.close()
+    return h.hexdigest()[:16], "sessions" in names, "login_sessions" in names, "pending_rewrite" in names
+
+
+def content_after_marker(db):
+    """The same for a database whose old table is already gone: the ballast, and the tables that stand."""
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    h = hashlib.sha256()
+    for (blob,) in c.execute("SELECT b FROM ballast ORDER BY rowid"):
+        h.update(hashlib.sha256(blob).digest())
+    names = sorted(n for (n,) in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+    c.close()
+    return h.hexdigest()[:16], names
+
+
+def marker(db):
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        n = c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'pending_rewrite'").fetchone()[0]
+        c.close()
+        return n > 0
+    except sqlite3.Error:
+        return None
+
+
+class Scene:
+    def __init__(self, work, binary, name, tmpfs_mib):
+        self.dir = os.path.join(work, name)
+        shutil.rmtree(self.dir, ignore_errors=True)
+        os.makedirs(self.dir)
+        self.filler = None
+        self.filler_bytes = 0
+        if SMALL_FS:
+            # an existing tmpfs: a directory of its own, and a filler that leaves exactly `tmpfs_mib` of free room (what a tmpfs of that size has)
+            self.mnt = os.path.join(SMALL_FS, name)
+            shutil.rmtree(self.mnt, ignore_errors=True)
+            os.makedirs(self.mnt)
+            free = os.statvfs(SMALL_FS)
+            have = free.f_bavail * free.f_frsize
+            if have < tmpfs_mib << 20:
+                raise SystemExit(f"{SMALL_FS} has {have >> 20} MiB free; the scene `{name}` needs {tmpfs_mib} MiB")
+            self.filler = os.path.join(SMALL_FS, f".filler-{name}")
+            self.filler_bytes = have - (tmpfs_mib << 20)
+            if self.filler_bytes:
+                with open(self.filler, "wb") as f:
+                    os.posix_fallocate(f.fileno(), 0, self.filler_bytes)
+        else:
+            self.mnt = os.path.join(self.dir, "mnt")
+            os.makedirs(self.mnt)
+            subprocess.run(["mount", "-t", "tmpfs", "-o", f"size={tmpfs_mib}m", "tmpfs", self.mnt], check=True)
+        self.binary = os.path.abspath(binary)
+        for d in ("repos", "artifacts", "spool", "tmp", "home"):
+            os.makedirs(os.path.join(self.mnt, d))
+        self.db = os.path.join(self.mnt, "state.db")
+        self.log = os.path.join(self.dir, "server.log")
+        self.peak = 0
+        self.sampling = False
+
+    def used(self):
+        s = os.statvfs(self.mnt)
+        return (s.f_blocks - s.f_bfree) * s.f_frsize - self.filler_bytes
+
+    def env(self, lang="en_US.UTF-8", failpoint=None):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PLANETER_", "LC_", "LANG"))}
+        env.update(PLANETER_ADDR="127.0.0.1:0", PLANETER_CONTENT_ORIGIN="https://raw.invalid", PLANETER_REPOS_ROOT=f"{self.mnt}/repos",
+                   PLANETER_DB=self.db, PLANETER_ARTIFACT_DIR=f"{self.mnt}/artifacts", PLANETER_SPOOL_DIR=f"{self.mnt}/spool",
+                   HOME=f"{self.mnt}/home", TMPDIR=f"{self.mnt}/tmp", SQLITE_TMPDIR=f"{self.mnt}/tmp", LC_ALL=lang)
+        if failpoint:
+            env["PLANETER_FAILPOINT"] = failpoint
+        return env
+
+    def sample(self):
+        while self.sampling:
+            self.peak = max(self.peak, self.used())
+            time.sleep(0.05)
+
+    def start(self, lang="en_US.UTF-8", failpoint=None, wait_for=None, within=300):
+        """Run the server until it listens, exits, or `wait_for` (a file) appears. Returns (exit status or None, its stderr lines, seconds)."""
+        with open(self.log, "ab") as out:
+            began = time.monotonic()
+            self.process = subprocess.Popen([self.binary], cwd=self.mnt, env=self.env(lang, failpoint), stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+            self.sampling = True
+            sampler = threading.Thread(target=self.sample, daemon=True)
+            sampler.start()
+            status = None
+            while time.monotonic() - began < within:
+                status = self.process.poll()
+                said = open(self.log, errors="replace").read()
+                if status is not None or LISTENING in said or (wait_for and os.path.exists(wait_for)):
+                    break
+                time.sleep(0.1)
+            seconds = time.monotonic() - began
+            self.sampling = False
+            sampler.join()
+        return status, open(self.log, errors="replace").read().splitlines(), seconds
+
+    def stop(self, kill=False):
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGKILL if kill else signal.SIGTERM)
+            try:
+                self.process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+    def lines_of(self, said, *words):
+        return [line for line in said if any(w in line for w in words)]
+
+    def forget_log(self):
+        open(self.log, "w").close()
+
+    def close(self):
+        process = getattr(self, "process", None)
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
+        if SMALL_FS:
+            shutil.rmtree(self.mnt, ignore_errors=True)
+            if self.filler:
+                try:
+                    os.unlink(self.filler)
+                except FileNotFoundError:
+                    pass
+        else:
+            subprocess.run(["umount", self.mnt], capture_output=True)
+
+
+def mib(n):
+    return f"{n / (1 << 20):.0f} MiB"
+
+
+def scene_refused(work, binary, big):
+    print(f"\n== refused: a {big} MiB file on a tmpfs of {big + 100} MiB (twice the file is needed)")
+    s = Scene(work, binary, "refused", big + 100)
+    try:
+        make_database(s.db, big)
+        before = content(s.db)
+        files_before = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used {mib(s.used())} of {big + 100} MiB; content before (hash, sessions, login_sessions, marker): {before}")
+        for lang in ("en_US.UTF-8", "ja_JP.UTF-8"):
+            s.forget_log()
+            status, said, _ = s.start(lang)
+            lines = s.lines_of(said, "planeter:")
+            print(f"   [{lang}] exit {status}; it says: {' | '.join(lines)}")
+            check(status == 1, f"{lang}: the start exits 1")
+            check(len([l for l in lines if "planeter:" in l]) == 1, f"{lang}: one sentence")
+        after = content(s.db)
+        files_after = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
+        print(f"   content after:  {after}")
+        print(f"   (for the record, the bytes of the files: before {files_before}, after {files_after}; opening a WAL database can change bytes, not rows)")
+        check(before == after, "every row of `sessions` and of the ballast is what it was")
+        check(after[1] and not after[2] and not after[3], "`sessions` is still there; no `login_sessions`, no marker: nothing was dropped or migrated")
+        check(holds_secret(s.db, s.log) is not None, "the old values are still in the file (nothing was rewritten)")
+    finally:
+        s.close()
+
+
+def scene_roomy(work, binary, big):
+    room = big * 4
+    print(f"\n== roomy: a {big} MiB file on a tmpfs of {room} MiB")
+    s = Scene(work, binary, "roomy", room)
+    try:
+        make_database(s.db, big)
+        before_used = s.used()
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used before {mib(before_used)}")
+        status, said, seconds = s.start()
+        for line in s.lines_of(said, "Rewriting", "rewritten", "書き直"):
+            print(f"   server: {line}")
+        growth = s.peak - before_used
+        print(f"   listening after {seconds:.1f} s; tmpfs peak used {mib(s.peak)}: {mib(growth)} more than before (the file is {mib(before_used)}: the rewrite took {growth / before_used:.2f} times the file as extra room); after: file {mib(os.path.getsize(s.db))}")
+        check(status is None and LISTENING in "\n".join(said), "the server started")
+        check(len(s.lines_of(said, "Rewriting")) == 1 and len(s.lines_of(said, "was rewritten in")) == 1, "one line at the begin and one at the end")
+        check(marker(s.db) is False, "no marker is left")
+        check(holds_secret(s.db, s.log) is None, "no old value in the file, its log or the server's log")
+        s.stop()
+        check(growth <= 2 * before_used + (64 << 20), f"the extra room taken ({mib(growth)}) is within the twice the file (+64 MiB) that the check requires")
+    finally:
+        s.close()
+
+
+def scene_killed(work, binary, small):
+    print(f"\n== killed: the server is killed inside the rewrite ({small} MiB file)")
+    s = Scene(work, binary, "killed", small * 6)
+    try:
+        make_database(s.db, small)
+        flag = os.path.join(s.dir, "at-rewrite-begin")
+        status, said, _ = s.start(failpoint=f"rewrite_begin={flag}", wait_for=flag)
+        check(os.path.exists(flag), "the server reached the rewrite (the failpoint wrote its file)")
+        s.stop(kill=True)
+        print(f"   killed (SIGKILL); marker in the file: {marker(s.db)}; the old values are in: {holds_secret(s.db, s.log)}")
+        check(marker(s.db) is True, "the marker is in the file")
+        check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file (that is what the marker is for)")
+        s.forget_log()
+        status, said, seconds = s.start()
+        for line in s.lines_of(said, "Rewriting", "rewritten"):
+            print(f"   server (next start): {line}")
+        check(status is None and LISTENING in "\n".join(said), "the next start listens")
+        check(len(s.lines_of(said, "Rewriting")) == 1, "the next start rewrites again and says so")
+        check(marker(s.db) is False, "the marker is cleared")
+        check(holds_secret(s.db, s.log) is None, "no old value in the file, its log or the server's log")
+        s.stop()
+    finally:
+        s.close()
+
+
+def scene_failed(work, binary, small):
+    print(f"\n== failed: the rewrite fails ({small} MiB file)")
+    s = Scene(work, binary, "failed", small * 6)
+    try:
+        make_database(s.db, small)
+        flag = os.path.join(s.dir, "at-vacuum-error")
+        status, said, _ = s.start(failpoint=f"rewrite_vacuum_error={flag}")
+        print(f"   exit {status}; marker in the file: {marker(s.db)}")
+        check(status not in (None, 0), "the start fails")
+        check(marker(s.db) is True, "the marker is in the file")
+        s.forget_log()
+        status, said, _ = s.start()
+        for line in s.lines_of(said, "Rewriting", "rewritten"):
+            print(f"   server (next start): {line}")
+        check(status is None and LISTENING in "\n".join(said), "the next start listens")
+        check(marker(s.db) is False, "the marker is cleared")
+        check(holds_secret(s.db, s.log) is None, "no old value in the file, its log or the server's log")
+        s.stop()
+    finally:
+        s.close()
+
+
+def scene_short(work, binary, small):
+    print(f"\n== short: a marker and a disk with no room for the retry ({small} MiB file)")
+    s = Scene(work, binary, "short", small * 6)
+    try:
+        make_database(s.db, small)
+        flag = os.path.join(s.dir, "at-vacuum-error")
+        s.start(failpoint=f"rewrite_vacuum_error={flag}")
+        # take the room away: a file that leaves less than twice the database
+        filler = os.path.join(s.mnt, "filler")
+        with open(filler, "wb") as f:
+            free = os.statvfs(s.mnt)
+            want = free.f_bavail * free.f_frsize - (small << 20)
+            os.posix_fallocate(f.fileno(), 0, max(want, 1))  # a sparse file takes no room on a tmpfs
+        before = content_after_marker(s.db)
+        s.forget_log()
+        status, said, _ = s.start()
+        print(f"   exit {status}; it says: {' | '.join(s.lines_of(said, 'planeter:'))}")
+        after = content_after_marker(s.db)
+        check(status == 1, "the retry is refused with exit 1")
+        check(len([l for l in said if "planeter:" in l]) == 1, "one sentence")
+        check(before == after, "nothing changed (every row of the ballast and of `login_sessions` is what it was)")
+        check(marker(s.db) is True, "the marker stays")
+    finally:
+        s.close()
+
+
+def inner(arguments):
+    global SMALL_FS
+    SMALL_FS = os.path.abspath(arguments.small_fs) if arguments.small_fs else None
+    work = os.path.abspath(arguments.work)
+    scenes = {"refused": scene_refused, "roomy": scene_roomy, "killed": scene_killed, "failed": scene_failed, "short": scene_short}
+    for name in arguments.scene or scenes:
+        scenes[name](work, arguments.binary, arguments.big_mib if name in ("refused", "roomy") else arguments.small_mib)
+    print("\nrewrite look: " + ("every expectation met" if not failures else f"{len(failures)} expectation(s) NOT met: " + "; ".join(failures)))
+    return 0 if not failures else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("work")
+    parser.add_argument("--binary", required=True)
+    parser.add_argument("--big-mib", type=int, default=300)
+    parser.add_argument("--small-mib", type=int, default=40)
+    parser.add_argument("--scene", action="append", choices=["refused", "roomy", "killed", "failed", "short"])
+    parser.add_argument("--small-fs", help="a directory that is already a tmpfs (CI mounts one with sudo); without it each scene mounts its own in a user namespace")
+    parser.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
+    arguments = parser.parse_args()
+    if arguments.inner or arguments.small_fs:
+        os.makedirs(arguments.work, exist_ok=True)
+        return inner(arguments)
+    os.makedirs(arguments.work, exist_ok=True)
+    again = [sys.executable, "-I", os.path.abspath(__file__), arguments.work, "--binary", arguments.binary, "--big-mib", str(arguments.big_mib),
+             "--small-mib", str(arguments.small_mib), "--inner"]
+    for scene in arguments.scene or []:
+        again += ["--scene", scene]
+    # the tmpfs of each scene is mounted in a user namespace of its own: nothing is mounted on this machine, and it all goes with the process
+    return subprocess.run(["unshare", "--user", "--map-root-user", "--mount", *again]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

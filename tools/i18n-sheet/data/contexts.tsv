@@ -103,6 +103,7 @@ web	account.nav.log	B	The person's own account pages	the link to the person's ow
 web	log.*	B	The person's own log page	a sentence, label or heading of the page where a person reads the log of their own account (`/account/log`); the person who holds the account reads it
 web	provider.*	D	The server's start-up	a line or a refusal printed at start-up about the sign-in provider's address and the length of a sign-in (RFC 014 D-11, D-13): the person who runs the server reads it in a terminal
 web	provider.line.old_sign_ins_ended	D	The server's start-up	the start-up line that says how many sign-ins the change of how they are stored ended (RFC 014 Amendment 2, A): said once, by the server's first start; the person who runs the server reads it in a terminal
+web	provider.line.rewrite_*	D	The server's start-up	the start-up lines of the one-time rewrite of the database file (IS-111) at the first start of 0.12: the line when it begins (the size, and that it takes a while), the line when it ends (seconds, sizes), the line when the log could not be emptied (the next start finishes it), and the sentence that refuses the start when the disk has no room (what is needed, what is free, where; nothing was changed); the person who runs the server reads them in a terminal
 web	recovery.*	D	Recovery	a sentence of a repository's recovery plan or record (the operator reads it)
 web	propose.*	D	API answers	a sentence in the answer to a proposal sent to the server
 client	help.*	C	Help and version	the text printed by --help
