@@ -2,7 +2,7 @@
 //! that no old value is left in the file or its log. A rewrite that fails or is killed is **not forgotten**: a marker made in the same
 //! transaction as the drop stays until the rewrite and the truncating checkpoint have both succeeded, and the next start finishes it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use planeter_auth::{AuthError, RewriteEvent, SqliteAccountStore};
 use planeter_store::SqliteDb;
@@ -19,7 +19,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// A database of 0.11.0: the old table, with the secret in it (and many other rows, so that the file is not one page).
-fn database_of_0_11_0(path: &PathBuf) {
+fn database_of_0_11_0(path: &Path) {
     let c = Connection::open(path).unwrap();
     c.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
     c.execute_batch(
@@ -35,7 +35,7 @@ fn database_of_0_11_0(path: &PathBuf) {
     }
 }
 
-fn everywhere(path: &PathBuf) -> Vec<u8> {
+fn everywhere(path: &Path) -> Vec<u8> {
     let mut all = std::fs::read(path).unwrap_or_default();
     let mut wal = path.as_os_str().to_owned();
     wal.push("-wal");
@@ -43,12 +43,12 @@ fn everywhere(path: &PathBuf) -> Vec<u8> {
     all
 }
 
-fn holds_secret(path: &PathBuf) -> bool {
+fn holds_secret(path: &Path) -> bool {
     let all = everywhere(path);
     all.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())
 }
 
-fn marker_exists(path: &PathBuf) -> bool {
+fn marker_exists(path: &Path) -> bool {
     let c = Connection::open(path).unwrap();
     c.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE name = 'pending_rewrite'",
