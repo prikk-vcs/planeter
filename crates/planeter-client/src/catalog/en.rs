@@ -268,11 +268,11 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.quota.accepted_bytes",
-        "You have already sent {used} to this repository, and this server allows {limit}.",
+        "This proposal would take you over your limit for this repository. You have already sent {used}, and this server allows {limit}.",
     ),
     msg(
         "propose.quota.capacity",
-        "The proposals of this repository take {used} of the {limit} that this server allows for them.",
+        "This proposal would take this repository over its limit for proposals. They take {used} now, and this server allows {limit}.",
     ),
     msg(
         "propose.quota_remedy.open_proposals",

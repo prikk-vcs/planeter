@@ -834,7 +834,7 @@ fn every_refusal_of_the_propose_route_is_one_reason_and_one_remedy_and_the_serve
             "quota_exceeded",
             serde_json::json!({"quota": "accepted_bytes", "limit": 104857600u64, "used": 104857600u64, "unit": "bytes"}),
             &[
-                "You have already sent 100.0 MiB to this repository, and this server allows 100.0 MiB.",
+                "This proposal would take you over your limit for this repository. You have already sent 100.0 MiB, and this server allows 100.0 MiB.",
                 "Ask the person who runs the server to raise it.",
             ],
         ),
@@ -844,7 +844,7 @@ fn every_refusal_of_the_propose_route_is_one_reason_and_one_remedy_and_the_serve
             "quota_exceeded",
             serde_json::json!({"quota": "repository_capacity", "limit": 1073741824u64, "used": 1073741824u64, "unit": "bytes"}),
             &[
-                "The proposals of this repository take 1.0 GiB of the 1.0 GiB that this server allows for them.",
+                "This proposal would take this repository over its limit for proposals. They take 1.0 GiB now, and this server allows 1.0 GiB.",
                 "Ask the person who runs the server to raise it.",
             ],
         ),

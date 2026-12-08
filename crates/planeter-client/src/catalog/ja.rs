@@ -257,11 +257,11 @@ pub static CATALOG: &[Entry] = &[
     ),
     msg(
         "propose.quota.accepted_bytes",
-        "このリポジトリにこれまでに送った量は {used} で、このサーバーで送れるのは {limit} までです。",
+        "この提案を送ると、このリポジトリに送れる上限を超えます。これまでに送った量は {used} で、このサーバーで送れるのは {limit} までです。",
     ),
     msg(
         "propose.quota.capacity",
-        "このリポジトリの提案が使っているのは {used} で、このサーバーが提案に認めているのは {limit} までです。",
+        "この提案を送ると、このリポジトリの提案の上限を超えます。今ある提案が使っているのは {used} で、このサーバーが提案に認めているのは {limit} までです。",
     ),
     msg(
         "propose.quota_remedy.open_proposals",
