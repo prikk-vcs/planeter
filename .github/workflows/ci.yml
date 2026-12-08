@@ -5,6 +5,8 @@ on:
     branches:
       - main
   pull_request:
+  # By hand (`gh workflow run ci.yml`): every job below, and `publish-dry-run`, which runs on a dispatch only.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -140,6 +142,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ja-sheet"
           cargo run --locked -p planeter-i18n-sheet -- --status | tee "$RUNNER_TEMP/ja-sheet/status.txt"
           cargo run --locked -p planeter-i18n-sheet -- --lang ja --out "$RUNNER_TEMP/ja-sheet/sheet-ja.md"
+          # what a sign-off writes: the two baselines of the catalogs of this commit, and the sheet's fingerprint
+          cargo run --locked -p planeter-i18n-sheet -- --baseline ja web > "$RUNNER_TEMP/ja-sheet/web-ja.signed"
+          cargo run --locked -p planeter-i18n-sheet -- --baseline ja client > "$RUNNER_TEMP/ja-sheet/client-ja.signed"
+          sed -n 's/.*Catalog fingerprint `\([0-9a-f]\{16\}\)`.*/\1/p' "$RUNNER_TEMP/ja-sheet/sheet-ja.md" > "$RUNNER_TEMP/ja-sheet/fingerprint.txt"
+          test -s "$RUNNER_TEMP/ja-sheet/web-ja.signed"
+          test -s "$RUNNER_TEMP/ja-sheet/client-ja.signed"
+          test "$(wc -l < "$RUNNER_TEMP/ja-sheet/fingerprint.txt")" -eq 1
+          wc -l "$RUNNER_TEMP"/ja-sheet/*.signed
+          cat "$RUNNER_TEMP/ja-sheet/fingerprint.txt"
 
       - name: Japanese sheet (upload)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -147,6 +158,27 @@ jobs:
           name: ja-sheet
           path: ${{ runner.temp }}/ja-sheet
           retention-days: 30
+
+  publish-dry-run:
+    # The release publishes eleven crates in order and a crate is never taken back, so a package that does not build from its own files would
+    # leave a half release. By dispatch only: it compiles every crate again from its package. It publishes nothing (`--dry-run`) and holds no
+    # registry token. The command is the release tier's (`tools/gates.sh`, step `publish-dry-run`).
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust toolchain (pinned, one compiler for CI and release)
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy --no-self-update
+          rustup default 1.99.1
+          rustc --version
+          cargo --version
+
+      - name: Publish dry run (the eleven crates, each built from its package; nothing is published)
+        run: cargo publish --workspace --exclude planeter-runner --dry-run --locked
 
   msrv:
     # IS-32 (RFC 010 D-5): the declared minimum compiler is built with, so the claim cannot be false.
