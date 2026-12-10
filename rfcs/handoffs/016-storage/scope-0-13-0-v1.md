@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The careful scope of 0.13.0 (RFC 016 stage 1), the order of the work, and what is designed before any handoff. **For the owner's decision, not a handoff.** It replaces the 0.13.0 part of `rfcs/handoffs/010-upstream-and-supply-chain-maintenance/scope-after-0-12-0-v1.md` once the owner decides. |
-| Status | Written 2026-12-10 (SCHEDULE D-197), on the owner's word: *"Schedule first and design first. Scope 0.13 carefully with my fundamental philosophy kept in mind."* **Awaiting the owner's decision on two questions (end).** |
+| Status | Written 2026-12-10 (SCHEDULE D-197), on the owner's word: *"Schedule first and design first. Scope 0.13 carefully with my fundamental philosophy kept in mind."* **Decided by the owner on 2026-12-10 (D-198): *"Yes on both."*** The schema version goes to the release after 0.13.0, and Amendment 1 is the owner's to accept before the first handoff. |
 | Basis | RFC 016 (accepted 2026-12-04, D-168, D-169); the scope of 2026-12-07 (D-186, D-187); **the code as read on 2026-12-10** (below; reading only, nothing compiled or run). |
 
 ## The philosophy, as it decides here
