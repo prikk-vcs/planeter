@@ -4,7 +4,7 @@
 |---|---|
 | Document | The security pass before a patch release, for what changed since 0.12.1 (the earlier reviews stay as the records of those releases). A **review by the architect of the design, the code paths and the evidence**, not an external audit. 0.12.2 is a patch: no feature, no table, no setting, no new `/api` field or code, the prikk floor stays 0.63.0. |
 | Date | 2026-12-12. Basis: threat model v0.12.2 (C-20k, C-22e, C-23k, RR-26), the 0.13.0 audit (`rfcs/handoffs/016-storage/audit-v1.md`), the two review requests and their reviews (`release-0-12-2-review-v1.md`, `release-0-12-2-candidate-review-v1.md`), SCHEDULE D-199, D-201, D-202, D-203, STATUS IS-116, IS-117, IS-120. Evidence: candidate `f72c63c`, CI runs `48957302358` and `48957312861` (all jobs; the second with the publish dry run of the crates), the dry run of `release.yml` `48957310732` (gates, both builds, both image builds; nothing published). |
-| Verdict | **No open finding blocks 0.12.2.** Where this review says "shown", it is a logged run (the team's or CI's); where it says "reading", it is mine. |
+| Verdict | **No open finding blocks 0.12.2.** **Released 2026-12-12** (tag `0.12.2` on `f0c1a3a`; Release run `48960357416`; checksums and attestations verified; eleven crates on crates.io). Where this review says "shown", it is a logged run (the team's or CI's); where it says "reading", it is mine. |
 
 **What this patch corrects, all in released versions.** (1) A delivery's kept previous generation, or after a failed put-back the only copy of
 the repository, could be removed (since 0.8.0). (2) A password sign-in in progress survived a password change or a disable, and a person's own
@@ -33,5 +33,5 @@ any of them is known.
 - **Not run for this patch:** the release tier on the development machine (it was not quiet; CI ran the same commit, D-189). So: not the tier's
   stripped `PATH` without prikk (the release workflow's gates run without prikk and without bubblewrap), not the sandbox tests on a system other
   than CI's Ubuntu (the patch touches no sandbox code), no loaded repeats. The aarch64 tarball was not opened. `cargo install` from the registry
-  can be tried only after publication.
+  was not tried after publication either (the machine was busy at the one check).
 - **Firefox and Safari**, and a real sign-in provider: not run; the provider path is shown with the test provider.

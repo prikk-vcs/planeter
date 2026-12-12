@@ -4,7 +4,7 @@
 service that hosts prikk repositories and the collaboration around them: repositories, review, issues,
 CI, and packages.
 
-> **Status: v0 — 0.12.1 (released 2026-12-08) builds on 0.5.0, the first release in which a person can propose work, have it reviewed, and create a
+> **Status: v0 — 0.12.2 (released 2026-12-12) builds on 0.5.0, the first release in which a person can propose work, have it reviewed, and create a
 > repository; the forge still holds no key.** planeter hosts and serves prikk repositories (multi-repository
 > hosting, a browse UI and a read API, sign-in with local passwords or SSO, scoped tokens, per-repository
 > authorization), and lets a signed-in person **propose** a change (held for review; no branch moves),
@@ -26,6 +26,8 @@ CI, and packages.
 > 0.11.0 is **a compatibility release, kept small on purpose**: the prikk floor moves to **0.60.0** (the container image carries it; an older prikk makes the server refuse to start, naming the floor), and planeter reads what prikk 0.60.0
 > reports for history a repository has received under a key it has not adopted: the Verification page lists it apart, and a repository created with a key left out is again reported *not verified* (**0.10.0 had that wrong on 0.60.0**, and its notes over-promised).
 > It **requires prikk 0.60.0 or later**. There is no new feature. The 3 Japanese messages new in this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-12-02, one of them reworded, and none is flagged; English is complete.
+> 0.12.2 is a patch that **everyone should take**: it fixes a fault that could destroy the kept or only copy of a repository after a delivery, and one that let a sign-in survive a password change or a disable. No feature, no change of the database. Read the [changelog](CHANGELOG.md)'s "After you upgrade".
+>
 > 0.12.1 is a patch on 0.12.0: a link from another site arrives signed in (measured in Chromium), the first start of an upgrade from 0.11.0 or earlier checks the disk before it rewrites the database, and two security advisories on `serde_json` are fixed.
 >
 > 0.12.0 lets **a person look after their own access**: under **Your account**, their tokens, password, sign-ins and log. Sign-ins are kept as hashes, so **everybody signs in once more** after the upgrade. It **requires prikk 0.63.0 or later**, makes new repositories in format 10,
