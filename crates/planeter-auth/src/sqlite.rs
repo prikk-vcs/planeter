@@ -6,7 +6,7 @@
 //! stored as its access class, an optional newline-joined repository list (`NULL` = all), and an
 //! optional expiry.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, SqliteDb, UserId};
@@ -100,17 +100,11 @@ pub(crate) fn immediate<T>(
     work: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
 ) -> Result<T> {
     let conn = db.lock().map_err(be)?;
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(be)?;
-    match work(&conn) {
-        Ok(v) => {
-            conn.execute_batch("COMMIT").map_err(be)?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(be(e))
-        }
-    }
+    // `rusqlite`'s own transaction: it rolls back on every way out that did not commit, a `COMMIT` that failed included (IS-120 a).
+    let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).map_err(be)?;
+    let value = work(&tx).map_err(be)?;
+    tx.commit().map_err(be)?;
+    Ok(value)
 }
 
 /// 16 random lowercase hexadecimal characters: the public identifier of a token (it names the token to its holder and to the operator;
