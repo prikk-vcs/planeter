@@ -23,6 +23,7 @@ use subtle::ConstantTimeEq as _;
 use crate::credential::touch_due;
 use crate::hashing::sha256_hex;
 use crate::identity::{AuthError, Result};
+use crate::proof::SignInProof;
 
 /// The session lifetime in hours when `PLANETER_SESSION_HOURS` is not set: 7 days (RFC 014 D-13).
 pub const SESSION_HOURS_DEFAULT: u64 = 168;
@@ -111,8 +112,19 @@ pub struct SessionListing {
 
 /// Persistence of sessions (in-memory now; SQLite in [`crate::sqlite`]).
 pub trait SessionStore: Send + Sync {
-    /// Create a session for `user` valid until `expires_at`.
+    /// Create a session for `user` valid until `expires_at`, **without asking anything about the account. For tests only**: the server
+    /// signs a person in with [`Authenticator::sign_in_password`](crate::Authenticator::sign_in_password) and
+    /// [`Authenticator::sign_in_provider`](crate::Authenticator::sign_in_provider), which use [`SessionStore::create_for`].
     fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session>;
+    /// Open a session for a verified sign-in **only if the account is still what was verified** (IS-117): `None` if it is now disabled
+    /// or gone, or, for a password proof, its stored hash is no longer the one the password was verified against. A store that holds the
+    /// accounts makes the check and the new session one step.
+    fn create_for(
+        &self,
+        proof: &SignInProof,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Option<Session>>;
     /// Look up a session; `None` if unknown **or expired** at `now_unix`.
     fn get(&self, id: &SessionId, now_unix: u64) -> Result<Option<Session>>;
     /// Destroy a session (logout).
@@ -151,7 +163,8 @@ struct Rows {
 }
 
 /// In-memory [`SessionStore`] for tests/dev: **the same behaviour as the SQLite one** (the hash of the id as the key, a handle, the
-/// hourly last-used time, the bound, the bounded purge), so a test over this store says something about the other.
+/// hourly last-used time, the bound, the bounded purge), so a test over this store says something about the other. **One difference:
+/// it holds no accounts**, so [`SessionStore::create_for`] has nothing to check a proof against and always opens the session.
 #[derive(Default)]
 pub struct InMemorySessionStore {
     sessions: RwLock<Rows>,
@@ -176,6 +189,16 @@ fn poisoned<T>(_: T) -> AuthError {
 }
 
 impl SessionStore for InMemorySessionStore {
+    fn create_for(
+        &self,
+        proof: &SignInProof,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Option<Session>> {
+        self.create(proof.user().clone(), now_unix, expires_at)
+            .map(Some)
+    }
+
     fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session> {
         let id = SessionId(random_token());
         let mut rows = self.sessions.write().map_err(poisoned)?;

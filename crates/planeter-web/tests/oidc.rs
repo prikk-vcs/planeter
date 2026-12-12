@@ -457,8 +457,13 @@ impl AccountStore for DisablesAfterRead {
     fn upsert(&self, account: Account) -> Result<(), AuthError> {
         self.inner.upsert(account)
     }
-    fn set_password_hash(&self, user: &UserId, hash: PasswordHash) -> Result<(), AuthError> {
-        self.inner.set_password_hash(user, hash)
+    fn set_password_hash(
+        &self,
+        user: &UserId,
+        old: &PasswordHash,
+        new: PasswordHash,
+    ) -> Result<bool, AuthError> {
+        self.inner.set_password_hash(user, old, new)
     }
     fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool, AuthError> {
         self.inner.disable(user, reason, at)

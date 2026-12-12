@@ -1,9 +1,9 @@
 //! The password page of a person's own account (RFC 014 D-9; the handoff `account-pages-rest-handoff-v1`, decisions 1 and 2): `/account/password`.
 //!
 //! A person changes the password they sign in with. Three fields (the current one, the new one, the new one again), no script, paste is not
-//! blocked. **The current password is verified by the sign-in's own verification** (`Authenticator::authenticate_password`: constant work, on the
+//! blocked. **The current password is verified by the sign-in's own verification** (`Authenticator::verify_password`: constant work, on the
 //! blocking pool, through the auth gate: IS-24, IS-31); the new one is checked by `check_new_password`, the function `planeter operator account
-//! set-password` uses; the change is `AccountService::set_password_keeping`, which ends **every other** sign-in of the account in the same
+//! set-password` uses; the change is `AccountService::change_password`, made only while the account is as it was verified (IS-117), which ends **every other** sign-in of the account in the same
 //! transaction and **keeps the one making the change**. No recent sign-in is needed: the current password is the proof.
 //!
 //! **A wrong current password does not feed the sign-in's throttle** (`login_throttle`, which locks an account's *sign-in* after consecutive
@@ -20,7 +20,7 @@ use axum::extract::{Form, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use planeter_auth::password::{PASSWORD_MAX, PASSWORD_MIN, PasswordError, check_new_password};
-use planeter_auth::{AuthError, EventBy, PASSWORD_FORM_USES_PER_HOUR};
+use planeter_auth::{AuthError, PASSWORD_FORM_USES_PER_HOUR};
 use planeter_store::UserId;
 
 use super::account_pages::{NavLink, Page, csrf_ok, nav_for, own, password_applies};
@@ -266,23 +266,20 @@ pub(super) async fn password_submit(
         .map(|(_, hash)| hash);
     let new_password = checked.ok();
     let job = authn::blocking_gated(&state, move |s| {
-        match s.auth.authenticate_password(&who, &current) {
-            Ok(_) => {}
+        let proof = match s.auth.verify_password(&who, &current) {
+            Ok(proof) => proof,
             Err(AuthError::BadCredentials) => return Verdict::Wrong,
             Err(_) => return Verdict::Failed,
-        }
+        };
         let (true, Some(new_password), Some(keep)) = (proceed, new_password, keep) else {
             return Verdict::Refused;
         };
         match s.auth.account_service() {
-            Some(service) => match service.set_password_keeping(
-                &who,
-                &new_password,
-                EventBy::SelfService,
-                now,
-                Some(&keep),
-            ) {
-                Ok(n) => Verdict::Changed(n),
+            Some(service) => match service.change_password(&proof, &new_password, now, Some(&keep))
+            {
+                Ok(Some(n)) => Verdict::Changed(n),
+                // The password was set again, or the account disabled, after the current one was verified: it is not right now.
+                Ok(None) => Verdict::Wrong,
                 Err(_) => Verdict::Failed,
             },
             None => Verdict::Failed,

@@ -22,6 +22,7 @@ pub mod hashing;
 pub mod identity;
 pub mod oidc;
 pub mod password;
+pub mod proof;
 pub mod session;
 pub mod sqlite;
 pub mod sshkey;
@@ -53,6 +54,7 @@ pub use oidc::{
     BeginLogin, OidcConfig, OidcError, OidcProvider, OidcVerifier, PENDING_TTL_SECS,
     UnconfiguredOidc, VerifiedIdentity,
 };
+pub use proof::{PasswordProof, ProviderProof, SignInProof};
 pub use session::{
     InMemorySessionStore, SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN,
     SESSION_TTL_SECS, SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId,

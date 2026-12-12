@@ -10,8 +10,8 @@ use planeter_auth::password::check_new_password;
 use planeter_auth::{
     Account, AccountEventKind, AccountEventStore, AccountService, AccountStore, Authenticator,
     EventBy, InMemoryCredentialStore, PASSWORD_FORM_USES_PER_HOUR, PasswordHash, PasswordHasher,
-    SessionId, SessionStore, Sha256TokenHasher, SqliteAccountEventStore, SqliteAccountStore,
-    SqliteSessionStore,
+    PasswordProof, SessionId, SessionStore, Sha256TokenHasher, SqliteAccountEventStore,
+    SqliteAccountStore, SqliteSessionStore,
 };
 use planeter_store::{SqliteDb, UserId};
 
@@ -53,6 +53,18 @@ fn world() -> World {
         service,
         db,
     }
+}
+
+/// What verifying `password` for `handle` hands on (the self-service change is made for this, IS-117).
+fn proof(w: &World, handle: &str, password: &str) -> PasswordProof {
+    Authenticator::new(
+        w.accounts.clone(),
+        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(Plain),
+        Arc::new(Sha256TokenHasher),
+    )
+    .verify_password(handle, password)
+    .unwrap()
 }
 
 fn pw(text: &str) -> planeter_auth::password::NormalizedPassword {
@@ -110,15 +122,16 @@ fn a_change_of_password_by_the_holder_ends_every_other_sign_in_and_keeps_the_one
     let other1 = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
     let other2 = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
     let bobs = w.sessions.create(UserId::new("bob"), 13, 99_999).unwrap();
-    w.service
-        .set_password_keeping(
-            "alice",
+    let ended = w
+        .service
+        .change_password(
+            &proof(&w, "alice", "old-password-one"),
             &pw("a-brand-new-password-9"),
-            EventBy::SelfService,
             NOW,
             Some(&mine.id.hash()),
         )
         .unwrap();
+    assert_eq!(ended, Some(2));
     assert!(live(&w, &mine.id), "the sign-in that changed it stays");
     assert!(
         !live(&w, &other1.id) && !live(&w, &other2.id),
@@ -167,14 +180,14 @@ fn the_operators_set_password_still_ends_all_of_them_and_a_kept_one_is_the_only_
     // The same, said as the holder's but with nothing kept: it is `None` that ends all, not the actor.
     let s3 = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
     w.service
-        .set_password_keeping(
-            "alice",
+        .change_password(
+            &proof(&w, "alice", "operator-chose-this-1"),
             &pw("holder-chose-this-22"),
-            EventBy::SelfService,
             NOW,
             None,
         )
-        .unwrap();
+        .unwrap()
+        .expect("the password was as verified");
     assert!(!live(&w, &s3.id));
 }
 
@@ -182,29 +195,62 @@ fn the_operators_set_password_still_ends_all_of_them_and_a_kept_one_is_the_only_
 fn a_change_with_no_other_sign_in_says_none_ended_and_an_unknown_account_changes_nothing() {
     let w = world();
     let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    w.service
-        .set_password_keeping(
-            "alice",
+    let changed = w
+        .service
+        .change_password(
+            &proof(&w, "alice", "old-password-one"),
             &pw("a-brand-new-password-9"),
-            EventBy::SelfService,
             NOW,
             Some(&mine.id.hash()),
         )
         .unwrap();
+    assert_eq!(changed, Some(0));
     assert_eq!(last_event(&w, "alice").2, "0");
     assert!(live(&w, &mine.id));
     let before = dump(&w.db);
     assert_eq!(
-        w.service.set_password_keeping(
+        w.service.set_password(
             "ghost",
             &pw("a-brand-new-password-9"),
-            EventBy::SelfService,
-            NOW,
-            Some("whatever"),
+            EventBy::Operator,
+            NOW
         ),
         Err(planeter_auth::AccountError::NoSuchAccount)
     );
     assert_eq!(dump(&w.db), before, "nothing was written");
+}
+
+/// IS-117: a change is made only while the account is as the proof says. A password set since, or a disable, and nothing is written.
+#[test]
+fn a_change_for_a_proof_that_no_longer_holds_changes_nothing() {
+    let w = world();
+    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
+    let stale = proof(&w, "alice", "old-password-one");
+    w.service
+        .set_password(
+            "alice",
+            &pw("operator-chose-this-1"),
+            EventBy::Operator,
+            NOW,
+        )
+        .unwrap();
+    let before = dump(&w.db);
+    let change = |p: &PasswordProof| {
+        w.service
+            .change_password(p, &pw("a-brand-new-password-9"), NOW, Some(&mine.id.hash()))
+    };
+    assert_eq!(change(&stale), Ok(None));
+    assert_eq!(dump(&w.db), before, "after a reset");
+
+    let good = proof(&w, "alice", "operator-chose-this-1");
+    assert!(
+        w.service
+            .disable("alice", "gone", EventBy::Operator, NOW)
+            .unwrap()
+    );
+    let before = dump(&w.db);
+    assert_eq!(change(&good), Ok(None));
+    assert_eq!(dump(&w.db), before, "of a disabled account");
 }
 
 #[test]

@@ -21,6 +21,8 @@ use crate::credential::CredentialStore;
 use crate::hashing::{PasswordHash, PasswordHasher, TokenHasher};
 use crate::identity::{AccountStore, AuthError, Result};
 use crate::oidc::VerifiedIdentity;
+use crate::proof::{PasswordProof, ProviderProof, SignInProof};
+use crate::session::{Session, SessionStore};
 
 /// Authenticates presented credentials into principals. Holds the identity/credential stores and the
 /// hashing seams; a deployment wires the production Argon2id/token hashers here (owner-ruled: seams now,
@@ -137,14 +139,58 @@ impl Authenticator {
         Principal::Anonymous
     }
 
-    /// Interactive sign-in: verify a local password → a `User` principal (a session).
+    /// **Sign a person in with a local password: verify it and open the session, in one call** (IS-117). The session is opened only if
+    /// the account is still what was verified ([`SessionStore::create_for`]): a password set or a disable made meanwhile leaves no
+    /// session. When it is refused, the password is **verified once more** (another sign-in of the account may have stored a new hash
+    /// of the same password, and a right password is not refused for that); a second refusal is answered as a wrong password. Any
+    /// error that is not [`AuthError::BadCredentials`] is a failure of the server, not of the password.
+    pub fn sign_in_password(
+        &self,
+        sessions: &dyn SessionStore,
+        user: &str,
+        password: &str,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Session> {
+        for _ in 0..2 {
+            let proof = SignInProof::Password(self.verify_password(user, password)?);
+            if let Some(session) = sessions.create_for(&proof, now_unix, expires_at)? {
+                return Ok(session);
+            }
+        }
+        Err(AuthError::BadCredentials)
+    }
+
+    /// **Sign a person in with a verified provider identity: find the linked account and open the session, in one call** (IS-117). An
+    /// account disabled by then, before or after it was looked at, gets no session and is told so ([`AuthError::Disabled`]).
+    pub fn sign_in_provider(
+        &self,
+        sessions: &dyn SessionStore,
+        identity: &VerifiedIdentity,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Session> {
+        let proof = SignInProof::Provider(self.verify_oidc(identity)?);
+        sessions
+            .create_for(&proof, now_unix, expires_at)?
+            .ok_or(AuthError::Disabled)
+    }
+
+    /// Verify a local password and name the principal it authenticates. **It opens no session**: a sign-in is
+    /// [`Authenticator::sign_in_password`].
+    pub fn authenticate_password(&self, user: &str, password: &str) -> Result<Principal> {
+        let proof = self.verify_password(user, password)?;
+        Ok(Principal::User(proof.user().clone()))
+    }
+
+    /// Verify a local password, and say **against which stored hash** it was verified ([`PasswordProof`]).
     ///
     /// **The presented password is normalized (Unicode NFKC) before it is verified**, exactly as a password is normalized when it is set
     /// (`password::check_new_password`), so a password set through one input method verifies through any other; for ASCII nothing changes,
     /// so every hash made before the rule existed still verifies. A presented password too long to have been set under the rule is a wrong
-    /// password and costs the same single verification (against the dummy). After a correct sign-in a hash made with older Argon2id
-    /// parameters is replaced by one made with today's (`PasswordHasher::needs_rehash`).
-    pub fn authenticate_password(&self, user: &str, password: &str) -> Result<Principal> {
+    /// password and costs the same single verification (against the dummy). After a correct password, a hash made with older Argon2id
+    /// parameters is replaced by one made with today's (`PasswordHasher::needs_rehash`), unless it has changed meanwhile.
+    pub fn verify_password(&self, user: &str, password: &str) -> Result<PasswordProof> {
         let user = UserId::new(user);
         // A store failure is a backend error, not "no such account", and is returned as such. Beyond
         // that there is no early return: the account's absence must not shorten the work.
@@ -163,13 +209,19 @@ impl Authenticator {
                     if account.as_ref().is_some_and(|a| a.disabled.is_some()) {
                         return Err(AuthError::BadCredentials);
                     }
+                    let mut verified = hash.clone();
                     if self.password_hasher.needs_rehash(hash) {
-                        // The password is right and was hashed with older parameters: store a fresh hash. A failure to store it
-                        // is not a failed sign-in (the next one tries again).
+                        // The password is right and was hashed with older parameters: store a fresh hash over **that** one. A failure
+                        // to store it is not a failed sign-in (the next one tries again).
                         let fresh = self.password_hasher.hash(presented.as_str());
-                        let _ = self.accounts.set_password_hash(&user, fresh);
+                        if matches!(
+                            self.accounts.set_password_hash(&user, hash, fresh.clone()),
+                            Ok(true)
+                        ) {
+                            verified = fresh;
+                        }
                     }
-                    Ok(Principal::User(user))
+                    Ok(PasswordProof::new(user, verified))
                 } else {
                     Err(AuthError::BadCredentials)
                 }
@@ -184,8 +236,14 @@ impl Authenticator {
     }
 
     /// A verified OIDC identity → the **linked** local account → a `User` principal. No
-    /// auto-provisioning: an unlinked `(issuer, subject)` is refused like any bad credential.
+    /// auto-provisioning: an unlinked `(issuer, subject)` is refused like any bad credential. **It opens no session**: a sign-in is
+    /// [`Authenticator::sign_in_provider`].
     pub fn authenticate_oidc(&self, identity: &VerifiedIdentity) -> Result<Principal> {
+        let proof = self.verify_oidc(identity)?;
+        Ok(Principal::User(proof.user().clone()))
+    }
+
+    fn verify_oidc(&self, identity: &VerifiedIdentity) -> Result<ProviderProof> {
         let user = self
             .accounts
             .lookup_oidc(&identity.issuer, &identity.subject)?
@@ -195,7 +253,7 @@ impl Authenticator {
             // The provider has just proved who this is, so the person is told plainly (RFC 014 D-6): nothing is revealed to anyone else.
             return Err(AuthError::Disabled);
         }
-        Ok(Principal::User(user))
+        Ok(ProviderProof::new(user))
     }
 
     /// Whether `user` may act at all: `false` when the account is **disabled** (or the store cannot say: it fails closed). An account that

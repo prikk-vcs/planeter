@@ -1218,9 +1218,13 @@ async fn login_submit(
     // Password verification takes a permit from the auth gate and runs off the async workers. Every
     // verification does: an unknown account's dummy one too, so a refusal under load says nothing about
     // whether the account exists (IS-24, IS-31). A refused request is not a failed attempt.
+    // The one lifetime of a new session, from the session store (`PLANETER_SESSION_HOURS`): the expiry and the cookie use it both.
+    let ttl = authn::session_ttl_secs(&state);
     let (user, password) = (form.username.clone(), form.password.clone());
+    // One call verifies and opens the session, which is opened only for an account still as verified (IS-117).
     let verdict = authn::blocking_gated(&state, move |s| {
-        s.auth.authenticate_password(&user, &password)
+        s.auth
+            .sign_in_password(s.sessions, &user, &password, now, now + ttl)
     })
     .await;
     let verdict = match verdict {
@@ -1241,32 +1245,18 @@ async fn login_submit(
         }
     };
     match verdict {
-        Ok(Principal::User(user)) => {
+        Ok(session) => {
             state.login_throttle.record_success(&form.username);
             if let Some(k) = &ip_key {
                 state.ip_throttle.record_success(k);
             }
-            // The one lifetime of a new session, from the session store (`PLANETER_SESSION_HOURS`): the expiry and the cookie use it both.
-            let ttl = authn::session_ttl_secs(&state);
-            let created =
-                authn::blocking(&state, move |s| s.sessions.create(user, now, now + ttl)).await;
-            match created {
-                Ok(Ok(session)) => redirect(
-                    &state,
-                    way_back::destination(form_back),
-                    vec![set_cookie(SESSION_COOKIE, &session.id.0, ttl)],
-                ),
-                _ => notice(
-                    &state,
-                    &c,
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Notice::ServerError,
-                    Next::SignIn,
-                    vec![],
-                ),
-            }
+            redirect(
+                &state,
+                way_back::destination(form_back),
+                vec![set_cookie(SESSION_COOKIE, &session.id.0, ttl)],
+            )
         }
-        _ => {
+        Err(AuthError::BadCredentials) => {
             state.login_throttle.record_failure(&form.username, now);
             if let Some(k) = &ip_key {
                 state.ip_throttle.record_failure(k, now);
@@ -1287,6 +1277,15 @@ async fn login_submit(
                 &c,
             )
         }
+        // The server failed, not the password: nothing is counted against anybody.
+        Err(_) => notice(
+            &state,
+            &c,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Notice::ServerError,
+            Next::SignIn,
+            vec![],
+        ),
     }
 }
 
@@ -1524,15 +1523,15 @@ async fn oidc_callback(
             Ok(done) => done,
             Err(e) => return Some(Err(e)),
         };
-        Some(Ok(match s.auth.authenticate_oidc(&identity) {
-            Ok(Principal::User(user)) => s
-                .sessions
-                .create(user, now, now + ttl)
-                .map(|session| OidcSignIn::Session(session, after))
-                .map_err(|_| ()),
+        let signed_in = s
+            .auth
+            .sign_in_provider(s.sessions, &identity, now, now + ttl);
+        Some(Ok(match signed_in {
+            Ok(session) => Ok(OidcSignIn::Session(session, after)),
             // The provider proved who this is and the account is disabled: the person is told so (RFC 014 D-6).
             Err(AuthError::Disabled) => Ok(OidcSignIn::Disabled),
-            _ => Ok(OidcSignIn::Unlinked),
+            Err(AuthError::BadCredentials) => Ok(OidcSignIn::Unlinked),
+            Err(_) => Err(()),
         }))
     })
     .await;

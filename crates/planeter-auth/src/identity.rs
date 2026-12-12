@@ -101,15 +101,23 @@ pub type Result<T> = std::result::Result<T, AuthError>;
 pub trait AccountStore: Send + Sync {
     fn get(&self, user: &UserId) -> Result<Option<Account>>;
     fn upsert(&self, account: Account) -> Result<()>;
-    /// Replace an account's password hash with another made of **the same password** (the rehash after a sign-in with older parameters).
-    /// It changes nothing else: no event, no session ends. An account that does not exist is left as it is.
-    fn set_password_hash(&self, user: &UserId, hash: PasswordHash) -> Result<()>;
+    /// Replace an account's password hash `old` with `new`, made of **the same password** (the rehash after a sign-in with older
+    /// parameters), **only while the stored hash is still `old`** (IS-117): a password set meanwhile is not written over. `Ok(true)` when
+    /// it was replaced, `Ok(false)` when the hash is another one or there is no such account. It changes nothing else: no event, no session
+    /// ends.
+    fn set_password_hash(
+        &self,
+        user: &UserId,
+        old: &PasswordHash,
+        new: PasswordHash,
+    ) -> Result<bool>;
     /// Disable an account (RFC 014 D-6) and **end all its sessions in the same transaction** where the store holds them. `Ok(true)` when
     /// the account was disabled now, `Ok(false)` when there is no such account or it was disabled already (nothing changes then). The
     /// reason is made display-safe and cut at 200 characters.
     fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool>;
     /// Enable a disabled account again. `Ok(true)` when it was disabled and is not now; `Ok(false)` otherwise. A token it holds works
-    /// again until its own expiry; a session that ended stays ended.
+    /// again until its own expiry; a session that ended stays ended, and **a store that holds sessions ends any it still has of the
+    /// account, in the same transaction** (IS-117): none comes back.
     fn enable(&self, user: &UserId) -> Result<bool>;
     /// Link an OIDC `(issuer, subject)` to a local account (an administrative act; no auto-provisioning).
     fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()>;
@@ -178,13 +186,20 @@ impl AccountStore for InMemoryAccountStore {
             .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
     }
 
-    fn set_password_hash(&self, user: &UserId, hash: PasswordHash) -> Result<()> {
+    fn set_password_hash(
+        &self,
+        user: &UserId,
+        old: &PasswordHash,
+        new: PasswordHash,
+    ) -> Result<bool> {
         self.accounts
             .write()
-            .map(|mut m| {
-                if let Some(a) = m.get_mut(user) {
-                    a.password = Some(hash);
+            .map(|mut m| match m.get_mut(user) {
+                Some(a) if a.password.as_ref() == Some(old) => {
+                    a.password = Some(new);
+                    true
                 }
+                _ => false,
             })
             .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
     }

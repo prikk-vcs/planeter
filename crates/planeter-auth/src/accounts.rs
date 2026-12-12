@@ -22,10 +22,11 @@ use planeter_store::{RepoId, UserId};
 
 use crate::credential::{NewToken, TokenError, check_new_token};
 use crate::events::{AccountEvent, AccountEventKind, EventBy, EventDetail, insert_event};
-use crate::hashing::PasswordHasher;
 use crate::hashing::TokenHash;
+use crate::hashing::{PasswordHash, PasswordHasher};
 use crate::identity::AuthError;
 use crate::password::NormalizedPassword;
+use crate::proof::PasswordProof;
 use crate::sqlite::{handle_taken, immediate, insert_new_token, prepare};
 use crate::text::{escape_display, is_display_safe};
 
@@ -264,7 +265,8 @@ impl AccountService {
     }
 
     /// Set an account's password: **all its sessions end** (in the same transaction) and nothing else changes. `password_set` when the
-    /// operator or the provider did it, `password_changed` when the holder did.
+    /// operator or the provider did it, `password_changed` when the holder did. It asks nothing about the password that was there: it is
+    /// the operator's act. A person changes their own with [`AccountService::change_password`].
     pub fn set_password(
         &self,
         handle: &str,
@@ -272,22 +274,46 @@ impl AccountService {
         by: EventBy,
         now: u64,
     ) -> Result<(), AccountError> {
-        self.set_password_keeping(handle, password, by, now, None)
-            .map(|_| ())
+        match self.write_password(handle, password, by, now, None, None)? {
+            Some(_) => Ok(()),
+            None => Err(AccountError::NoSuchAccount),
+        }
     }
 
-    /// [`AccountService::set_password`], **keeping one sign-in**: with `keep` (the [`crate::SessionId::hash`] of the session that makes the
-    /// change) every session of the account **but that one** ends, in the same transaction; the person is not signed out of the page they are
-    /// on. The event carries how many ended (the kept one is not among them), and so does the answer. With `None` it is the operator's: all end.
-    pub fn set_password_keeping(
+    /// A person's change of **their own** password, **keeping one sign-in** (IS-117). It is made only while the account is active and its
+    /// stored hash is still the one `proof` says the current password was verified against: `Ok(None)`, and nothing changed, when it is
+    /// not (an operator has set another, the account is disabled or gone). With `keep` (the [`crate::SessionId::hash`] of the session
+    /// that makes the change) every session of the account **but that one** ends, in the same transaction; the person is not signed out
+    /// of the page they are on. The event carries how many ended (the kept one is not among them), and so does the answer.
+    pub fn change_password(
+        &self,
+        proof: &PasswordProof,
+        password: &NormalizedPassword,
+        now: u64,
+        keep: Option<&str>,
+    ) -> Result<Option<usize>, AccountError> {
+        self.write_password(
+            proof.user().as_str(),
+            password,
+            EventBy::SelfService,
+            now,
+            keep,
+            Some(proof.verified_hash()),
+        )
+    }
+
+    /// The one write of a password. With `only_over`, the account must be active and its hash still that one. `None`: no account matched,
+    /// and nothing was written.
+    fn write_password(
         &self,
         handle: &str,
         password: &NormalizedPassword,
         by: EventBy,
         now: u64,
         keep: Option<&str>,
-    ) -> Result<usize, AccountError> {
-        let count = std::cell::Cell::new(0usize);
+        only_over: Option<&PasswordHash>,
+    ) -> Result<Option<usize>, AccountError> {
+        let count = std::cell::Cell::new(None);
         let hash = self.hasher.hash(password.as_str()).0;
         let at = i64::try_from(now).unwrap_or(i64::MAX);
         let kind = if by == EventBy::SelfService {
@@ -296,12 +322,19 @@ impl AccountService {
             AccountEventKind::PasswordSet
         };
         self.txn(|conn| {
-            let changed = conn.execute(
-                "UPDATE accounts SET password_hash = ?2, password_changed_at = ?3 WHERE user = ?1",
-                params![handle, hash, at],
-            )?;
+            let changed = match only_over {
+                None => conn.execute(
+                    "UPDATE accounts SET password_hash = ?2, password_changed_at = ?3 WHERE user = ?1",
+                    params![handle, hash, at],
+                )?,
+                Some(old) => conn.execute(
+                    "UPDATE accounts SET password_hash = ?2, password_changed_at = ?3 \
+                     WHERE user = ?1 AND password_hash = ?4 AND disabled_at IS NULL",
+                    params![handle, hash, at, old.0],
+                )?,
+            };
             if changed == 0 {
-                return Ok(Some(AccountError::NoSuchAccount));
+                return Ok(None);
             }
             let ended = match keep {
                 None => conn.execute(
@@ -323,7 +356,7 @@ impl AccountService {
                     now,
                 ),
             )?;
-            count.set(ended);
+            count.set(Some(ended));
             Ok(None)
         })?;
         Ok(count.get())
@@ -552,6 +585,8 @@ impl AccountService {
             if changed == 0 {
                 return Ok(None);
             }
+            // No sign-in comes back with the account, one that slipped past the disable included (IS-117).
+            conn.execute("DELETE FROM login_sessions WHERE user = ?1", params![handle])?;
             insert_event(
                 conn,
                 &AccountEvent::new(handle, AccountEventKind::Enabled, by, "", now),

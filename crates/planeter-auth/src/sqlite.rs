@@ -18,6 +18,7 @@ use crate::credential::{
 use crate::events::EVENTS_SCHEMA;
 use crate::hashing::{PasswordHash, TokenHash};
 use crate::identity::{Account, AccountStore, AuthError, DisabledState, Result};
+use crate::proof::SignInProof;
 use crate::session::{
     SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionListing,
     SessionStore, random_handle, random_token, tokens_match,
@@ -631,20 +632,33 @@ impl AccountStore for SqliteAccountStore {
                 "UPDATE accounts SET disabled_at = NULL, disabled_reason = NULL WHERE user = ?1 AND disabled_at IS NOT NULL",
                 params![user.as_str()],
             )?;
+            if changed > 0 {
+                // No sign-in comes back with the account, one that slipped past the disable included (IS-117).
+                conn.execute(
+                    "DELETE FROM login_sessions WHERE user = ?1",
+                    params![user.as_str()],
+                )?;
+            }
             Ok(changed > 0)
         })
     }
 
-    fn set_password_hash(&self, user: &UserId, hash: PasswordHash) -> Result<()> {
-        self.db
+    fn set_password_hash(
+        &self,
+        user: &UserId,
+        old: &PasswordHash,
+        new: PasswordHash,
+    ) -> Result<bool> {
+        let changed = self
+            .db
             .lock()
             .map_err(be)?
             .execute(
-                "UPDATE accounts SET password_hash = ?2 WHERE user = ?1",
-                params![user.as_str(), hash.0],
+                "UPDATE accounts SET password_hash = ?3 WHERE user = ?1 AND password_hash = ?2",
+                params![user.as_str(), old.0, new.0],
             )
             .map_err(be)?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()> {
@@ -1123,13 +1137,24 @@ impl SqliteSessionStore {
     }
 }
 
-impl SessionStore for SqliteSessionStore {
-    fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session> {
+impl SqliteSessionStore {
+    /// Open a session for `user` in one `immediate` transaction, **if `allowed` says so inside it**: `None`, and nothing written, when
+    /// it does not.
+    fn open_session(
+        &self,
+        user: UserId,
+        now_unix: u64,
+        expires_at: u64,
+        allowed: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<bool>,
+    ) -> Result<Option<Session>> {
         let id = SessionId(random_token());
         let hash = id.hash();
         let now = i64::try_from(now_unix).unwrap_or(i64::MAX);
         let exp = i64::try_from(expires_at).unwrap_or(i64::MAX);
         let handle = immediate(&self.db, |conn| {
+            if !allowed(conn)? {
+                return Ok(None);
+            }
             // The tidying, in this transaction: a bounded number of the rows that expired (an index on `expires_at` finds them).
             conn.execute(
                 "DELETE FROM login_sessions WHERE rowid IN \
@@ -1160,19 +1185,56 @@ impl SessionStore for SqliteSessionStore {
                     params![hash, handle, user.as_str(), now, exp],
                 )?;
                 if done == 1 {
-                    return Ok(Some(handle));
+                    return Ok(Some(Some(handle)));
                 }
             }
-            Ok(None)
+            Ok(Some(None))
         })?;
+        let Some(handle) = handle else {
+            return Ok(None);
+        };
         let handle = handle.ok_or_else(|| be("no free session handle"))?;
-        Ok(Session {
+        Ok(Some(Session {
             id,
             handle,
             user,
             created_at: now_unix,
             expires_at,
             last_used_at: now_unix,
+        }))
+    }
+}
+
+impl SessionStore for SqliteSessionStore {
+    fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session> {
+        self.open_session(user, now_unix, expires_at, |_| Ok(true))?
+            .ok_or_else(|| be("no session was opened"))
+    }
+
+    fn create_for(
+        &self,
+        proof: &SignInProof,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Option<Session>> {
+        let user = proof.user().clone();
+        self.open_session(user, now_unix, expires_at, |conn| {
+            // In the transaction that inserts the session: what was verified is still so, or there is no session.
+            let row: Option<(Option<i64>, Option<String>)> = conn
+                .query_row(
+                    "SELECT disabled_at, password_hash FROM accounts WHERE user = ?1",
+                    params![proof.user().as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            Ok(match (row, proof) {
+                (Some((None, stored)), SignInProof::Password(p)) => {
+                    stored.as_deref() == Some(p.verified_hash().0.as_str())
+                }
+                (Some((None, _)), SignInProof::Provider(_)) => true,
+                // disabled, or gone
+                _ => false,
+            })
         })
     }
 
