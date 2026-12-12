@@ -30,6 +30,12 @@
 //! length in the result of [`DeliveryService::confirm`]), and a kill inside it is recovered (the second rename is completed from the
 //! delivery's directory). Replacing the private function `exchange` by `renameat2` removes the window and nothing else.
 //!
+//! # What is removed, and when
+//!
+//! A delivery's directory can hold `previous`, the repository as it was. **Only a completed install removes it.** Every other removal
+//! refuses a directory that holds one, and follows only the caller's own successful change of the delivery's state; an error from a
+//! store is never read as *there is nothing there*.
+//!
 //! # What this module never does
 //!
 //! It signs nothing (no `seal`, no `merge`, no `branch close`, no `--allow-non-fast-forward`: a source test holds this), takes no
@@ -415,6 +421,18 @@ fn sync_dir(dir: &Path) {
     }
 }
 
+/// How an exchange failed. The two are told apart because only one of them may remove anything.
+enum ExchangeFailed {
+    /// The first rename failed, or the second failed and the live directory was put back: the repository is as it was.
+    NothingMoved(std::io::Error),
+    /// The second rename failed **and so did the put-back**: nothing is at the live path, and `previous` is the only copy of the
+    /// repository.
+    InWindow {
+        put: std::io::Error,
+        back: std::io::Error,
+    },
+}
+
 /// Put `stage` in the place of `live`, the live directory ending in `previous`. **Two ordinary renames** (see the module documentation);
 /// `between` is a test hook called in the window. A failure of the second rename puts the live directory back.
 fn exchange(
@@ -422,13 +440,15 @@ fn exchange(
     stage: &Path,
     previous: &Path,
     between: &dyn Fn(),
-) -> std::io::Result<Duration> {
+) -> Result<Duration, ExchangeFailed> {
     let started = Instant::now();
-    fs::rename(live, previous)?;
+    fs::rename(live, previous).map_err(ExchangeFailed::NothingMoved)?;
     between();
-    if let Err(e) = fs::rename(stage, live) {
-        let _ = fs::rename(previous, live);
-        return Err(e);
+    if let Err(put) = fs::rename(stage, live) {
+        return Err(match fs::rename(previous, live) {
+            Ok(()) => ExchangeFailed::NothingMoved(put),
+            Err(back) => ExchangeFailed::InWindow { put, back },
+        });
     }
     let window = started.elapsed();
     if let Some(parent) = live.parent() {
@@ -461,6 +481,43 @@ fn remove_tree(path: &Path) -> std::io::Result<bool> {
         Ok(m) if m.file_type().is_symlink() => fs::remove_file(path).map(|()| true),
         Ok(m) if m.is_dir() => fs::remove_dir_all(path).map(|()| true),
         Ok(_) => Err(std::io::Error::other("not a directory")),
+    }
+}
+
+/// Why a delivery's directory was not removed.
+enum Kept {
+    /// It holds a previous generation of the repository, or whether it does could not be seen.
+    Previous(Option<std::io::Error>),
+    /// Removing it failed.
+    Failed(std::io::Error),
+}
+
+/// **The one way a delivery's directory is removed** (IS-116), the completed install apart: it refuses a directory that holds
+/// `previous`, the repository as it was, and one of which it cannot tell. `previous` may be what an administrator needs after a
+/// failed install, and after a failed put-back it is the only copy of the live repository.
+fn remove_unless_previous(dir: &Path) -> Result<bool, Kept> {
+    match fs::symlink_metadata(dir.join(PREVIOUS_DIR)) {
+        Ok(_) => Err(Kept::Previous(None)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            remove_tree(dir).map_err(Kept::Failed)
+        }
+        Err(e) => Err(Kept::Previous(Some(e))),
+    }
+}
+
+/// [`remove_unless_previous`] for a caller that has nothing more to do about it than to say why the directory stays.
+fn discard_dir(id: &str, dir: &Path) {
+    match remove_unless_previous(dir) {
+        Ok(_) => {}
+        Err(Kept::Previous(None)) => eprintln!(
+            "planeter: delivery {id}: its directory keeps a previous generation of the repository; left for an administrator"
+        ),
+        Err(Kept::Previous(Some(e))) => eprintln!(
+            "planeter: delivery {id}: cannot see whether its directory holds a previous generation of the repository ({e}); left as it is"
+        ),
+        Err(Kept::Failed(e)) => eprintln!(
+            "planeter: delivery {id}: cannot remove its directory: {e}; the next start removes it"
+        ),
     }
 }
 
@@ -695,13 +752,24 @@ impl DeliveryService {
         }
     }
 
+    /// Remove the delivery's directory **after this caller's own change of its state succeeded** (IS-116): a caller whose change did
+    /// not succeed read an old state, and the directory is another's to keep or remove.
     fn discard(&self, id: &str) {
+        if !delivery_id_ok(id) {
+            return;
+        }
+        discard_dir(id, &self.dir_of(id));
+    }
+
+    /// Remove the directory of a **completed** install, its previous generation included. **The one removal of a `previous`, with
+    /// one caller**: the step that has just moved the delivery to `done`.
+    fn discard_completed(&self, id: &str) {
         if !delivery_id_ok(id) {
             return;
         }
         if let Err(e) = remove_tree(&self.dir_of(id)) {
             eprintln!(
-                "planeter: delivery {id}: cannot remove its directory: {e}; the next start removes it"
+                "planeter: delivery {id}: cannot remove its directory: {e}; it is left for an administrator"
             );
         }
     }
@@ -956,7 +1024,7 @@ impl DeliveryService {
             }
             Err(fail) => {
                 let word = fail.word();
-                let _ = self.advance(
+                self.advance(
                     &id,
                     DeliveryState::Staged,
                     DeliveryState::Failed,
@@ -964,7 +1032,7 @@ impl DeliveryService {
                         reason: Some(word.to_owned()),
                         ..DeliveryUpdate::default()
                     },
-                );
+                )?;
                 guard.armed = false;
                 self.discard(&id);
                 self.metrics.delivery("failed");
@@ -1342,12 +1410,12 @@ impl DeliveryService {
             .saturating_add(self.config.stage_ttl.as_secs())
             <= self.now()
         {
-            let _ = self.advance(
+            self.advance(
                 delivery_id,
                 DeliveryState::Reported,
                 DeliveryState::Expired,
                 DeliveryUpdate::default(),
-            );
+            )?;
             self.discard(delivery_id);
             self.metrics.delivery("expired");
             return Err(DeliveryError::Expired);
@@ -1375,6 +1443,16 @@ impl DeliveryService {
             }
             Err(e) => return Err(unavailable("cannot take the write lease", e)),
         };
+        // The row once more, under the lease: a confirmation that held the lease before this one has said what became of the delivery.
+        // (A cancellation or the expiry takes no lease: each change of state below is conditional for that.)
+        let row = self
+            .deliveries
+            .get(delivery_id)
+            .map_err(|e| unavailable("cannot read the delivery", e))?
+            .ok_or(DeliveryError::NotFound)?;
+        if row.state != DeliveryState::Reported {
+            return Err(DeliveryError::NotConfirmable(row.state));
+        }
         let dir = self.dir_of(delivery_id);
         // Re-check under the lease: the live tip is the one the report saw, the staged archive is the one that was checked, and the
         // rule still holds. Nothing has been touched yet: a failure here is `failed` and the live repository is as it was.
@@ -1424,7 +1502,7 @@ impl DeliveryService {
             }
         })();
         if let Err(word) = recheck {
-            let _ = self.advance(
+            self.advance(
                 delivery_id,
                 DeliveryState::Reported,
                 DeliveryState::Failed,
@@ -1432,7 +1510,7 @@ impl DeliveryService {
                     reason: Some(word.clone()),
                     ..DeliveryUpdate::default()
                 },
-            );
+            )?;
             self.discard(delivery_id);
             self.metrics.delivery("failed");
             eprintln!("planeter: delivery {delivery_id}: failed at the re-check ({word})");
@@ -1450,24 +1528,38 @@ impl DeliveryService {
         self.at("after_intent");
         self.at("before_exchange");
         let live = &record.path;
-        let window = exchange(live, &dir.join(STAGE_DIR), &dir.join(PREVIOUS_DIR), &|| {
+        let window = match exchange(live, &dir.join(STAGE_DIR), &dir.join(PREVIOUS_DIR), &|| {
             self.at("between_renames")
-        })
-        .map_err(|e| {
-            // Nothing was exchanged (the first rename failed, or was put back): the confirmation is abandoned, the stage discarded.
-            let _ = self.advance(
-                delivery_id,
-                DeliveryState::Confirmed,
-                DeliveryState::Failed,
-                DeliveryUpdate {
-                    reason: Some("exchange_failed".to_owned()),
-                    ..DeliveryUpdate::default()
-                },
-            );
-            self.discard(delivery_id);
-            self.metrics.delivery("failed");
-            unavailable("cannot put the stage in the repository's place", e)
-        })?;
+        }) {
+            Ok(window) => window,
+            Err(ExchangeFailed::NothingMoved(e)) => {
+                // Nothing was exchanged (the first rename failed, or was put back): the confirmation is abandoned, the stage discarded.
+                self.advance(
+                    delivery_id,
+                    DeliveryState::Confirmed,
+                    DeliveryState::Failed,
+                    DeliveryUpdate {
+                        reason: Some("exchange_failed".to_owned()),
+                        ..DeliveryUpdate::default()
+                    },
+                )?;
+                self.discard(delivery_id);
+                self.metrics.delivery("failed");
+                return Err(unavailable(
+                    "cannot put the stage in the repository's place",
+                    e,
+                ));
+            }
+            Err(ExchangeFailed::InWindow { put, back }) => {
+                // Nothing is at the live path: the state stays `confirmed`, both directories stay, and the next start finishes.
+                return Err(self.stop(
+                    record,
+                    delivery_id,
+                    "cannot put the stage in the repository's place, nor the repository back",
+                    format!("{put}; {back}"),
+                ));
+            }
+        };
         self.metrics.delivery("exchange_window");
         self.at("after_exchange");
         let row = self.advance(
@@ -1561,7 +1653,7 @@ impl DeliveryService {
             DeliveryUpdate::default(),
         )?;
         // Previous generation and stage go; the cache entry goes.
-        self.discard(&id);
+        self.discard_completed(&id);
         self.export.forget_listing(&record.repo_id);
         self.metrics.delivery("done");
         eprintln!(
@@ -1571,9 +1663,13 @@ impl DeliveryService {
     }
 
     fn flag(&self, record: &RepositoryRecord) {
+        self.flag_id(&record.repo_id);
+    }
+
+    fn flag_id(&self, repo_id: &RepoId) {
         if let Err(e) = self
             .changes
-            .set_needs_recovery(&record.repo_id, FLAG_REASON, self.now())
+            .set_needs_recovery(repo_id, FLAG_REASON, self.now())
         {
             eprintln!("planeter: delivery: cannot flag the repository: {e}");
         }
@@ -1704,18 +1800,36 @@ impl DeliveryService {
         };
         for row in rows {
             let id = row.delivery_id.clone();
-            let Ok(Some(record)) = self.hosting.record(&row.repo_id) else {
-                let _ = self.advance(
-                    &id,
-                    row.state,
-                    DeliveryState::Failed,
-                    DeliveryUpdate {
-                        reason: Some("repository_gone".to_owned()),
-                        ..DeliveryUpdate::default()
-                    },
-                );
-                self.discard(&id);
-                continue;
+            let record = match self.hosting.record(&row.repo_id) {
+                Ok(Some(record)) => record,
+                Ok(None) => {
+                    if self
+                        .advance(
+                            &id,
+                            row.state,
+                            DeliveryState::Failed,
+                            DeliveryUpdate {
+                                reason: Some("repository_gone".to_owned()),
+                                ..DeliveryUpdate::default()
+                            },
+                        )
+                        .is_ok()
+                    {
+                        self.discard(&id);
+                    }
+                    continue;
+                }
+                // **An error is not an absence** (IS-116): the row and its directory stay for a start that can read.
+                Err(e) => {
+                    eprintln!(
+                        "planeter: delivery {id}: start-up: cannot read the repository's record: {e}; left as it is"
+                    );
+                    if !matches!(row.state, DeliveryState::Staged | DeliveryState::Reported) {
+                        self.flag_id(&row.repo_id);
+                    }
+                    out.left.push(id);
+                    continue;
+                }
             };
             match row.state {
                 DeliveryState::Staged | DeliveryState::Reported => {
@@ -1895,32 +2009,32 @@ impl DeliveryService {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return;
         };
-        let owned: BTreeSet<String> = self
-            .deliveries
-            .non_final()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|r| r.delivery_id)
-            .collect();
+        // A listing that fails is not an empty one: without it no directory is known to be nobody's.
+        let owned: BTreeSet<String> = match self.deliveries.non_final() {
+            Ok(rows) => rows.into_iter().map(|r| r.delivery_id).collect(),
+            Err(e) => {
+                eprintln!(
+                    "planeter: delivery: start-up: cannot list the deliveries: {e}; no directory is removed"
+                );
+                return;
+            }
+        };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if !delivery_id_ok(&name) || owned.contains(&name) {
                 continue;
             }
-            if e.path().join(PREVIOUS_DIR).exists() {
-                eprintln!(
-                    "planeter: delivery {name}: start-up: the directory keeps a previous generation of a failed install; left for an administrator"
-                );
-                continue;
-            }
-            match remove_tree(&e.path()) {
+            match remove_unless_previous(&e.path()) {
                 Ok(_) => {
                     eprintln!(
                         "planeter: delivery {name}: start-up: removed a directory no delivery owns"
                     );
                     out.swept.push(name);
                 }
-                Err(err) => {
+                Err(Kept::Previous(None)) => eprintln!(
+                    "planeter: delivery {name}: start-up: the directory keeps a previous generation of a failed install; left for an administrator"
+                ),
+                Err(Kept::Previous(Some(err)) | Kept::Failed(err)) => {
                     eprintln!("planeter: delivery {name}: start-up: cannot remove it: {err}")
                 }
             }
@@ -1964,20 +2078,21 @@ struct DeliveryGuard {
 
 impl Drop for DeliveryGuard {
     fn drop(&mut self) {
-        if self.armed {
-            let _ = self.store.advance(
-                &self.id,
-                DeliveryState::Staged,
-                DeliveryState::Abandoned,
-                DeliveryUpdate::default(),
-                (self.now)(),
-            );
-            if let Err(e) = remove_tree(&self.dir) {
-                eprintln!(
-                    "planeter: delivery {}: could not remove its directory: {e}; the next start removes it",
-                    self.id
-                );
-            }
+        // The directory goes only when this guard's own change of the state succeeded; otherwise it is left for whoever changed it,
+        // and for the next start's sweep.
+        if self.armed
+            && matches!(
+                self.store.advance(
+                    &self.id,
+                    DeliveryState::Staged,
+                    DeliveryState::Abandoned,
+                    DeliveryUpdate::default(),
+                    (self.now)(),
+                ),
+                Ok(Ok(_))
+            )
+        {
+            discard_dir(&self.id, &self.dir);
         }
     }
 }
@@ -2064,6 +2179,40 @@ impl Uploaded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// IS-116, D-1: a directory with a previous generation stays, and so does one of which that cannot be seen.
+    #[test]
+    fn a_directory_that_holds_or_may_hold_a_previous_generation_is_not_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("planeter-delivery-kept-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (with, without, shut) = (root.join("with"), root.join("without"), root.join("shut"));
+        fs::create_dir_all(with.join(PREVIOUS_DIR)).unwrap();
+        fs::create_dir_all(without.join(STAGE_DIR)).unwrap();
+        fs::create_dir_all(shut.join(PREVIOUS_DIR)).unwrap();
+
+        assert!(matches!(
+            remove_unless_previous(&with),
+            Err(Kept::Previous(None))
+        ));
+        assert!(with.join(PREVIOUS_DIR).is_dir());
+        assert!(matches!(remove_unless_previous(&without), Ok(true)));
+        assert!(!without.exists());
+        assert!(matches!(remove_unless_previous(&without), Ok(false)));
+
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+        // a user who can read it anyway (root) cannot make the case
+        if fs::read_dir(&shut).is_err() {
+            assert!(matches!(
+                remove_unless_previous(&shut),
+                Err(Kept::Previous(Some(_)))
+            ));
+        }
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(shut.join(PREVIOUS_DIR).is_dir());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     /// A stand-in `prikk` whose `log` answers over a history of `blocks` blocks (tip first), honouring `--limit`.
     fn standin(name: &str, blocks: u64) -> PathBuf {
