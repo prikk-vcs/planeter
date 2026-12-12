@@ -3,9 +3,9 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.12.2] — unreleased until tagged — nothing is removed or granted on a stale answer
+## [0.12.2] — 2026-12-12 — nothing is removed or granted on a stale answer
 
-0.12.2 is **a patch release**: **this fixes a fault that can destroy the kept or only copy of a repository after a delivery, and one that lets a sign-in survive a password change or a disable; upgrade.** No feature, no change of the database's tables or of the settings; no new field, code or message of `/api`, though a delivery stopped in the middle of its exchange now says that it needs recovery; and the prikk floor stays **0.63.0**.
+0.12.2 is **a patch release**: **this fixes a fault that can destroy the kept or only copy of a repository after a delivery, and one that lets a sign-in survive a password change or a disable; upgrade.** No feature, no change of the database's tables or of the settings; no new field, code or message of `/api`, though a delivery stopped in the middle of its exchange now says that it needs recovery; and the prikk floor stays **0.63.0**. No message is new or changed, so the Japanese reading of 2026-12-08 stands for all 1,194 ([`docs/messages-and-languages.md`](docs/messages-and-languages.md)).
 
 ### Before you upgrade
 
