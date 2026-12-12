@@ -1523,9 +1523,8 @@ async fn oidc_callback(
             Ok(done) => done,
             Err(e) => return Some(Err(e)),
         };
-        let signed_in = s
-            .auth
-            .sign_in_provider(s.sessions, &identity, now, now + ttl);
+        let until = now + ttl;
+        let signed_in = s.auth.sign_in_provider(s.sessions, &identity, now, until);
         Some(Ok(match signed_in {
             Ok(session) => Ok(OidcSignIn::Session(session, after)),
             // The provider proved who this is and the account is disabled: the person is told so (RFC 014 D-6).
