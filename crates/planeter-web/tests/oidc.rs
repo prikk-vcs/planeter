@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
@@ -13,14 +14,16 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcProvider,
+    Account, AccountStore, AuthError, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
+    InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcProvider, PasswordHash, SessionStore,
+    SqliteAccountStore, SqliteSessionStore,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
+    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
+    UserId,
 };
 use planeter_web::{AppState, ContentOrigin, router};
 
@@ -434,4 +437,86 @@ async fn an_identity_with_no_account_is_told_it_is_not_linked_in_the_same_plain_
         ja.contains("このシングルサインオンの ID は、planeter のアカウントに連携されていません。このサーバーを運用している人に問い合わせてください。"),
         "{ja}"
     );
+}
+
+/// An account store that disables the account **after** it has been read once: the provider's answer has been checked against an active
+/// account, and the disable lands before the session is made.
+struct DisablesAfterRead {
+    inner: SqliteAccountStore,
+    armed: AtomicBool,
+}
+
+impl AccountStore for DisablesAfterRead {
+    fn get(&self, user: &UserId) -> Result<Option<Account>, AuthError> {
+        let read = self.inner.get(user)?;
+        if self.armed.swap(false, Ordering::SeqCst) {
+            assert!(self.inner.disable(user, "left the project", 1)?);
+        }
+        Ok(read)
+    }
+    fn upsert(&self, account: Account) -> Result<(), AuthError> {
+        self.inner.upsert(account)
+    }
+    fn set_password_hash(&self, user: &UserId, hash: PasswordHash) -> Result<(), AuthError> {
+        self.inner.set_password_hash(user, hash)
+    }
+    fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool, AuthError> {
+        self.inner.disable(user, reason, at)
+    }
+    fn enable(&self, user: &UserId) -> Result<bool, AuthError> {
+        self.inner.enable(user)
+    }
+    fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<(), AuthError> {
+        self.inner.link_oidc(issuer, subject, user)
+    }
+    fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>, AuthError> {
+        self.inner.lookup_oidc(issuer, subject)
+    }
+}
+
+/// IS-117: a disable between the provider's answer and the session leaves no session (and none after `enable`).
+#[tokio::test]
+async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_session() {
+    let (mut state, fetcher) = app("web-oidc-stale");
+    let db = SqliteDb::open_in_memory().unwrap();
+    let inner = SqliteAccountStore::new(db.clone()).unwrap();
+    inner
+        .upsert(Account::local("alice", "Alice", None))
+        .unwrap();
+    inner
+        .link_oidc(ISSUER, "user-42", UserId::new("alice"))
+        .unwrap();
+    let accounts = Arc::new(DisablesAfterRead {
+        inner,
+        armed: AtomicBool::new(true),
+    });
+    let sessions = Arc::new(SqliteSessionStore::new(db).unwrap());
+    let hasher = Arc::new(InsecureStubHasher);
+    state.auth = Arc::new(Authenticator::new(
+        accounts.clone(),
+        Arc::new(InMemoryCredentialStore::new()),
+        hasher.clone(),
+        hasher,
+    ));
+    state.sessions = sessions.clone();
+    let r = router(state);
+
+    let (status, cookies, body) = verified_callback(&r, &fetcher, "user-42", "en").await;
+    assert!(!accounts.armed.load(Ordering::SeqCst), "the disable ran");
+    let alice = UserId::new("alice");
+    assert!(
+        sessions.list(&alice, 1_000_000).unwrap().is_empty(),
+        "no session: {status}"
+    );
+    assert!(
+        !cookies.iter().any(|c| c == "planeter_session"),
+        "{cookies:?}"
+    );
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        body.contains("This account has been disabled. Ask the person who runs this server."),
+        "{body}"
+    );
+    assert!(accounts.enable(&alice).unwrap());
+    assert!(sessions.list(&alice, 1_000_000).unwrap().is_empty());
 }

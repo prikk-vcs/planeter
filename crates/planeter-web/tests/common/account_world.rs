@@ -55,22 +55,27 @@ pub fn token_secret(user: &str, scope: &str) -> String {
 }
 
 pub fn world(name: &str) -> World {
-    build(name, true)
+    build(name, true, Arc::new(Plain))
 }
 
 /// The same server with **local passwords off** (`PLANETER_LOCAL_PASSWORDS=off`): a password is kept and cannot sign anyone in.
 pub fn world_passwords_off(name: &str) -> World {
-    build(name, false)
+    build(name, false, Arc::new(Plain))
 }
 
-fn build(name: &str, local_passwords: bool) -> World {
+/// [`world`] with a hasher of the test's own, used by the sign-in and by the account service (the stale-answer tests put a second act
+/// inside its `verify`).
+pub fn world_with_hasher(name: &str, hasher: Arc<dyn PasswordHasher>) -> World {
+    build(name, true, hasher)
+}
+
+fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> World {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let _ = NEXT.fetch_add(1, Ordering::Relaxed);
     let db = SqliteDb::open_in_memory().unwrap();
     let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
     let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
     let sessions = Arc::new(SqliteSessionStore::new(db.clone()).unwrap());
-    let hasher = Arc::new(Plain);
     for user in ["alice", "bob"] {
         accounts
             .upsert(Account::local(

@@ -949,6 +949,36 @@ mod tests {
     use planeter_core::Principal;
     use std::sync::Arc;
 
+    /// IS-120 (a): a `COMMIT` that fails leaves no transaction open on the shared connection (the next write would otherwise fail, and
+    /// every one after it). A deferred foreign key is checked at `COMMIT`, so it fails there and nowhere earlier.
+    #[test]
+    fn a_failed_commit_leaves_no_transaction_open() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 CREATE TABLE parent (id INTEGER PRIMARY KEY);
+                 CREATE TABLE child (p INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED);",
+            )
+            .unwrap();
+        let failed = immediate(&db, |conn| {
+            conn.execute("INSERT INTO child VALUES (7)", []).map(|_| ())
+        });
+        assert!(failed.is_err(), "the COMMIT was to fail: {failed:?}");
+        immediate(&db, |conn| {
+            conn.execute("INSERT INTO parent VALUES (1)", [])
+                .map(|_| ())
+        })
+        .expect("the next transaction works");
+        let conn = db.lock().unwrap();
+        assert!(conn.is_autocommit());
+        let children: i64 = conn
+            .query_row("SELECT COUNT(*) FROM child", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(children, 0, "the failed write is gone");
+    }
+
     #[test]
     fn accounts_and_credentials_round_trip_on_sqlite() {
         let db = SqliteDb::open_in_memory().unwrap();

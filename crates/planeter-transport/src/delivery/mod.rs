@@ -643,8 +643,8 @@ impl DeliveryService {
         self
     }
 
-    /// Test seam: a function called with the name of each point of an install (`after_report`, `after_intent`, `before_exchange`,
-    /// `between_renames`, `after_exchange`, `exchanged`, `reaccept_first`, `reaccept_middle`, `reaccept_last`, `before_done`) and of the stage
+    /// Test seam: a function called with the name of each point of an install (`after_report`, `confirm_read`, `after_intent`,
+    /// `before_exchange`, `between_renames`, `after_exchange`, `exchanged`, `reaccept_first`, `reaccept_middle`, `reaccept_last`, `before_done`) and of the stage
     /// (`stage_before_import`).
     #[doc(hidden)]
     #[must_use]
@@ -1325,6 +1325,8 @@ impl DeliveryService {
         if row.state != DeliveryState::Reported {
             return Err(DeliveryError::NotConfirmable(row.state));
         }
+        // What was just read is already old: everything below acts only on an answer it asks for again.
+        self.at("confirm_read");
         let report: Report = row
             .report_json
             .as_deref()
