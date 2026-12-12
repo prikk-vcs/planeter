@@ -338,7 +338,7 @@ pub struct DeliveryView {
     pub created_at: u64,
     pub updated_at: u64,
     pub expires_at: u64,
-    /// The install stopped after its exchange and waits to be finished (the repository is flagged `delivery_unfinished`).
+    /// The install stopped in or after its exchange and waits to be finished (the repository is flagged `delivery_unfinished`).
     pub needs_recovery: bool,
 }
 
@@ -1308,9 +1308,10 @@ impl DeliveryService {
             .report_json
             .as_deref()
             .and_then(|j| serde_json::from_str::<Report>(j).ok());
+        // `confirmed` too: an exchange stopped in its window changes no state, and a healthy one flags nothing.
         let unfinished = matches!(
             row.state,
-            DeliveryState::Exchanged | DeliveryState::Reaccepting
+            DeliveryState::Confirmed | DeliveryState::Exchanged | DeliveryState::Reaccepting
         ) && self
             .changes
             .repo_flags(&row.repo_id)

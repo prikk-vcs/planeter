@@ -220,6 +220,11 @@ fn when_neither_rename_works_nothing_is_removed_and_the_next_start_completes() {
             .unwrap()
             .needs_recovery
     );
+    let view = s.delivery.view(&alice(), &id).unwrap();
+    assert!(
+        view.needs_recovery,
+        "the delivery says it needs recovery: {view:?}"
+    );
 
     // The obstacle is taken away; a restart completes the delivery from its intent.
     fs::remove_dir_all(&s.record.path).unwrap();
