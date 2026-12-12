@@ -3,6 +3,41 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
+## [0.12.2] — unreleased until tagged — nothing is removed or granted on a stale answer
+
+0.12.2 is **a patch release**: **this fixes a fault that can destroy the kept or only copy of a repository after a delivery, and one that lets a sign-in survive a password change or a disable; upgrade.** No feature, no change of the database's tables, of the settings or of what `/api` answers, no new message, and the prikk floor stays **0.63.0**.
+
+### Before you upgrade
+
+**Nothing you must do.**
+
+### After you upgrade
+
+- **If you changed a password because someone else may have known it, end the other sign-ins once more**: the person on their sign-ins page (`/account/sessions`), or the operator by setting the password again (`planeter operator account set-password`). A sign-in made in the gap before the upgrade is still live, and the upgrade does not end it.
+
+### Fixed
+
+- **A second confirmation of a delivery could delete the previous generation of the repository** (since 0.8.0). After a first confirmation that exchanged the repositories and then stopped or failed, `previous` (the repository as it was) is kept for an administrator; confirming the same delivery again, a double submit included, removed it. Two rarer ways are closed with it: if the stage could not take the repository's place **and** the repository could not be put back, the only copy of the repository was removed; and a database error while the server started was read as "the repository is gone", which after a kill in the middle of an exchange removed both the repository and the stage. **Now only a completed delivery removes a previous generation**, a delivery's files are removed only by whoever changed its state, and an error is not read as an absence ([`docs/deliveries.md`](docs/deliveries.md), "Recovery").
+- **A sign-in in progress survived a password change or a disable.** The password was verified and the session made in two steps, so a password set or a disable in between did not stop it; someone who knew the old password and signed in over and over was nearly always in that gap. After a disable, such a session came back with `account enable`. Now the session is made only for an account that is still as it was verified, in one transaction, and `enable` leaves no sign-in at all.
+- **A change of one's own password could write over the operator's reset** made at the same moment. It now changes the password only while the one you typed as current is still the account's; otherwise the page says the current password is not right.
+- **A sign-in while the database cannot be read is now the server-error page**, not "the username or password was not correct", and is not counted against the sign-in throttle.
+- **A `COMMIT` that failed (a full disk, for one) left the accounts' database connection inside a transaction**, so that every later write failed until a restart. It is rolled back.
+
+### If you build on the `planeter-*` crates
+
+`planeter-auth` changed public items in breaking ways:
+
+- `SessionStore` has a new required method, `create_for(&SignInProof, now, expires_at)`; `create` remains, for tests.
+- `AccountStore::set_password_hash` takes the old hash and the new one, and returns whether it replaced it.
+- `AccountService::set_password_keeping` is gone; `change_password(&PasswordProof, new, now, keep)` replaces it, and `set_password` is unchanged.
+- New: `Authenticator::sign_in_password`, `sign_in_provider` and `verify_password`; the types `PasswordProof`, `ProviderProof` and `SignInProof`.
+
+### What is not done
+
+- **A proposal's records can still race** (IS-118): a revision can be recorded on a proposal that has just been closed or landed, two pushes to one proposal at once can flag the repository, and a review decision can land on a closed proposal.
+- **Limits can be exceeded by one for each request made at the same moment** (IS-119: the creation quota, the proposal quotas, the review rate limits).
+- **Three smaller things at the database's edge remain** (IS-120 b to d): a server and an operator command opening an old database file at the same moment can make one of them fail (run it again); on a database from 0.9.0 or earlier, "nothing was changed" after too little free room is exact for the account tables only; and a rewrite of the database file that failed under 0.12.0 is not tried again, so old sign-in values, which no longer sign anyone in, can remain in the file's free pages.
+
 ## [0.12.1] — 2026-12-08 — a link from another site arrives signed in; the first start checks the disk; small corrections
 
 0.12.1 is **a patch release**: no feature, no change of the database's tables, of the settings or of what `/api` answers, and the prikk floor stays **0.63.0**. The 18 Japanese messages that are new or changed were read on 2026-12-08 by the project's architect (an AI assistant, not a native speaker), on the owner's delegation; four were corrected ([`docs/messages-and-languages.md`](docs/messages-and-languages.md)).
