@@ -23,7 +23,7 @@ members = [
 
 # Shared metadata every crate inherits (RFC 001; ROADMAP: v0.x, MSRV 1.89.0, proved by the `msrv` job, Rust 2024).
 [workspace.package]
-version = "0.12.1"
+version = "0.12.2"
 edition = "2024"
 rust-version = "1.89.0"
 license = "Apache-2.0"
@@ -37,16 +37,16 @@ readme = "README.md"
 #
 # A release changes the version in two places of this file and nowhere else: `[workspace.package] version`, and the internal entries below.
 [workspace.dependencies]
-planeter-auth = { path = "crates/planeter-auth", version = "0.12.1" }
-planeter-ci = { path = "crates/planeter-ci", version = "0.12.1" }
-planeter-client = { path = "crates/planeter-client", version = "0.12.1" }
-planeter-core = { path = "crates/planeter-core", version = "0.12.1" }
-planeter-i18n = { path = "crates/planeter-i18n", version = "0.12.1" }
-planeter-prikk = { path = "crates/planeter-prikk", version = "0.12.1" }
-planeter-registry = { path = "crates/planeter-registry", version = "0.12.1" }
-planeter-store = { path = "crates/planeter-store", version = "0.12.1" }
-planeter-transport = { path = "crates/planeter-transport", version = "0.12.1" }
-planeter-web = { path = "crates/planeter-web", version = "0.12.1" }
+planeter-auth = { path = "crates/planeter-auth", version = "0.12.2" }
+planeter-ci = { path = "crates/planeter-ci", version = "0.12.2" }
+planeter-client = { path = "crates/planeter-client", version = "0.12.2" }
+planeter-core = { path = "crates/planeter-core", version = "0.12.2" }
+planeter-i18n = { path = "crates/planeter-i18n", version = "0.12.2" }
+planeter-prikk = { path = "crates/planeter-prikk", version = "0.12.2" }
+planeter-registry = { path = "crates/planeter-registry", version = "0.12.2" }
+planeter-store = { path = "crates/planeter-store", version = "0.12.2" }
+planeter-transport = { path = "crates/planeter-transport", version = "0.12.2" }
+planeter-web = { path = "crates/planeter-web", version = "0.12.2" }
 
 ammonia = "4"
 argon2 = "0.5"
