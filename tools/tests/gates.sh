@@ -347,7 +347,7 @@ pk_run() {
 }
 out=$(pk_run); rc=$?
 check "package-keys on clean packages: exit 0" "0" "$rc"
-contains "...says how many files and which crates it looked at" "looked at 11 files of: planeter-i18n" "$out"
+contains "...says how many files and which crates it looked at" "looked at 12 files of: planeter-i18n" "$out"
 contains "...and that there is none" "no private key in any package" "$out"
 printf 'src/lib.rs\ntests/fixtures/leaf.pem\n' > "$pk/lists/planeter-auth"
 out=$(pk_run); rc=$?
