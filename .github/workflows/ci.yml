@@ -119,6 +119,7 @@ jobs:
           python3 -I tools/upgrade-look/upgrade_look.py --self-test
           python3 -I tools/upgrade-look/fetch.py --self-test
           python3 -I tools/pages-look/pages_look.py --self-test
+          python3 -I tools/equality-look/equality_look.py --self-test
           python3 -I tools/pages-look/pages_look.py "$RUNNER_TEMP/pages-look" "$RUNNER_TEMP/pages-look-out" --binary target/debug/planeter --chromium google-chrome
 
       # IS-111 (0.12.1): what the first start of 0.12 does to the database file, on the real server, in a small filesystem: a short disk is refused
