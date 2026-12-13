@@ -43,7 +43,7 @@ pub struct RecoveryRecord {
 /// Where recovery records are kept.
 pub trait RecoveryStore: Send + Sync {
     fn begin(&self, recovery_id: &str, repo_id: &RepoId, actor: &str, now: u64) -> Result<()>;
-    /// Write a step **before** it is taken. [`StoreError::Conflict`] if `seq` is used.
+    /// Write a step **before** it is taken. `StoreError::Conflict` if `seq` is used.
     fn begin_step(&self, recovery_id: &str, seq: u32, name: &str, now: u64) -> Result<()>;
     fn end_step(
         &self,

@@ -293,7 +293,7 @@ fn report_json(titles: &[(String, String)], r: &Report) -> ReportJson {
 }
 
 /// The delivery as the API shows it.
-/// `titles` are those of [`titles_of`] (the caller reads them; this function touches no store).
+/// `titles` are those of `titles_of` (the caller reads them; this function touches no store).
 pub fn delivery_json(v: &DeliveryView, t: &T, titles: &[(String, String)]) -> DeliveryJson {
     let reason = v
         .reason
