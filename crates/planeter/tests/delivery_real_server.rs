@@ -39,14 +39,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    ChangeStore, DeliveryState, DeliveryStore, Owner, RepoId, RepositoryRecord, RepositoryStore,
-    UserId, Visibility,
-};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteRepositoryStore,
-};
+use planeter_store::{DeliveryState, Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 use serde_json::Value;
 use world::{Scenario, fixtures, scratch};
 
@@ -127,8 +122,9 @@ fn instance_of(t: &Template, name: &str) -> Instance {
     let _ = std::fs::remove_dir_all(&dir);
     world::copy_dir(&t.dir, &dir);
     let live = world::repo_path(&dir);
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    SqliteRepositoryStore::new(db.clone())
+    let db = Stores::open(dir.join("state.db")).unwrap();
+    db.repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new(world::REPO),
             owner: Owner::User("alice".into()),
@@ -140,7 +136,7 @@ fn instance_of(t: &Template, name: &str) -> Instance {
             path: live.clone(),
         })
         .unwrap();
-    let creds = SqliteCredentialStore::new(db).unwrap();
+    let creds = db.credential_setup();
     for (tok, user, access) in [
         ("tok-alice", "alice", ScopeAccess::Full),
         ("tok-alice-w", "alice", ScopeAccess::Write),
@@ -412,8 +408,8 @@ fn tree_hash(dir: &Path) -> String {
     planeter_auth::sha256_hex(listing.as_bytes())
 }
 
-fn db(inst: &Instance) -> SqliteDb {
-    SqliteDb::open(inst.dir.join("state.db")).unwrap()
+fn db(inst: &Instance) -> Stores {
+    Stores::open(inst.dir.join("state.db")).unwrap()
 }
 
 fn deliveries_dir_is_empty(inst: &Instance) -> bool {
@@ -674,8 +670,9 @@ fn kill_at(point: &str, want: After, report: &mut Vec<String>) {
     wait_for(&marker, point);
     server.kill();
     let _ = hung.join();
-    let ids: Vec<(String, DeliveryState)> = SqliteDeliveryStore::new(db(&inst))
-        .unwrap()
+    let ids: Vec<(String, DeliveryState)> = db(&inst)
+        .deliveries
+        .clone()
         .all()
         .unwrap()
         .into_iter()
@@ -711,7 +708,7 @@ fn kill_at(point: &str, want: After, report: &mut Vec<String>) {
     }
     // The server's unattended recovery of a flagged repository runs on a thread of its own after it listens (main.rs), so the flag and the
     // stale locks of a killed write go away a moment after the first answer. Under load that moment is long: wait for it, up to a minute.
-    let flag_store = SqliteChangeStore::new(db(&inst)).unwrap();
+    let flag_store = db(&inst).changes.clone();
     for _ in 0..600 {
         let flagged = flag_store
             .repo_flags(&RepoId::new(world::REPO))
@@ -1117,7 +1114,7 @@ fn sample_held_at(point: &str, state: &str, via_confirm: bool) {
         }
     });
     wait_for(&marker, point);
-    let ids = SqliteDeliveryStore::new(db(&inst)).unwrap().all().unwrap();
+    let ids = db(&inst).deliveries.clone().all().unwrap();
     let v = view(&server, &ids[0].delivery_id);
     assert_eq!(v["state"], state);
     save_sample(&format!("state-{state}"), &v);
@@ -1181,10 +1178,9 @@ fn the_view_of_every_state_and_every_refusal_is_saved_as_real_json() {
         .as_str()
         .unwrap()
         .to_owned();
-    SqliteDb::open(inst.dir.join("state.db"))
+    Stores::open(inst.dir.join("state.db"))
         .unwrap()
-        .lock()
-        .unwrap()
+        .connection()
         .execute(
             "UPDATE deliveries SET old_tip = 'not-the-live-tip' WHERE delivery_id = ?1",
             [&id],
@@ -1201,10 +1197,9 @@ fn the_view_of_every_state_and_every_refusal_is_saved_as_real_json() {
         .as_str()
         .unwrap()
         .to_owned();
-    SqliteDb::open(inst.dir.join("state.db"))
+    Stores::open(inst.dir.join("state.db"))
         .unwrap()
-        .lock()
-        .unwrap()
+        .connection()
         .execute(
             "UPDATE deliveries SET created_at = 1 WHERE delivery_id = ?1",
             [&id],

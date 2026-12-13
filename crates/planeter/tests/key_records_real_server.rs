@@ -23,18 +23,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store::{
-    ChangeStore, KeyEventStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
-};
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteKeyEventStore, SqliteRepositoryStore,
-};
+use planeter_store::{Owner, RepoId, RepositoryRecord, Visibility};
+use planeter_store_sqlite::Stores;
 
 const REPOS: usize = 30;
 
 struct Fix {
     dir: PathBuf,
-    db: SqliteDb,
+    db: Stores,
 }
 
 /// 30 repositories, each trusting the same two real keys (`prikk init` + `trust maintainer add`); `r00` has one row already; `r01` is flagged.
@@ -56,8 +52,8 @@ fn world(name: &str) -> (Fix, Vec<archives::KeyInfo>) {
             public_key: v["keys"][0]["public_key"].as_str().unwrap().to_owned(),
         });
     }
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    let repos = SqliteRepositoryStore::new(db.clone());
+    let db = Stores::open(dir.join("state.db")).unwrap();
+    let repos = db.repositories.clone();
     let home = dir.join("home");
     std::fs::create_dir_all(&home).unwrap();
     for i in 0..REPOS {
@@ -93,7 +89,7 @@ fn world(name: &str) -> (Fix, Vec<archives::KeyInfo>) {
             })
             .unwrap();
     }
-    let events = SqliteKeyEventStore::new(db.clone()).unwrap();
+    let events = db.key_events.clone();
     events
         .record(&planeter_store::KeyEvent {
             repo_id: RepoId::new("r00"),
@@ -106,8 +102,8 @@ fn world(name: &str) -> (Fix, Vec<archives::KeyInfo>) {
             backfilled: false,
         })
         .unwrap();
-    SqliteChangeStore::new(db.clone())
-        .unwrap()
+    db.changes
+        .clone()
         .set_needs_recovery(&RepoId::new("r01"), "the server stopped during a write", 1)
         .unwrap();
     (Fix { dir, db }, keys)
@@ -226,8 +222,8 @@ impl Server {
     }
 }
 
-fn filled(db: &SqliteDb) -> usize {
-    let store = SqliteKeyEventStore::new(db.clone()).unwrap();
+fn filled(db: &Stores) -> usize {
+    let store = db.key_events.clone();
     (0..REPOS)
         .filter(|i| store.has_any(&RepoId::new(format!("r{i:02}"))).unwrap())
         .count()
@@ -241,7 +237,7 @@ fn the_backfill_answers_while_it_runs_survives_a_kill_in_the_middle_and_a_second
         return;
     }
     let (fix, keys) = world("main");
-    let store = SqliteKeyEventStore::new(fix.db.clone()).unwrap();
+    let store = fix.db.key_events.clone();
     assert_eq!(filled(&fix.db), 1, "before: only r00 has a row");
 
     // ---- the first start: the server answers while the pass runs; it is killed in the middle of it

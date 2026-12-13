@@ -25,15 +25,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    ChangeStore, DeliveryStore, KeyEventStore, LeaseRecordStore, Owner, RepoId, RepositoryRecord,
-    RepositoryStore, RevisionStore, UserId, Visibility,
-};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore, SqliteLeaseRecords,
-    SqliteRepositoryStore, SqliteRevisions,
-};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 use world::{fixtures, scratch};
 
 macro_rules! need_all {
@@ -52,7 +46,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 struct Fix {
     dir: PathBuf,
     live: PathBuf,
-    db: SqliteDb,
+    db: Stores,
 }
 
 /// A repository `alice/forge` made from the measurement's H0 archive with **only `keys` adopted**, in a database of its own.
@@ -60,8 +54,9 @@ fn fix(name: &str, adopt: &[&archives::KeyInfo]) -> Fix {
     let fx = fixtures();
     let dir = scratch(&format!("opkey-{name}"));
     let live = world::create_live(&dir, &fx.h0, adopt);
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    SqliteRepositoryStore::new(db.clone())
+    let db = Stores::open(dir.join("state.db")).unwrap();
+    db.repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new(world::REPO),
             owner: Owner::User("alice".into()),
@@ -73,7 +68,7 @@ fn fix(name: &str, adopt: &[&archives::KeyInfo]) -> Fix {
             path: live.clone(),
         })
         .unwrap();
-    let creds = SqliteCredentialStore::new(db.clone()).unwrap();
+    let creds = db.credential_setup();
     creds
         .add_token(TokenRecord {
             id: String::new(),
@@ -158,38 +153,20 @@ fn snapshot(fix: &Fix) -> String {
     let mut s = String::new();
     s += &format!(
         "events {:?}\n",
-        SqliteKeyEventStore::new(fix.db.clone())
-            .unwrap()
-            .events(&repo_id())
-            .unwrap()
+        fix.db.key_events.clone().events(&repo_id()).unwrap()
     );
     s += &format!(
         "revision {}\n",
-        SqliteRevisions::new(fix.db.clone())
-            .unwrap()
-            .get(&repo_id())
-            .unwrap()
+        fix.db.revisions.clone().get(&repo_id()).unwrap()
     );
     s += &format!(
         "flags {:?}\n",
-        SqliteChangeStore::new(fix.db.clone())
-            .unwrap()
-            .repo_flags(&repo_id())
-            .unwrap()
+        fix.db.changes.clone().repo_flags(&repo_id()).unwrap()
     );
-    s += &format!(
-        "leases {:?}\n",
-        SqliteLeaseRecords::new(fix.db.clone())
-            .unwrap()
-            .list()
-            .unwrap()
-    );
+    s += &format!("leases {:?}\n", fix.db.leases.clone().list().unwrap());
     s += &format!(
         "deliveries {:?}\n",
-        SqliteDeliveryStore::new(fix.db.clone())
-            .unwrap()
-            .all()
-            .unwrap()
+        fix.db.deliveries.clone().all().unwrap()
     );
     s += &format!("trust {}\n", trust_list(fix));
     fn walk(d: &Path, out: &mut Vec<String>) {
@@ -270,22 +247,17 @@ fn operator_events(fix: &Fix) -> Vec<planeter_store::KeyEvent> {
 }
 
 fn events(fix: &Fix) -> Vec<planeter_store::KeyEvent> {
-    SqliteKeyEventStore::new(fix.db.clone())
-        .unwrap()
-        .events(&repo_id())
-        .unwrap()
+    fix.db.key_events.clone().events(&repo_id()).unwrap()
 }
 
 fn revision(fix: &Fix) -> u64 {
-    SqliteRevisions::new(fix.db.clone())
-        .unwrap()
-        .get(&repo_id())
-        .unwrap()
+    fix.db.revisions.clone().get(&repo_id()).unwrap()
 }
 
 fn flagged(fix: &Fix) -> bool {
-    SqliteChangeStore::new(fix.db.clone())
-        .unwrap()
+    fix.db
+        .changes
+        .clone()
         .repo_flags(&repo_id())
         .unwrap()
         .needs_recovery
@@ -480,13 +452,7 @@ fn the_add_makes_the_key_trusted_verifies_bumps_the_counter_and_records_how_it_c
     );
     assert!(!flagged(&f));
     // nothing is left held: no lease record, no lock file
-    assert!(
-        SqliteLeaseRecords::new(f.db.clone())
-            .unwrap()
-            .list()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(f.db.leases.clone().list().unwrap().is_empty());
     assert!(
         !f.dir.join("state.db.lock").exists(),
         "the lock is released"
@@ -598,8 +564,8 @@ fn a_key_trusted_and_unrecorded_beside_existing_rows_is_completed_and_recorded_w
     let fx = fixtures();
     let f = fix("rows-then-oob", &[&fx.m1]);
     // the repository has rows: the key it trusts is recorded (creation, backfilled)
-    SqliteKeyEventStore::new(f.db.clone())
-        .unwrap()
+    f.db.key_events
+        .clone()
         .record(&planeter_store::KeyEvent {
             repo_id: repo_id(),
             key_id: fx.m1.key_id.clone(),
@@ -794,8 +760,8 @@ fn every_refusal_says_what_is_wrong_and_changes_nothing() {
         "There is no repository alice/nope",
     );
     // a flagged repository
-    SqliteChangeStore::new(f.db.clone())
-        .unwrap()
+    f.db.changes
+        .clone()
         .set_needs_recovery(&repo_id(), "a write did not finish (accept_deadline)", 1)
         .unwrap();
     r(
@@ -803,13 +769,13 @@ fn every_refusal_says_what_is_wrong_and_changes_nothing() {
         1,
         "Start the server and let recovery finish first.",
     );
-    SqliteChangeStore::new(f.db.clone())
-        .unwrap()
+    f.db.changes
+        .clone()
         .clear_needs_recovery(&repo_id())
         .unwrap();
     // an orphan lease record that a dead process left
-    SqliteLeaseRecords::new(f.db.clone())
-        .unwrap()
+    f.db.leases
+        .clone()
         .record(&planeter_store::HolderRecord {
             repo_id: repo_id(),
             class: "W".into(),
@@ -824,13 +790,10 @@ fn every_refusal_says_what_is_wrong_and_changes_nothing() {
         1,
         "Start the server and let recovery finish first.",
     );
-    SqliteLeaseRecords::new(f.db.clone())
-        .unwrap()
-        .clear("h-dead")
-        .unwrap();
+    f.db.leases.clone().clear("h-dead").unwrap();
     // an unfinished delivery
-    SqliteDeliveryStore::new(f.db.clone())
-        .unwrap()
+    f.db.deliveries
+        .clone()
         .start(
             planeter_store::DeliveryRecord {
                 delivery_id: "dl-aaaaaaaaaaaaaaaaaaaaaaaa".into(),
@@ -1057,10 +1020,7 @@ fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in
         );
         assert_eq!(revision(&f) > before, bumped, "{point}: counter");
         assert_eq!(operator_events(&f).len() == 1, recorded, "{point}: event");
-        let leases = SqliteLeaseRecords::new(f.db.clone())
-            .unwrap()
-            .list()
-            .unwrap();
+        let leases = f.db.leases.clone().list().unwrap();
         assert!(
             leases.iter().any(|h| h.operation == "operator key add"
                 && h.class == "W"
@@ -1077,7 +1037,7 @@ fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in
         if trusted && !recorded {
             let keys = planeter_transport::repo_keys(
                 &planeter_prikk::CliPrikkRepo::new(&f.live),
-                &SqliteKeyEventStore::new(f.db.clone()).unwrap(),
+                &*f.db.key_events,
                 &repo_id(),
             )
             .unwrap();
@@ -1095,11 +1055,7 @@ fn a_kill_at_every_point_is_recovered_by_the_servers_start_and_the_rerun_ends_in
             "{point}: verify is clean after the recovery"
         );
         assert!(
-            SqliteLeaseRecords::new(f.db.clone())
-                .unwrap()
-                .list()
-                .unwrap()
-                .is_empty(),
+            f.db.leases.clone().list().unwrap().is_empty(),
             "{point}: no lease record"
         );
         // the re-run ends in the same final state
@@ -1158,11 +1114,7 @@ fn a_verify_that_fails_after_the_add_flags_the_repository_says_so_and_cannot_und
         text(&o)
     );
     assert!(flagged(&f), "the repository is flagged");
-    let reason = SqliteChangeStore::new(f.db.clone())
-        .unwrap()
-        .repo_flags(&repo_id())
-        .unwrap()
-        .reason;
+    let reason = f.db.changes.clone().repo_flags(&repo_id()).unwrap().reason;
     assert_eq!(
         reason.as_deref(),
         Some("an operator's key add did not verify")

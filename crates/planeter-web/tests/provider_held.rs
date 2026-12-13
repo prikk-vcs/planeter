@@ -11,17 +11,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemorySessionStore, OidcConfig, OidcProvider,
-    PasswordHash, PasswordHasher, Sha256TokenHasher,
+    Account, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
+    Sha256TokenHasher,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const ISSUER: &str = "https://idp.example";
@@ -107,8 +105,9 @@ fn query(url: &str, name: &str) -> String {
 
 #[tokio::test]
 async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_email() {
-    let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let mem = Stores::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
+    let accounts = db.accounts.clone();
     accounts
         .upsert(Account::local("alice", "Alice A", Some(Stub.hash("pw"))))
         .unwrap();
@@ -138,15 +137,15 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
     ));
     let auth = Arc::new(Authenticator::new(
         accounts.clone(),
-        Arc::new(SqliteCredentialStore::new(db.clone()).unwrap()),
+        db.credentials.clone(),
         Arc::new(Stub),
         Arc::new(Sha256TokenHasher),
     ));
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("provider-held");
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn planeter_store::RepositoryStore> = mem.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store));
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = mem.memberships.clone();
     let state = AppState {
         read: Arc::new(ReadService::new(
             hosting,
@@ -157,7 +156,7 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: mem.sessions.clone(),
         now_unix,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -268,7 +267,7 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
     assert_eq!(after.display_name, "Alice A");
     assert_eq!(after.email, None);
     let dump: String = {
-        let conn = db.lock().unwrap();
+        let conn = db.connection();
         let mut rows = Vec::new();
         for t in ["accounts", "oidc_links", "login_sessions", "account_events"] {
             let Ok(mut st) = conn.prepare(&format!("SELECT * FROM {t}")) else {

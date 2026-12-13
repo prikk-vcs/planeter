@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility};
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, Visibility};
+use planeter_store_sqlite::Stores;
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)
@@ -139,8 +139,8 @@ fn a_real_server_advertises_and_serves_a_verified_archive_over_the_real_sandbox(
     prikk(&repo, &keys, &["commit", "--from-worktree", "-m", "init"]);
     prikk(&repo, &keys, &["seal", "--allow-no-audit"]);
     {
-        let db = SqliteDb::open(dir.join("db.sqlite")).expect("db");
-        let store = SqliteRepositoryStore::new(db);
+        let db = Stores::open(dir.join("db.sqlite")).expect("db");
+        let store = db.repositories.clone();
         for (id, name, vis) in [
             ("r1", "open", Visibility::Public),
             ("r2", "secret", Visibility::Private),
@@ -257,8 +257,9 @@ fn without_a_spool_the_routes_say_so() {
     }
     let dir = scratch("off");
     {
-        let db = SqliteDb::open(dir.join("db.sqlite")).expect("db");
-        SqliteRepositoryStore::new(db)
+        let db = Stores::open(dir.join("db.sqlite")).expect("db");
+        db.repositories
+            .clone()
             .create(RepositoryRecord {
                 repo_id: RepoId::new("r1"),
                 owner: Owner::User("alice".into()),

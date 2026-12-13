@@ -20,14 +20,8 @@ use std::time::Duration;
 
 use planeter_core::{HostingService, LeaseClass, ProcessLock, ProcessLockError};
 use planeter_prikk::PrikkRepo;
-use planeter_store::{
-    ChangeStore, DeliveryStore, KeyEvent, KeyEventStore, KeySource, Owner, RepositoryStore,
-    RevisionStore,
-};
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore, SqliteLeaseRecords,
-    SqliteRepositoryStore, SqliteRevisions,
-};
+use planeter_store::{KeyEvent, KeySource, Owner, RepositoryStore};
+use planeter_store_sqlite::{OpenError, Stores};
 use planeter_transport::{KeySourceView, detail_for_record, repo_keys};
 use planeter_web::catalog::{Key, Lang, T};
 
@@ -337,19 +331,20 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     };
 
     // 3. The database; the repository.
-    let db = match SqliteDb::open(&paths.db_path) {
-        Ok(db) => db,
-        Err(e) => {
+    let local = |e: &dyn std::fmt::Display| {
+        fail(t.msg(Key::OperatorErrorFiles).with("why", e), exit::LOCAL)
+    };
+    let stores = match Stores::open(&paths.db_path) {
+        Ok(stores) => stores,
+        Err(OpenError::Database(e)) => {
             return fail(
                 t.msg(Key::OperatorErrorDatabase).with("why", e),
                 exit::LOCAL,
             );
         }
+        Err(e) => return local(&e),
     };
-    let local = |e: &dyn std::fmt::Display| {
-        fail(t.msg(Key::OperatorErrorFiles).with("why", e), exit::LOCAL)
-    };
-    let repos: Arc<dyn RepositoryStore> = Arc::new(SqliteRepositoryStore::new(db.clone()));
+    let repos: Arc<dyn RepositoryStore> = stores.repositories.clone();
     let id = [
         Owner::User(cmd.owner.clone()),
         Owner::Org(cmd.owner.clone()),
@@ -367,18 +362,9 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
 
     // 4. Refuse a repository that has something unfinished: a recovery flag, an open intent, a delivery in flight, a lease record that a dead
     //    process left. The server's own start puts those right; this command does not build on them.
-    let changes = match SqliteChangeStore::new(db.clone()) {
-        Ok(c) => c,
-        Err(e) => return local(&e),
-    };
-    let deliveries = match SqliteDeliveryStore::new(db.clone()) {
-        Ok(d) => d,
-        Err(e) => return local(&e),
-    };
-    let leases = match SqliteLeaseRecords::new(db.clone()) {
-        Ok(r) => config::lease_manager(r),
-        Err(e) => return local(&e),
-    };
+    let changes = stores.changes.clone();
+    let deliveries = stores.deliveries.clone();
+    let leases = config::lease_manager(stores.leases.clone());
     let unfinished = changes
         .repo_flags(&repo)
         .map(|f| f.needs_recovery)
@@ -411,11 +397,8 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
             return fail(t.msg(Key::OperatorErrorPrikk).with("why", e), exit::LOCAL);
         }
     };
-    let events = match SqliteKeyEventStore::new(db.clone()) {
-        Ok(e) => e,
-        Err(e) => return local(&e),
-    };
-    let keys = match repo_keys(&driver, &events, &repo) {
+    let events = stores.key_events.clone();
+    let keys = match repo_keys(&driver, &*events, &repo) {
         Ok(k) => k,
         Err(e) => {
             return fail(t.msg(Key::OperatorErrorPrikk).with("why", e), exit::LOCAL);
@@ -505,9 +488,7 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     at("operator_after_verify");
 
     // 9. The revision counter, as every other write does.
-    let Ok(revisions) = SqliteRevisions::new(db.clone()) else {
-        return fail(t.msg(Key::OperatorErrorRecord), exit::AFTER_CHANGE);
-    };
+    let revisions = stores.revisions.clone();
     if revisions.bump(&repo).is_err() {
         return fail(t.msg(Key::OperatorErrorRecord), exit::AFTER_CHANGE);
     }

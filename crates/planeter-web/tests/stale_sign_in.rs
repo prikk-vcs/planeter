@@ -12,7 +12,7 @@ use account_world::{
     CSRF, Caller, NOW, Reply, World, request, send, sign_in, world, world_with_hasher,
 };
 use planeter_auth::password::check_new_password;
-use planeter_auth::{Account, AccountStore, EventBy, PasswordHash, PasswordHasher, SessionStore};
+use planeter_auth::{Account, EventBy, PasswordHash, PasswordHasher};
 use planeter_store::UserId;
 
 type Act = Box<dyn FnOnce() + Send>;
@@ -227,8 +227,7 @@ async fn enable_leaves_no_sign_in_that_a_disabled_account_still_held() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_store_that_cannot_be_read_is_a_server_error_and_is_not_counted() {
     let w = world("stale-store-down");
-    w.db.lock()
-        .unwrap()
+    w.db.connection()
         .execute_batch("ALTER TABLE accounts RENAME TO accounts_away")
         .unwrap();
     for n in 1..=planeter_auth::DEFAULT_MAX_FAILURES + 1 {

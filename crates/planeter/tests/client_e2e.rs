@@ -21,11 +21,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    ChangeStore, Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility,
-};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)
@@ -245,8 +243,9 @@ fn flow(format: u64) {
     // The server's database: the repository and alice's token.
     let db_path = dir.join("db.sqlite");
     {
-        let db = SqliteDb::open(&db_path).unwrap();
-        SqliteRepositoryStore::new(db.clone())
+        let db = Stores::open(&db_path).unwrap();
+        db.repositories
+            .clone()
             .create(RepositoryRecord {
                 repo_id: RepoId::new("r1"),
                 owner: Owner::User("alice".into()),
@@ -258,8 +257,7 @@ fn flow(format: u64) {
                 path: forge.clone(),
             })
             .unwrap();
-        SqliteCredentialStore::new(db)
-            .unwrap()
+        db.credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -448,7 +446,7 @@ fn flow(format: u64) {
         "{}",
         r.stdout
     );
-    let changes = || SqliteChangeStore::new(SqliteDb::open(&db_path).unwrap()).unwrap();
+    let changes = || Stores::open(&db_path).unwrap().changes.clone();
     assert!(
         changes()
             .list_changes(&RepoId::new("r1"), None)

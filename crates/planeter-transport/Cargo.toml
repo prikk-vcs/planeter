@@ -24,4 +24,4 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 # Test-only: the storage engine the tests build their stores from (RFC 016: `planeter-transport` itself never names it).
-planeter-store-sqlite = { workspace = true }
+planeter-store-sqlite = { workspace = true, features = ["test-support"] }

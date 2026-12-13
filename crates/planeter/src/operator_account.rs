@@ -20,12 +20,11 @@ use std::sync::Arc;
 
 use planeter_auth::password::{PasswordError, check_new_password};
 use planeter_auth::{
-    AccountError, AccountEvent, AccountEventStore, AccountService, Argon2idHasher,
-    DisplayNameError, EventBy, RepoRole, check_display_name,
+    AccountError, AccountEvent, AccountService, Argon2idHasher, DisplayNameError, EventBy,
+    RepoRole, check_display_name,
 };
 use planeter_core::creation::{HandleError, check_new_handle};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps};
+use planeter_store_sqlite::Stores;
 use planeter_web::account_words::{state_word, yes_no};
 use planeter_web::catalog::{Key, T};
 
@@ -355,7 +354,7 @@ pub(crate) fn run(t: &T, line: &Line) -> i32 {
 struct Ctx<'a> {
     t: &'a T,
     service: AccountService,
-    events: SqliteAccountEventStore,
+    events: Arc<dyn planeter_auth::AccountEventStore>,
 }
 
 /// A backend failure, said: a database that stayed busy is its own sentence.
@@ -374,14 +373,6 @@ pub(crate) fn backend(t: &T, why: &str) -> i32 {
     }
 }
 
-/// The words of a failed account write: the database's own message for a backend failure (a busy database is known by it).
-pub(crate) fn why(e: &AccountError) -> String {
-    match e {
-        AccountError::Backend(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 fn open(t: &T) -> Result<Ctx<'_>, i32> {
     let paths = config::paths_from_env();
     // The database must be there: it is never made here (the server makes it).
@@ -392,14 +383,17 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
             exit::LOCAL,
         ));
     }
-    let db = SqliteDb::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
+    let stores = Stores::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
     let service = AccountService::new(
-        Arc::new(SqliteAccountOps::new(db.clone()).map_err(|e| backend(t, &why(&e)))?),
+        stores.account_ops.clone(),
         Arc::new(Argon2idHasher),
         Arc::new(planeter_web::creation::is_reserved),
     );
-    let events = SqliteAccountEventStore::new(db).map_err(|e| backend(t, &e.to_string()))?;
-    Ok(Ctx { t, service, events })
+    Ok(Ctx {
+        t,
+        service,
+        events: stores.account_events.clone(),
+    })
 }
 
 /// The sentence of one event, **the one the account's holder reads in their own log** (RFC 014 D-7), in the language of `t`: the same

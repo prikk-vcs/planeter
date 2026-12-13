@@ -1046,6 +1046,7 @@ dependencies = [
  "planeter-auth",
  "planeter-core",
  "planeter-store",
+ "planeter-store-sqlite",
  "rusqlite",
 ]
 

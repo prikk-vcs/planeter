@@ -8,7 +8,6 @@ mod account_world;
 use std::collections::BTreeSet;
 
 use account_world::{Caller, NOW, World, request, send, sign_in, token_secret, world};
-use planeter_auth::AccountStore as _;
 use planeter_core::Action;
 use planeter_web::routes::Class;
 
@@ -303,7 +302,7 @@ fn the_service_refuses_to_make_an_account_named_account_and_reports_an_existing_
         "{refused:?}"
     );
     // An account that existed before the word was the server's (made by the store, which has no such rule).
-    use planeter_auth::{Account, AccountStore};
+    use planeter_auth::Account;
     w.accounts
         .upsert(Account::local("account", "Before", None))
         .unwrap();
@@ -390,7 +389,6 @@ async fn the_overview_says_who_the_person_is_and_how_the_account_signs_in_in_bot
         );
     }
     // A provider link turns the second answer to yes.
-    use planeter_auth::AccountStore;
     let before = send(
         &w,
         request(

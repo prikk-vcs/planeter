@@ -12,7 +12,7 @@ mod world;
 use std::path::Path;
 
 use planeter_prikk::PrikkRepo;
-use planeter_store::{ChangeStore, DeliveryState, DeliveryStore};
+use planeter_store::DeliveryState;
 use world::Fixtures;
 use world::*;
 
@@ -471,9 +471,8 @@ fn a_confirmation_that_finds_the_repository_moved_fails_and_touches_nothing() {
     assert!(report.is_acceptable());
     // The live tip is no longer the one the report saw (a delivery cannot be moved by anything but another delivery; the row is edited
     // here to the tip the repository would have had).
-    let db = planeter_store_sqlite::SqliteDb::open(base.join("state.db")).unwrap();
-    db.lock()
-        .unwrap()
+    let db = planeter_store_sqlite::Stores::open(base.join("state.db")).unwrap();
+    db.connection()
         .execute(
             "UPDATE deliveries SET old_tip = 'not-the-live-tip' WHERE delivery_id = ?1",
             [&id],

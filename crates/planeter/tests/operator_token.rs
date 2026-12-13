@@ -24,9 +24,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.
@@ -52,15 +52,13 @@ fn world(name: &str) -> World {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("root")).unwrap();
     // The database exists as the server makes it (the commands never make it).
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    drop(SqliteAccountStore::new(db.clone()).unwrap());
-    drop(SqliteCredentialStore::new(db).unwrap());
+    Stores::open(dir.join("state.db")).unwrap();
     World { dir }
 }
 
 impl World {
-    fn db(&self) -> SqliteDb {
-        SqliteDb::open(self.dir.join("state.db")).unwrap()
+    fn db(&self) -> Stores {
+        Stores::open(self.dir.join("state.db")).unwrap()
     }
 
     /// A private repository `owner/name` made by the real prikk, recorded the way the server records one.
@@ -75,7 +73,9 @@ impl World {
     fn repository_row(&self, owner: &str, name: &str, id: &str) {
         let path = self.dir.join("root").join("rr").join(id);
         std::fs::create_dir_all(&path).unwrap();
-        SqliteRepositoryStore::new(self.db())
+        self.db()
+            .repositories
+            .clone()
             .create(RepositoryRecord {
                 repo_id: RepoId::new(id),
                 owner: Owner::User(owner.into()),
@@ -93,7 +93,7 @@ impl World {
     /// what a canary is looked for in.
     fn dump(&self) -> Vec<String> {
         let db = self.db();
-        let conn = db.lock().unwrap();
+        let conn = db.connection();
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
             .unwrap()
@@ -467,8 +467,7 @@ fn revoke_and_disable_refuse_the_token_on_the_very_next_request_and_an_expired_o
     // Reading twice within the hour writes once: the stored time does not move.
     let stamp = |w: &World| -> String {
         w.db()
-            .lock()
-            .unwrap()
+            .connection()
             .query_row(
                 "SELECT group_concat(last_used_at) FROM tokens ORDER BY name",
                 [],
@@ -530,8 +529,7 @@ fn revoke_and_disable_refuse_the_token_on_the_very_next_request_and_an_expired_o
     assert_eq!(server.status(&b, "GET", HISTORY), 200);
     // An expired token (the clock moved: its end set to 1970-01-01): refused, and listed with its date.
     w.db()
-        .lock()
-        .unwrap()
+        .connection()
         .execute(
             "UPDATE tokens SET expires_at = 1 WHERE name = 'to expire'",
             [],
@@ -593,8 +591,8 @@ fn out_writes_a_private_new_file_and_prints_only_the_path_sentence() {
     assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 1);
     // The token from the file works as a bearer (the authenticator reads the database the command wrote).
     let auth = planeter_auth::Authenticator::new(
-        Arc::new(SqliteAccountStore::new(w.db()).unwrap()),
-        Arc::new(SqliteCredentialStore::new(w.db()).unwrap()),
+        w.db().accounts.clone(),
+        w.db().credentials.clone(),
         Arc::new(planeter_auth::Argon2idHasher),
         Arc::new(Sha256TokenHasher),
     );
@@ -673,8 +671,7 @@ fn a_failure_after_the_file_is_written_leaves_no_file_and_no_token() {
     let w = with_two_repositories("outfail");
     // The store fails (the event cannot be written): the file that was written first is removed again, and no token row remains.
     w.db()
-        .lock()
-        .unwrap()
+        .connection()
         .execute_batch("CREATE TRIGGER refuse_token_event BEFORE INSERT ON account_events WHEN NEW.kind = 'token_created' BEGIN SELECT RAISE(ABORT, 'refused'); END;")
         .unwrap();
     let before = w.dump();
@@ -795,8 +792,7 @@ fn every_refusal_changes_nothing_says_why_and_speaks_both_languages() {
     made(&create(&w, "bob", "bobs", "read-only", &[]));
     let bobs_id: String = w
         .db()
-        .lock()
-        .unwrap()
+        .connection()
         .query_row("SELECT id FROM tokens WHERE user = 'bob'", [], |r| r.get(0))
         .unwrap();
     let name61 = "n".repeat(61);
@@ -810,7 +806,7 @@ fn every_refusal_changes_nothing_says_why_and_speaks_both_languages() {
     let missing_dir = w.dir.join("no/such/dir/t").to_string_lossy().into_owned();
     // 200 tokens that have not expired: the 201st is refused.
     {
-        let creds = SqliteCredentialStore::new(w.db()).unwrap();
+        let creds = w.db().credential_setup();
         for i in 0..planeter_auth::TOKENS_MAX {
             creds
                 .add_token(TokenRecord {
@@ -1116,8 +1112,7 @@ fn eight_creates_at_once_beside_a_server_and_a_held_lock_gives_the_busy_sentence
     }
     let events: i64 = w
         .db()
-        .lock()
-        .unwrap()
+        .connection()
         .query_row(
             "SELECT COUNT(*) FROM account_events WHERE kind = 'token_created'",
             [],
@@ -1128,10 +1123,7 @@ fn eight_creates_at_once_beside_a_server_and_a_held_lock_gives_the_busy_sentence
     let _ = server.stop();
     // A held write lock: the busy sentence, exit 5, nothing changed (and no token printed).
     let held = w.db();
-    held.lock()
-        .unwrap()
-        .execute_batch("BEGIN IMMEDIATE")
-        .unwrap();
+    held.connection().execute_batch("BEGIN IMMEDIATE").unwrap();
     let before = w.dump();
     let o = create(&w, "alice", "late", "read-only", &[]);
     assert_eq!(code(&o), 5, "{}", err(&o));
@@ -1141,7 +1133,7 @@ fn eight_creates_at_once_beside_a_server_and_a_held_lock_gives_the_busy_sentence
         err(&o)
     );
     assert!(out(&o).is_empty());
-    held.lock().unwrap().execute_batch("ROLLBACK").unwrap();
+    held.connection().execute_batch("ROLLBACK").unwrap();
     assert_eq!(w.dump(), before);
 }
 
@@ -1151,7 +1143,7 @@ fn the_commands_work_on_a_database_as_0_9_0_left_it_and_list_shows_the_old_token
     let w = world("old");
     {
         let db = w.db();
-        let c = db.lock().unwrap();
+        let c = db.connection();
         c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions;").unwrap();
         c.execute_batch(
             "CREATE TABLE accounts (user TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT, password_hash TEXT);
@@ -1185,8 +1177,7 @@ fn the_commands_work_on_a_database_as_0_9_0_left_it_and_list_shows_the_old_token
     );
     let id: String = w
         .db()
-        .lock()
-        .unwrap()
+        .connection()
         .query_row("SELECT id FROM tokens WHERE hash = 'h1'", [], |r| r.get(0))
         .unwrap();
     assert_eq!(code(&w.op(&["token", "revoke", "alice", &id], None)), 0);
@@ -1268,14 +1259,13 @@ fn the_token_is_in_no_event_no_log_no_error_and_no_database_row_but_as_its_hash(
 
 #[test]
 fn the_token_sentences_are_render_event_of_the_events_just_written_in_both_languages() {
-    use planeter_auth::AccountEventStore;
-    use planeter_store_sqlite::SqliteAccountEventStore;
     use planeter_web::account_events::render_event;
     use planeter_web::catalog::{Lang, T};
     let w = with_two_repositories("holder-sentence");
     let newest = || {
-        SqliteAccountEventStore::new(w.db())
-            .unwrap()
+        w.db()
+            .account_events
+            .clone()
             .recent("alice", 1)
             .unwrap()
             .remove(0)
@@ -1298,8 +1288,7 @@ fn the_token_sentences_are_render_event_of_the_events_just_written_in_both_langu
         );
         let id: String = w
             .db()
-            .lock()
-            .unwrap()
+            .connection()
             .query_row(
                 "SELECT id FROM tokens WHERE name = ?1",
                 [format!("n-{tag}")],
@@ -1342,8 +1331,7 @@ fn a_second_token_of_the_same_name_is_refused_as_the_persons_page_refuses_it() {
     );
     let n: i64 = w
         .db()
-        .lock()
-        .unwrap()
+        .connection()
         .query_row(
             "SELECT COUNT(*) FROM tokens WHERE user = 'alice' AND name = 'laptop'",
             [],

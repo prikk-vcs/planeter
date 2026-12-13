@@ -69,6 +69,13 @@ impl SqliteAccountEventStore {
     }
 }
 
+impl SqliteAccountEventStore {
+    /// Over `db` **without a schema step of its own**: only for [`crate::Stores`], whose account step has already applied the events schema.
+    pub(crate) fn over(db: SqliteDb) -> Self {
+        Self { db }
+    }
+}
+
 fn be(e: impl std::fmt::Display) -> AuthError {
     AuthError::Backend(e.to_string())
 }

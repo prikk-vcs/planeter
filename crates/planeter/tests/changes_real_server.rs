@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 
 const NAME_CANARY: &str = "CANARY-NAME-4e91";
 const CONTENT_CANARY: &str = "CANARY-CONTENT-7f3a";
@@ -279,8 +279,9 @@ fn the_real_sandbox_serves_the_view_and_the_log_holds_no_file_name_and_no_conten
     );
     let art = std::fs::read(&art_path).unwrap();
 
-    let db = SqliteDb::open(dir.join("db.sqlite")).unwrap();
-    SqliteRepositoryStore::new(db.clone())
+    let db = Stores::open(dir.join("db.sqlite")).unwrap();
+    db.repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new("r1"),
             owner: Owner::User("alice".into()),
@@ -292,8 +293,7 @@ fn the_real_sandbox_serves_the_view_and_the_log_holds_no_file_name_and_no_conten
             path: forge.clone(),
         })
         .unwrap();
-    SqliteCredentialStore::new(db)
-        .unwrap()
+    db.credential_setup()
         .add_token(TokenRecord {
             id: String::new(),
             name: String::new(),

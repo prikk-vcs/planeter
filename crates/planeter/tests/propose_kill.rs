@@ -35,12 +35,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    ChangeStore, IntentState, Owner, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore,
-    UserId, Visibility,
-};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteRecoveries, SqliteRepositoryStore};
+use planeter_store::{IntentState, Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)
@@ -366,8 +363,9 @@ fn instance(fx: &Fixture, tag: &str) -> Instance {
         .status()
         .unwrap();
     assert!(st.success());
-    let db = SqliteDb::open(dir.join("db.sqlite")).unwrap();
-    SqliteRepositoryStore::new(db.clone())
+    let db = Stores::open(dir.join("db.sqlite")).unwrap();
+    db.repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new("r1"),
             owner: Owner::User("alice".into()),
@@ -379,8 +377,7 @@ fn instance(fx: &Fixture, tag: &str) -> Instance {
             path: forge.clone(),
         })
         .unwrap();
-    SqliteCredentialStore::new(db)
-        .unwrap()
+    db.credential_setup()
         .add_token(TokenRecord {
             id: String::new(),
             name: String::new(),
@@ -444,8 +441,11 @@ fn clean_plan(port: u16) -> String {
     }
 }
 
-fn change_store(inst: &Instance) -> SqliteChangeStore {
-    SqliteChangeStore::new(SqliteDb::open(inst.dir.join("db.sqlite")).unwrap()).unwrap()
+fn change_store(inst: &Instance) -> std::sync::Arc<dyn planeter_store::ChangeStore> {
+    Stores::open(inst.dir.join("db.sqlite"))
+        .unwrap()
+        .changes
+        .clone()
 }
 
 fn flagged(inst: &Instance) -> bool {
@@ -618,8 +618,10 @@ fn kill_and_recover(fx: &Fixture, tag: &str, kill_at_bytes: u64) -> Report {
         std::thread::sleep(Duration::from_millis(100));
     }
     // The flag is cleared by the run's last step; its record is closed an instant later.
-    let recoveries =
-        SqliteRecoveries::new(SqliteDb::open(inst.dir.join("db.sqlite")).unwrap()).unwrap();
+    let recoveries = Stores::open(inst.dir.join("db.sqlite"))
+        .unwrap()
+        .recoveries
+        .clone();
     let closed = Instant::now() + Duration::from_secs(20);
     let runs = loop {
         let runs = recoveries.recent(&repo, 5).unwrap();
@@ -870,8 +872,10 @@ fn a_write_error_after_the_patches_are_stored_is_incomplete_and_recovery_and_a_r
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    let recoveries =
-        SqliteRecoveries::new(SqliteDb::open(inst.dir.join("db.sqlite")).unwrap()).unwrap();
+    let recoveries = Stores::open(inst.dir.join("db.sqlite"))
+        .unwrap()
+        .recoveries
+        .clone();
     let closed = Instant::now() + Duration::from_secs(20);
     let runs = loop {
         let runs = recoveries.recent(&repo, 5).unwrap();

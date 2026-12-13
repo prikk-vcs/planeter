@@ -17,17 +17,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
+    Account, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
     Sha256TokenHasher,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const NOW: u64 = 1_000_000;
@@ -78,9 +76,10 @@ struct World {
 
 /// A router over `db`; `passwords` is `PLANETER_LOCAL_PASSWORDS` (`true`: on). Alice has a password and a linked identity; Bob has an account
 /// and no password.
-fn world(db: &SqliteDb, name: &str, passwords: bool) -> World {
+fn world(db: &Stores, name: &str, passwords: bool) -> World {
+    let mem = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(Counting::default());
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let accounts = db.accounts.clone();
     if accounts.get(&UserId::new("alice")).unwrap().is_none() {
         accounts
             .upsert(Account::local("alice", "Alice", Some(hasher.hash("pw"))))
@@ -90,8 +89,9 @@ fn world(db: &SqliteDb, name: &str, passwords: bool) -> World {
             .unwrap();
         accounts.upsert(Account::local("bob", "Bob", None)).unwrap();
     }
-    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
-    let sessions = Arc::new(SqliteSessionStore::new(db.clone()).unwrap());
+    let creds = db.credentials.clone();
+    let _seed = db.credential_setup();
+    let sessions = db.sessions.clone();
     let auth = Arc::new(
         Authenticator::new(accounts, creds, hasher.clone(), Arc::new(Sha256TokenHasher))
             .with_clock(|| NOW)
@@ -117,9 +117,9 @@ fn world(db: &SqliteDb, name: &str, passwords: bool) -> World {
     ));
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn planeter_store::RepositoryStore> = mem.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store));
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = mem.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
@@ -232,7 +232,7 @@ async fn signed_in(w: &World, session: &str) -> bool {
 
 #[tokio::test]
 async fn with_passwords_off_the_page_offers_the_provider_only_and_says_why_in_both_languages() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let off = world(&db, "lp-page-off", false);
     for (lang, sentence) in [
         (
@@ -278,7 +278,7 @@ async fn with_passwords_off_the_page_offers_the_provider_only_and_says_why_in_bo
 
 #[tokio::test]
 async fn every_password_attempt_is_answered_as_a_wrong_password_and_costs_one_verification() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let off = world(&db, "lp-attempts", false);
     // Alice's right password; alice's wrong one; bob, who has none; an account that does not exist.
     let attempts = [
@@ -332,10 +332,10 @@ async fn every_password_attempt_is_answered_as_a_wrong_password_and_costs_one_ve
 
 #[tokio::test]
 async fn turning_it_back_on_restores_every_password_and_nothing_stored_was_touched() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let before = {
         let on = world(&db, "lp-back-1", true);
-        let accounts = SqliteAccountStore::new(db.clone()).unwrap();
+        let accounts = db.accounts.clone();
         let hash = accounts
             .get(&UserId::new("alice"))
             .unwrap()
@@ -346,7 +346,7 @@ async fn turning_it_back_on_restores_every_password_and_nothing_stored_was_touch
     };
     let off = world(&db, "lp-back-2", false);
     assert!(session_of(&send(&off, login("alice", "pw")).await).is_none());
-    let accounts = SqliteAccountStore::new(db.clone()).unwrap();
+    let accounts = db.accounts.clone();
     assert_eq!(
         accounts
             .get(&UserId::new("alice"))
@@ -365,7 +365,7 @@ async fn turning_it_back_on_restores_every_password_and_nothing_stored_was_touch
 
 #[tokio::test]
 async fn the_provider_still_signs_in_and_a_session_that_exists_stays() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     // A sign-in made by password while it was on.
     let on = world(&db, "lp-keep-1", true);
     let session = session_of(&send(&on, login("alice", "pw")).await).unwrap();

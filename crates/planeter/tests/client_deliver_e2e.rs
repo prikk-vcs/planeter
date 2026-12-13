@@ -34,9 +34,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 use serde_json::Value;
 use world::{Scenario, fixtures};
 
@@ -84,8 +84,9 @@ fn instance(name: &str) -> Instance {
     let _ = std::fs::remove_dir_all(&dir);
     world::copy_dir(&t.dir, &dir);
     let live = world::repo_path(&dir);
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    SqliteRepositoryStore::new(db.clone())
+    let db = Stores::open(dir.join("state.db")).unwrap();
+    db.repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new(world::REPO),
             owner: Owner::User("alice".into()),
@@ -97,7 +98,7 @@ fn instance(name: &str) -> Instance {
             path: live.clone(),
         })
         .unwrap();
-    let creds = SqliteCredentialStore::new(db).unwrap();
+    let creds = db.credential_setup();
     for (tok, user, access, repos) in [
         ("tok-alice", "alice", ScopeAccess::Full, RepoScope::All),
         ("tok-alice-w", "alice", ScopeAccess::Write, RepoScope::All),

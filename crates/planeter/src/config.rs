@@ -43,10 +43,10 @@ pub fn unix_now() -> u64 {
 
 /// The repository lease manager over the durable holder records of `db` (the server's own construction: a 5 s default wait).
 pub fn lease_manager(
-    records: planeter_store_sqlite::SqliteLeaseRecords,
+    records: Arc<dyn planeter_store::LeaseRecordStore>,
 ) -> Arc<planeter_core::LeaseManager> {
     Arc::new(planeter_core::LeaseManager::new(
-        Arc::new(records),
+        records,
         planeter_core::new_boot_id(),
         unix_now,
         std::time::Duration::from_secs(5),

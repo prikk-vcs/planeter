@@ -26,12 +26,7 @@ use std::sync::Arc;
 use planeter_auth::{AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{MembershipStore, RepositoryStore};
-use planeter_store_sqlite::{
-    SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
-};
-use planeter_store_sqlite::{
-    SqliteDb, SqliteLeaseRecords, SqliteMembershipStore, SqliteRepositoryStore,
-};
+use planeter_store_sqlite::{OpenError, Stores};
 use planeter_web::AppState;
 
 /// The single-process lock (RFC 004 D-7), held for the life of the server. A static so that every refusal to
@@ -252,39 +247,59 @@ async fn main() {
         }
     }
 
-    // One SQLite database for every store; production hashers.
-    let db = match SqliteDb::open(&db_path) {
-        Ok(db) => db,
-        Err(e) => {
+    // One database for every store (`planeter-store-sqlite`'s one function; the schema steps run in the order and the number they always
+    // ran), production hashers. The language of the start-up lines is the environment's (the same choice the operator commands make).
+    let provider_t =
+        planeter_web::catalog::T::new(planeter_web::catalog::Lang::from_environment(|n| {
+            std::env::var(n).ok()
+        }));
+    // IS-111: the first start of 0.12 rewrites the whole database file once. A short disk is said before anything is changed (one sentence,
+    // exit 1); the rewrite says when it begins and when it ends, with the sizes and the seconds.
+    let stores = match Stores::open_observing(&db_path, &mut |event| {
+        for line in provider_env::rewrite_line(&event, &provider_t) {
+            eprintln!("planeter: {line}");
+        }
+    }) {
+        Ok(stores) => stores,
+        Err(OpenError::Database(e)) => {
             eprintln!("planeter: cannot open database {db_path}: {e}");
             exit_releasing_lock(1);
         }
-    };
-    let repo_store: Arc<dyn RepositoryStore> = Arc::new(SqliteRepositoryStore::new(db.clone()));
-
-    // The repository lease (RFC 004 D-7). Nothing takes a lease yet (the transport routes come later); what a
-    // previous process left in the durable holder table is reported, so an operator sees it.
-    let leases = match SqliteLeaseRecords::new(db.clone()) {
-        Ok(records) => {
-            let leases = config::lease_manager(records);
-            match leases.orphans() {
-                Ok(o) if o.is_empty() => {}
-                Ok(o) => eprintln!(
-                    "planeter: {} exclusive repository lease(s) were held by a server that stopped without releasing them (listed in the lease_holders table)",
-                    o.len()
-                ),
-                Err(e) => eprintln!("planeter: cannot read the lease records: {e}"),
-            }
-            leases
+        Err(OpenError::NoRoomToRewrite {
+            needed,
+            found,
+            place,
+        }) => {
+            eprintln!(
+                "planeter: {}",
+                provider_env::no_room_sentence(needed, found, &place, &provider_t)
+            );
+            exit_releasing_lock(1);
         }
-        Err(e) => {
-            eprintln!("planeter: cannot initialise the lease records: {e}");
+        Err(OpenError::Step { step, message }) => {
+            eprintln!("planeter: cannot initialise {}: {message}", step.phrase());
             exit_releasing_lock(1);
         }
     };
+    let repo_store: Arc<dyn RepositoryStore> = stores.repositories.clone();
+
+    // The repository lease (RFC 004 D-7). Nothing takes a lease yet (the transport routes come later); what a
+    // previous process left in the durable holder table is reported, so an operator sees it.
+    let leases = {
+        let leases = config::lease_manager(stores.leases.clone());
+        match leases.orphans() {
+            Ok(o) if o.is_empty() => {}
+            Ok(o) => eprintln!(
+                "planeter: {} exclusive repository lease(s) were held by a server that stopped without releasing them (listed in the lease_holders table)",
+                o.len()
+            ),
+            Err(e) => eprintln!("planeter: cannot read the lease records: {e}"),
+        }
+        leases
+    };
     let hosting =
         Arc::new(HostingService::new(repos_root, repo_store.clone()).with_sandbox(sandbox));
-    let membership: Arc<dyn MembershipStore> = Arc::new(SqliteMembershipStore::new(db.clone()));
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting.clone(),
         membership.clone(),
@@ -294,36 +309,15 @@ async fn main() {
     // The counters of the process (printed at stop) and the record of where each trusted key came from (RFC 013 D-4): both are needed by
     // creation, which is made before the transport. The table is created idempotently; nothing existing changes.
     let shared_metrics = Arc::new(planeter_transport::Metrics::new());
-    let key_events: Arc<dyn planeter_store::KeyEventStore> =
-        match planeter_store_sqlite::SqliteKeyEventStore::new(db.clone()) {
-            Ok(s) => Arc::new(s),
-            Err(e) => {
-                eprintln!("planeter: cannot initialise the key records: {e}");
-                exit_releasing_lock(1);
-            }
-        };
+    let key_events: Arc<dyn planeter_store::KeyEventStore> = stores.key_events.clone();
 
-    let changes_for_keys: Arc<dyn planeter_store::ChangeStore> =
-        match planeter_store_sqlite::SqliteChangeStore::new(db.clone()) {
-            Ok(c) => Arc::new(c),
-            Err(e) => {
-                eprintln!("planeter: cannot initialise the change records: {e}");
-                exit_releasing_lock(1);
-            }
-        };
+    let changes_for_keys: Arc<dyn planeter_store::ChangeStore> = stores.changes.clone();
 
     // RFC 004 part 7: creating a repository. **The start-up sweep runs first of everything that reads the repositories or the
     // lease records**: a server that was killed while it was creating a repository left a `creating` record, perhaps a
     // directory, a grant and a lease record, and all of it is removed (and logged) before any of it is looked at.
     let (creation_runtime, import_bound, creation_cfg) = {
-        let stage_store: Arc<dyn planeter_store::StageStore> =
-            match planeter_store_sqlite::SqliteStageStore::new(db.clone()) {
-                Ok(s) => Arc::new(s),
-                Err(e) => {
-                    eprintln!("planeter: cannot initialise the stage records: {e}");
-                    exit_releasing_lock(1);
-                }
-            };
+        let stage_store: Arc<dyn planeter_store::StageStore> = stores.stages.clone();
         let defaults = planeter_transport::CreationConfig::default();
         let cfg = planeter_transport::CreationConfig {
             max_archive_bytes: positive_env(
@@ -447,13 +441,7 @@ async fn main() {
             None
         }
         Some(spool) => {
-            let revisions = match planeter_store_sqlite::SqliteRevisions::new(db.clone()) {
-                Ok(r) => Arc::new(r),
-                Err(e) => {
-                    eprintln!("planeter: cannot initialise the revision counters: {e}");
-                    exit_releasing_lock(1);
-                }
-            };
+            let revisions = stores.revisions.clone();
             let cfg = planeter_transport::ExportConfig {
                 max_concurrent: positive_env("PLANETER_EXPORT_CONCURRENCY", 2) as usize,
                 lease_wait: std::time::Duration::from_secs(positive_env(
@@ -495,14 +483,7 @@ async fn main() {
                     None
                 }
                 Some(artifacts) => {
-                    let changes: Arc<dyn planeter_store::ChangeStore> =
-                        match planeter_store_sqlite::SqliteChangeStore::new(db.clone()) {
-                            Ok(c) => Arc::new(c),
-                            Err(e) => {
-                                eprintln!("planeter: cannot initialise the change records: {e}");
-                                exit_releasing_lock(1);
-                            }
-                        };
+                    let changes: Arc<dyn planeter_store::ChangeStore> = stores.changes.clone();
                     let pcfg = planeter_transport::ProposeConfig {
                         max_artifact_bytes: positive_env(
                             "PRIKK_EXCHANGE_MAX_BYTES",
@@ -536,13 +517,7 @@ async fn main() {
                     propose_cost = Some((pcfg.max_artifact_bytes, pcfg.max_objects));
                     // Recovery (RFC 004 part 4): the records of its runs, and the procedure itself.
                     let recoveries: Arc<dyn planeter_store::RecoveryStore> =
-                        match planeter_store_sqlite::SqliteRecoveries::new(db.clone()) {
-                            Ok(r) => Arc::new(r),
-                            Err(e) => {
-                                eprintln!("planeter: cannot initialise the recovery records: {e}");
-                                exit_releasing_lock(1);
-                            }
-                        };
+                        stores.recoveries.clone();
                     let recovery = Arc::new(planeter_transport::RecoveryService::new(
                         hosting.clone(),
                         leases.clone(),
@@ -641,14 +616,7 @@ async fn main() {
                     proposals_service = Some(proposals);
                     // RFC 005 part 6: comments and decisions, over the same database. The limits are per principal
                     // per proposal per hour and are computed from the records.
-                    let review_store: Arc<dyn planeter_store::ReviewStore> =
-                        match planeter_store_sqlite::SqliteReviewStore::new(db.clone()) {
-                            Ok(r) => Arc::new(r),
-                            Err(e) => {
-                                eprintln!("planeter: cannot initialise the review records: {e}");
-                                exit_releasing_lock(1);
-                            }
-                        };
+                    let review_store: Arc<dyn planeter_store::ReviewStore> = stores.reviews.clone();
                     let comments_per_hour = positive_env(
                         "PLANETER_COMMENTS_PER_HOUR",
                         planeter_core::review::COMMENTS_PER_HOUR_DEFAULT,
@@ -685,13 +653,7 @@ async fn main() {
                     // RFC 008: landing by delivery, on exactly when proposals are (it re-accepts their retained files). A server that
                     // was killed in the middle of one comes back with it finished (or its stage discarded) before the first request.
                     let delivery_store: Arc<dyn planeter_store::DeliveryStore> =
-                        match planeter_store_sqlite::SqliteDeliveryStore::new(db.clone()) {
-                            Ok(d) => Arc::new(d),
-                            Err(e) => {
-                                eprintln!("planeter: cannot initialise the delivery records: {e}");
-                                exit_releasing_lock(1);
-                            }
-                        };
+                        stores.deliveries.clone();
                     let dcfg = planeter_transport::DeliveryConfig {
                         max_archive_bytes: creation_cfg.max_archive_bytes,
                         deadline: creation_cfg.deadline,
@@ -923,46 +885,10 @@ async fn main() {
         auth_gate.wait().as_secs()
     );
 
-    // The language of the start-up lines is the environment's (the same choice the operator commands make).
-    let provider_t =
-        planeter_web::catalog::T::new(planeter_web::catalog::Lang::from_environment(|n| {
-            std::env::var(n).ok()
-        }));
-    // IS-111: the first start of 0.12 rewrites the whole database file once. A short disk is said before anything is changed (one sentence,
-    // exit 1); the rewrite says when it begins and when it ends, with the sizes and the seconds.
-    // The account store comes first and **alone**: it is the one that rewrites (and refuses a short disk), and the credential store, which
-    // would drop the old table too, must not be opened after a refusal.
-    let accounts = match SqliteAccountStore::new_observing(db.clone(), &mut |event| {
-        for line in provider_env::rewrite_line(&event, &provider_t) {
-            eprintln!("planeter: {line}");
-        }
-    }) {
-        Ok(a) => a,
-        Err(planeter_auth::AuthError::NoRoomToRewrite {
-            needed,
-            found,
-            place,
-        }) => {
-            eprintln!(
-                "planeter: {}",
-                provider_env::no_room_sentence(needed, found, &place, &provider_t)
-            );
-            exit_releasing_lock(1);
-        }
-        Err(e) => {
-            eprintln!("planeter: cannot initialise auth tables: {e}");
-            exit_releasing_lock(1);
-        }
-    };
-    let credentials = match SqliteCredentialStore::new(db.clone()) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("planeter: cannot initialise auth tables: {e}");
-            exit_releasing_lock(1);
-        }
-    };
+    // (The account stores, the account operations and the sessions were made by `Stores::open_observing` above: the account store first and
+    // alone, which is the one that rewrites; see the start of this function.)
     // RFC 014 T3: what the migration of the account tables found and did. Counts only, and only when there is something to say.
-    let migration = accounts.migration();
+    let migration = stores.accounts_migration;
     if migration.handles_keyed > 0 || migration.tokens_identified > 0 {
         eprintln!(
             "planeter: accounts: {} account(s) and {} token(s) were given their new identifiers (once; nothing was renamed)",
@@ -977,22 +903,14 @@ async fn main() {
     }
     // The account service of the same database: the person's own pages (`/account`) read and write their account through it, as the operator's
     // commands do (RFC 014 Amendment 2, D).
-    let account_service = match SqliteAccountOps::new(db.clone()).map(|ops| {
-        AccountService::new(
-            Arc::new(ops),
-            Arc::new(Argon2idHasher),
-            Arc::new(planeter_web::creation::is_reserved),
-        )
-    }) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("planeter: cannot initialise the account service: {e}");
-            exit_releasing_lock(1);
-        }
-    };
+    let account_service = AccountService::new(
+        stores.account_ops.clone(),
+        Arc::new(Argon2idHasher),
+        Arc::new(planeter_web::creation::is_reserved),
+    );
     let authenticator = Authenticator::new(
-        Arc::new(accounts),
-        Arc::new(credentials),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         Arc::new(Argon2idHasher),
         Arc::new(Sha256TokenHasher),
     )
@@ -1017,13 +935,10 @@ async fn main() {
     }
     // `PLANETER_LOCAL_PASSWORDS=off` (RFC 014 D-5): the one setting of the authenticator; no stored hash is touched by it.
     let auth = Arc::new(authenticator.with_local_passwords(provider_settings.local_passwords));
-    let sessions = match SqliteSessionStore::new(db) {
-        Ok(s) => s.with_ttl_secs(provider_settings.session_hours * 3600),
-        Err(e) => {
-            eprintln!("planeter: cannot initialise sessions: {e}");
-            exit_releasing_lock(1);
-        }
-    };
+    let sessions = stores
+        .clone()
+        .with_session_ttl_secs(provider_settings.session_hours * 3600)
+        .sessions;
 
     let oidc = match std::env::var("PLANETER_OIDC_ISSUER") {
         Ok(issuer) if !issuer.is_empty() => {
@@ -1063,7 +978,7 @@ async fn main() {
         auth_gate,
         auth,
         content_origin,
-        sessions: Arc::new(sessions),
+        sessions,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
         trusted_proxies: Arc::new(trusted_proxies),

@@ -22,19 +22,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use planeter_auth::{
-    AccountError, AccountEventStore, AccountService, Argon2idHasher, CredentialStore, EventBy,
-    Sha256TokenHasher, TOKEN_NAME_MAX, TokenError, TokenHasher, TokenSpec, mint_token,
+    AccountError, AccountService, Argon2idHasher, EventBy, Sha256TokenHasher, TOKEN_NAME_MAX,
+    TokenError, TokenHasher, TokenSpec, mint_token,
 };
 use planeter_core::{RepoScope, ScopeAccess};
-use planeter_store::{RepoId, RepositoryStore, UserId};
-use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps, SqliteCredentialStore};
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{RepoId, UserId};
+use planeter_store_sqlite::Stores;
 use planeter_web::account_words::{scope_sentence, scope_word};
 use planeter_web::catalog::{Key, T};
 
 use crate::config;
 use crate::operator::{Line, exit, fail};
-use crate::operator_account::{backend, why};
+use crate::operator_account::backend;
 
 /// How long a token lasts when `--expires-days` is not given, and the most days it may last: the person's tokens page offers the same.
 use planeter_auth::{TOKEN_DAYS_DEFAULT as DEFAULT_DAYS, TOKEN_DAYS_MAX as MAX_DAYS};
@@ -233,9 +232,9 @@ pub(crate) fn run(t: &T, line: &Line) -> i32 {
 struct Ctx<'a> {
     t: &'a T,
     service: AccountService,
-    creds: SqliteCredentialStore,
-    repos: SqliteRepositoryStore,
-    events: SqliteAccountEventStore,
+    creds: Arc<dyn planeter_auth::CredentialStore>,
+    repos: Arc<dyn planeter_store::RepositoryStore>,
+    events: Arc<dyn planeter_auth::AccountEventStore>,
 }
 
 fn open(t: &T) -> Result<Ctx<'_>, i32> {
@@ -247,18 +246,18 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
             exit::LOCAL,
         ));
     }
-    let db = SqliteDb::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
+    let stores = Stores::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
     let service = AccountService::new(
-        Arc::new(SqliteAccountOps::new(db.clone()).map_err(|e| backend(t, &why(&e)))?),
+        stores.account_ops.clone(),
         Arc::new(Argon2idHasher),
         Arc::new(planeter_web::creation::is_reserved),
     );
     Ok(Ctx {
         t,
         service,
-        creds: SqliteCredentialStore::new(db.clone()).map_err(|e| backend(t, &e.to_string()))?,
-        repos: SqliteRepositoryStore::new(db.clone()),
-        events: SqliteAccountEventStore::new(db).map_err(|e| backend(t, &e.to_string()))?,
+        creds: stores.credentials.clone(),
+        repos: stores.repositories.clone(),
+        events: stores.account_events.clone(),
     })
 }
 
@@ -535,7 +534,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
 }
 
 /// `owner/name` of a repository id, or the id if the repository is gone.
-fn repo_name(repos: &SqliteRepositoryStore, id: &RepoId) -> String {
+fn repo_name(repos: &Arc<dyn planeter_store::RepositoryStore>, id: &RepoId) -> String {
     match repos.get(id) {
         Ok(Some(r)) => {
             let owner = match &r.owner {

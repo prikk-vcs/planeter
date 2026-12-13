@@ -38,8 +38,8 @@ use planeter_auth::{
 use planeter_core::{NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_prikk::PrikkRepo as _;
 use planeter_store::{
-    ChangeStore as _, InMemoryMembershipStore, MembershipStore, Owner, ProposalPolicy, RepoId,
-    RepositoryRecord, RepositoryStore, Role, Subject, UserId, Visibility,
+    InMemoryMembershipStore, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    Role, Subject, UserId, Visibility,
 };
 use planeter_transport::{ChangesConfig, ChangesService, ProposalConfig, ProposalService};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};

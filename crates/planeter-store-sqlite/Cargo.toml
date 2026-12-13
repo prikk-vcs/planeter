@@ -16,6 +16,14 @@ planeter-auth = { workspace = true }
 # Bundled SQLite (the root's [workspace.dependencies]): the one crate of the workspace that names it (RFC 016 D-2; `tools/boundary-check`).
 rusqlite = { workspace = true }
 
+[features]
+# **Tests only.** `Stores::connection`, to read or change a row no store operation reaches. Only a `[dev-dependencies]` entry of another
+# crate enables it (and this crate's own tests, through the entry below); a production build does not see it (RFC 016 handoff 2, T4 a).
+test-support = []
+
 [dev-dependencies]
+# This crate's own integration tests read and change rows too: they enable the feature on themselves (a path-only dev-dependency is
+# dropped by `cargo package`).
+planeter-store-sqlite = { path = ".", features = ["test-support"] }
 # The password rehash test builds a deliberately weak Argon2id hash (as `planeter-auth`'s tests do); already in the lock.
 argon2 = { workspace = true, features = ["std"] }

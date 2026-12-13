@@ -10,7 +10,7 @@ mod account_world;
 use account_world::{CSRF, Caller, NOW, World, request, send, sign_in, token_secret, world};
 use axum::body::Body;
 use axum::http::{Request, header};
-use planeter_auth::{SessionStore as _, TOKENS_MAX, TokenSpec, sha256_hex};
+use planeter_auth::{TOKENS_MAX, TokenSpec, sha256_hex};
 use planeter_core::ScopeAccess;
 use planeter_store::UserId;
 
@@ -34,7 +34,7 @@ fn form(fields: &[(&str, &str)]) -> String {
 }
 
 fn token_names(w: &World, user: &str) -> Vec<String> {
-    let conn = w.db.lock().unwrap();
+    let conn = w.db.connection();
     let mut st = conn
         .prepare("SELECT name FROM tokens WHERE user = ?1 ORDER BY name")
         .unwrap();
@@ -45,7 +45,7 @@ fn token_names(w: &World, user: &str) -> Vec<String> {
 }
 
 fn events(w: &World, kind: &str) -> Vec<(String, String, String)> {
-    let conn = w.db.lock().unwrap();
+    let conn = w.db.connection();
     let mut st = conn
         .prepare("SELECT account, \"by\", detail FROM account_events WHERE kind = ?1 ORDER BY id")
         .unwrap();
@@ -162,7 +162,7 @@ async fn a_token_is_shown_in_the_post_that_made_it_and_nowhere_else() {
         assert!(!v.contains(&secret), "the secret is in the header {k}");
     }
     // The secret is stored by its hash only.
-    let conn = w.db.lock().unwrap();
+    let conn = w.db.connection();
     let kept: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM tokens WHERE hash = ?1",
@@ -634,7 +634,7 @@ async fn another_persons_an_unknown_and_an_expired_token_are_answered_as_a_revok
 async fn an_expired_token_is_not_listed_and_not_revoked() {
     let w = world("tokens_expired");
     {
-        let conn = w.db.lock().unwrap();
+        let conn = w.db.connection();
         conn.execute(
             &format!("INSERT INTO tokens (hash, user, access, repos, expires_at, id, name, created_at) VALUES ('h-old', 'alice', 'read-only', NULL, {}, 'oldoldoldold0001', 'ancient', {})", NOW - 10, NOW - 1000),
             [],

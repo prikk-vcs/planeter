@@ -18,17 +18,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
-    SessionStore, Sha256TokenHasher,
+    Account, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
+    Sha256TokenHasher,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::way_back::WayBack;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
@@ -78,20 +76,22 @@ impl HttpsFetcher for Mock {
 struct World {
     router: Router,
     fetcher: Arc<Mock>,
-    sessions: Arc<SqliteSessionStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
 }
 
 fn world(name: &str) -> World {
-    let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let mem = Stores::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
+    let accounts = db.accounts.clone();
     accounts
         .upsert(Account::local("alice", "Alice", Some(Stub.hash("pw"))))
         .unwrap();
     accounts
         .link_oidc(ISSUER, "user-42", UserId::new("alice"))
         .unwrap();
-    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
-    let sessions = Arc::new(SqliteSessionStore::new(db).unwrap());
+    let creds = db.credentials.clone();
+    let _seed = db.credential_setup();
+    let sessions = db.sessions.clone();
     let auth = Arc::new(
         Authenticator::new(accounts, creds, Arc::new(Stub), Arc::new(Sha256TokenHasher))
             .with_clock(|| NOW),
@@ -116,9 +116,9 @@ fn world(name: &str) -> World {
     ));
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn planeter_store::RepositoryStore> = mem.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store));
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = mem.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use planeter_prikk::PrikkRepo;
-use planeter_store::{DeliveryState, DeliveryStore};
+use planeter_store::DeliveryState;
 use world::*;
 
 macro_rules! need_prikk {

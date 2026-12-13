@@ -588,9 +588,11 @@ fn the_engine_depends_on_the_store_the_core_and_auth_and_on_no_other_workspace_c
     // RFC 016 Correction 1 to Amendment 1: the account records and interfaces stay in `planeter-auth`, so the engine implements them there.
     let root = workspace_root();
     let manifest = manifest_of(&root, "crates", ENGINE);
+    // (The engine lists itself under [dev-dependencies] to switch on its `test-support` feature for its own integration tests: that edge is not a
+    // dependency on another crate, and `cargo package` drops it.)
     let workspace: Vec<String> = declared_deps(&manifest)
         .into_iter()
-        .filter(|d| d.starts_with("planeter"))
+        .filter(|d| d.starts_with("planeter") && d != ENGINE)
         .collect();
     assert_eq!(
         workspace,
@@ -644,11 +646,77 @@ fn the_engine_joins_the_lower_crates_and_no_lower_crate_lists_it() {
         "`{ENGINE}` must be among the lower crates: none of them may depend on an upper crate"
     );
     let root = workspace_root();
-    for name in LOWER_CORE {
+    for name in LOWER_CORE.iter().filter(|n| **n != ENGINE) {
         let manifest = manifest_of(&root, "crates", name);
         assert!(
             !declares_dep_on(&manifest, ENGINE),
             "`{name}` lists `{ENGINE}` (in any dependency table): the engine is above every crate it implements; its tests live in it"
         );
     }
+}
+
+// ------------------------------------------------------------------------------------------------ RFC 016 handoff 2: one way to open the store
+
+/// The engine's types are named only inside the engine: `Stores` is the one thing the rest of the workspace names. The marker is built here so
+/// that this file does not hold it (the rule is textual).
+fn engine_type_marker() -> String {
+    ["Sql", "ite"].concat()
+}
+
+/// The lines of `text` that name an engine type: the marker followed by an upper-case letter (the engine's database handle and every one of its store types).
+fn lines_naming_an_engine_type(text: &str) -> Vec<(usize, String)> {
+    let marker = engine_type_marker();
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            line.match_indices(&marker).any(|(at, _)| {
+                line[at + marker.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_uppercase())
+            })
+        })
+        .map(|(i, line)| (i + 1, line.trim().to_owned()))
+        .collect()
+}
+
+#[test]
+fn no_engine_type_is_named_outside_the_engine() {
+    let root = workspace_root();
+    let files = sources_outside(&root, ENGINE);
+    assert!(
+        files.len() > 100,
+        "the walk found only {} files",
+        files.len()
+    );
+    let mut named = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).unwrap_or_default();
+        for (line, text) in lines_naming_an_engine_type(&text) {
+            named.push(format!(
+                "{}:{line}: {text}",
+                file.strip_prefix(&root).unwrap().display()
+            ));
+        }
+    }
+    assert!(
+        named.is_empty(),
+        "RFC 016 Amendment 1 §4: every store is made by `Stores::open` and its fields; no file outside `crates/{ENGINE}` names a type of the \
+         engine (the tests of other crates read a row through `Stores::connection`). Named by {} line(s):\n{}",
+        named.len(),
+        named.join("\n")
+    );
+}
+
+#[test]
+fn the_engine_type_rule_finds_a_planted_name() {
+    let m = engine_type_marker();
+    let planted = format!("use x::{m}Db;\nlet s = {m}ChangeStore::new(db);\n");
+    assert_eq!(lines_naming_an_engine_type(&planted).len(), 2);
+    // the engine's own words are not it: SQLite in prose, the marker not followed by a capital, a lower-case word
+    assert!(
+        lines_naming_an_engine_type(&format!("// a SQLite database; sqlite3; the {m}\n"))
+            .is_empty()
+    );
+    assert!(lines_naming_an_engine_type(&format!("let x = \"{m}s\"; // {m}\n")).is_empty());
 }

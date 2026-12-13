@@ -14,17 +14,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
-    SESSION_TTL_SECS, SessionId, SessionStore, Sha256TokenHasher,
+    Account, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
+    SESSION_TTL_SECS, SessionId, Sha256TokenHasher,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const NOW: u64 = 1_000_000;
@@ -64,13 +62,14 @@ impl HttpsFetcher for Mock {
 
 struct World {
     router: Router,
-    sessions: Arc<SqliteSessionStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
     fetcher: Arc<Mock>,
 }
 
 /// A router over `db` with sessions that last `ttl_secs` (`None`: the store's default), the clock at `now`.
-fn world(db: &SqliteDb, name: &str, ttl_secs: Option<u64>, now: fn() -> u64) -> World {
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+fn world(db: &Stores, name: &str, ttl_secs: Option<u64>, now: fn() -> u64) -> World {
+    let stores = Stores::open_in_memory().unwrap();
+    let accounts = db.accounts.clone();
     if accounts.get(&UserId::new("alice")).unwrap().is_none() {
         accounts
             .upsert(Account::local("alice", "Alice", Some(Stub.hash("pw"))))
@@ -79,12 +78,12 @@ fn world(db: &SqliteDb, name: &str, ttl_secs: Option<u64>, now: fn() -> u64) -> 
             .link_oidc(ISSUER, "user-42", UserId::new("alice"))
             .unwrap();
     }
-    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
-    let sessions = SqliteSessionStore::new(db.clone()).unwrap();
-    let sessions = Arc::new(match ttl_secs {
-        Some(t) => sessions.with_ttl_secs(t),
-        None => sessions,
-    });
+    let creds = db.credentials.clone();
+    let _seed = db.credential_setup();
+    let sessions = match ttl_secs {
+        Some(t) => db.clone().with_session_ttl_secs(t).sessions,
+        None => db.sessions.clone(),
+    };
     let auth = Arc::new(
         Authenticator::new(accounts, creds, Arc::new(Stub), Arc::new(Sha256TokenHasher))
             .with_clock(now),
@@ -109,9 +108,9 @@ fn world(db: &SqliteDb, name: &str, ttl_secs: Option<u64>, now: fn() -> u64) -> 
     ));
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn planeter_store::RepositoryStore> = stores.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store));
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
@@ -289,7 +288,7 @@ async fn signed_in(w: &World, session: &str) -> bool {
 async fn the_setting_reaches_the_expiry_and_the_cookie_at_both_sign_in_paths() {
     for hours in [1u64, 24, 168, 720] {
         let ttl = hours * 3600;
-        let db = SqliteDb::open_in_memory().unwrap();
+        let db = Stores::open_in_memory().unwrap();
         let w = world(&db, "session-both", Some(ttl), || NOW);
         assert_eq!(w.sessions.ttl_secs(), ttl);
         for (path, (session, max_age)) in [
@@ -315,7 +314,7 @@ async fn the_setting_reaches_the_expiry_and_the_cookie_at_both_sign_in_paths() {
 #[tokio::test]
 async fn a_session_expires_at_exactly_its_lifetime_and_not_a_second_before() {
     let ttl = 24 * 3600;
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let w = world(&db, "session-exact", Some(ttl), || NOW);
     let (session, _) = password_sign_in(&w).await;
     let id = SessionId(session.clone());
@@ -341,7 +340,7 @@ async fn a_session_expires_at_exactly_its_lifetime_and_not_a_second_before() {
 
 #[tokio::test]
 async fn a_session_that_exists_keeps_the_lifetime_it_was_created_with() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     // Made when the lifetime was seven days.
     let old = world(&db, "session-keeps-old", Some(168 * 3600), || NOW);
     let (session, max_age) = password_sign_in(&old).await;
@@ -375,7 +374,7 @@ async fn a_session_that_exists_keeps_the_lifetime_it_was_created_with() {
 
 #[tokio::test]
 async fn the_default_is_the_old_seven_days_at_both_paths() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let w = world(&db, "session-default", None, || NOW);
     assert_eq!(w.sessions.ttl_secs(), 7 * 24 * 3600);
     assert_eq!(SESSION_TTL_SECS, 7 * 24 * 3600);
@@ -389,7 +388,7 @@ async fn the_default_is_the_old_seven_days_at_both_paths() {
 #[tokio::test]
 async fn a_sign_in_always_makes_a_new_id_and_a_made_up_cookie_is_no_session_afterwards() {
     const MADE_UP: &str = "made-up-by-someone-else-0123456789abcdefghijklmnop";
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let w = world(&db, "session-fixation", None, || NOW);
     for (path, (session, _)) in [
         (
@@ -426,7 +425,7 @@ async fn a_sign_in_always_makes_a_new_id_and_a_made_up_cookie_is_no_session_afte
 
 #[tokio::test]
 async fn logout_ends_the_stored_session_and_the_old_cookie_is_refused_afterwards() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let w = world(&db, "session-logout", None, || NOW);
     let (session, _) = password_sign_in(&w).await;
     let (other, _) = password_sign_in(&w).await;

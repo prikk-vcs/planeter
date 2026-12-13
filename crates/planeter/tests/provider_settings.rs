@@ -23,8 +23,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
+use planeter_store_sqlite::Stores;
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.
@@ -50,9 +49,7 @@ fn world(name: &str) -> World {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("root")).unwrap();
     // The database exists as the server makes it (the commands never make it).
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    drop(SqliteAccountStore::new(db.clone()).unwrap());
-    drop(SqliteCredentialStore::new(db).unwrap());
+    Stores::open(dir.join("state.db")).unwrap();
     World { dir }
 }
 

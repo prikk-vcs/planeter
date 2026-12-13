@@ -8,7 +8,7 @@
 mod account_world;
 
 use account_world::{Caller, NOW, World, request, send, sign_in, token_secret, world};
-use planeter_auth::{AccountEventKind, AccountEventStore, EventBy, SessionId, SessionStore};
+use planeter_auth::{AccountEventKind, EventBy, SessionId};
 use planeter_store::UserId;
 
 fn csrf() -> String {
@@ -65,8 +65,8 @@ fn live(w: &World, cookie: &str) -> bool {
 }
 
 fn events(w: &World, user: &str) -> Vec<(AccountEventKind, EventBy, String)> {
-    planeter_store_sqlite::SqliteAccountEventStore::new(w.db.clone())
-        .unwrap()
+    w.db.account_events
+        .clone()
         .all(user)
         .unwrap()
         .into_iter()

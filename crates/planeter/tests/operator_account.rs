@@ -22,13 +22,12 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryCredentialStore, Sha256TokenHasher, TokenHasher,
-    TokenRecord, VerifiedIdentity,
+    Account, Authenticator, Sha256TokenHasher, TokenHasher, TokenRecord, VerifiedIdentity,
 };
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, UserId, Visibility};
+
+use planeter_store_sqlite::Stores;
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.
@@ -55,15 +54,13 @@ fn world(name: &str) -> World {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("root")).unwrap();
     // The database exists as the server makes it (the commands never make it).
-    let db = SqliteDb::open(dir.join("state.db")).unwrap();
-    drop(SqliteAccountStore::new(db.clone()).unwrap());
-    drop(SqliteCredentialStore::new(db).unwrap());
+    Stores::open(dir.join("state.db")).unwrap();
     World { dir }
 }
 
 impl World {
-    fn db(&self) -> SqliteDb {
-        SqliteDb::open(self.dir.join("state.db")).unwrap()
+    fn db(&self) -> Stores {
+        Stores::open(self.dir.join("state.db")).unwrap()
     }
 
     /// A private repository `owner/name` made by the real prikk, recorded the way the server records one.
@@ -78,7 +75,9 @@ impl World {
     fn repository_row(&self, owner: &str, name: &str, id: &str) {
         let path = self.dir.join("root").join("rr").join(id);
         std::fs::create_dir_all(&path).unwrap();
-        SqliteRepositoryStore::new(self.db())
+        self.db()
+            .repositories
+            .clone()
             .create(RepositoryRecord {
                 repo_id: RepoId::new(id),
                 owner: Owner::User(owner.into()),
@@ -93,8 +92,8 @@ impl World {
     }
 
     fn token(&self, secret: &str, user: &str) {
-        SqliteCredentialStore::new(self.db())
-            .unwrap()
+        self.db()
+            .credential_setup()
             .add_token(TokenRecord {
                 hash: TokenHasher::hash(&Sha256TokenHasher, secret),
                 user: UserId::new(user),
@@ -115,7 +114,7 @@ impl World {
     /// what a canary is looked for in.
     fn dump(&self) -> Vec<String> {
         let db = self.db();
-        let conn = db.lock().unwrap();
+        let conn = db.connection();
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
             .unwrap()
@@ -522,6 +521,7 @@ fn every_command_works_beside_a_running_server_and_is_seen_on_the_very_next_requ
 
 #[test]
 fn an_identity_linked_by_the_command_signs_in_through_the_authenticator() {
+    let stores = Stores::open_in_memory().unwrap();
     // The real server cannot reach a provider on this host (the egress guard refuses loopback), so the sign-in half is the authenticator
     // as the OIDC tests have it: the link the command wrote is what `authenticate_oidc` finds; and a command for another issuer is refused.
     let w = world("link");
@@ -596,8 +596,8 @@ fn an_identity_linked_by_the_command_signs_in_through_the_authenticator() {
         "the subject is never shown"
     );
     let auth = Authenticator::new(
-        std::sync::Arc::new(SqliteAccountStore::new(w.db()).unwrap()),
-        std::sync::Arc::new(InMemoryCredentialStore::new()),
+        w.db().accounts.clone(),
+        stores.credentials.clone(),
         std::sync::Arc::new(planeter_auth::Argon2idHasher),
         std::sync::Arc::new(Sha256TokenHasher),
     );
@@ -718,7 +718,9 @@ fn every_refusal_changes_nothing_says_why_and_speaks_both_languages() {
     // A repository row (the refusals need no prikk: they stop before anything is opened).
     let dir = w.dir.join("root/rr/r1");
     std::fs::create_dir_all(&dir).unwrap();
-    SqliteRepositoryStore::new(w.db())
+    w.db()
+        .repositories
+        .clone()
         .create(RepositoryRecord {
             repo_id: RepoId::new("r1"),
             owner: Owner::User("alice".into()),
@@ -1182,8 +1184,7 @@ fn disable_names_the_repositories_it_leaves_without_an_administrator_bounded_and
         let path = w.dir.join(format!("root/rr/o{i:02}"));
         std::fs::create_dir_all(&path).unwrap();
         w.db()
-            .lock()
-            .unwrap()
+            .connection()
             .execute(
                 "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES (?1, 'org', 'acme', ?2, 'public', 0, ?3)",
                 (format!("o{i:02}"), format!("r{i:02}"), path.to_string_lossy().into_owned()),
@@ -1245,7 +1246,7 @@ fn disable_names_the_repositories_it_leaves_without_an_administrator_bounded_and
 #[test]
 fn list_is_bounded_and_list_check_reports_a_case_collision_and_every_command_still_works() {
     let w = world("collision");
-    let accounts = SqliteAccountStore::new(w.db()).unwrap();
+    let accounts = w.db().accounts.clone();
     for h in ["Alice", "alice", "ALICE", "bob"] {
         accounts.upsert(Account::local(h, h, None)).unwrap();
     }
@@ -1291,7 +1292,7 @@ fn list_is_bounded_and_list_check_reports_a_case_collision_and_every_command_sti
     // 505 accounts: `list` prints 500 and says how many more.
     {
         let db = w.db();
-        let conn = db.lock().unwrap();
+        let conn = db.connection();
         for i in 0..505 {
             conn.execute(
                 "INSERT INTO accounts (user, display_name, handle_key) VALUES (?1, 'x', ?1)",
@@ -1319,7 +1320,7 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
     // The auth tables exactly as 0.9.0 created them (no new column, no events table), with an account, a token and a session in them.
     {
         let db = w.db();
-        let c = db.lock().unwrap();
+        let c = db.connection();
         c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions;").unwrap();
         c.execute_batch(
             "CREATE TABLE accounts (user TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT, password_hash TEXT);
@@ -1345,7 +1346,7 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
     // The old token is what it was. The old session is not: the table that held its id in plain text is gone (RFC 014 Amendment 2, A),
     // whatever the command was, and the disable ended every session of the account in the table that replaced it.
     let db = w.db();
-    let c = db.lock().unwrap();
+    let c = db.connection();
     let old_table: i64 = c
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'",
@@ -1370,10 +1371,7 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
 fn a_held_write_lock_gives_the_busy_sentence_exit_5_and_nothing_changes() {
     let w = world("busy");
     let held = w.db();
-    held.lock()
-        .unwrap()
-        .execute_batch("BEGIN IMMEDIATE")
-        .unwrap();
+    held.connection().execute_batch("BEGIN IMMEDIATE").unwrap();
     let before = w.dump_without_locking_writers();
     let started = Instant::now();
     let o = w.op(&["account", "create", "alice", "--name", "Alice"], None);
@@ -1401,7 +1399,7 @@ fn a_held_write_lock_gives_the_busy_sentence_exit_5_and_nothing_changes() {
         "{}",
         err(&o)
     );
-    held.lock().unwrap().execute_batch("ROLLBACK").unwrap();
+    held.connection().execute_batch("ROLLBACK").unwrap();
     assert_eq!(w.dump(), before, "nothing was changed");
     // After the lock is let go the same command works.
     assert_eq!(
@@ -1450,8 +1448,7 @@ fn many_commands_at_once_beside_a_server_neither_corrupt_nor_deadlock() {
     // Each wrote exactly two events (created, and none other: no password).
     let events: i64 = w
         .db()
-        .lock()
-        .unwrap()
+        .connection()
         .query_row("SELECT COUNT(*) FROM account_events", [], |r| r.get(0))
         .unwrap();
     assert_eq!(events, 8);
@@ -1810,8 +1807,6 @@ fn without_a_terminal_and_without_a_descriptor_a_password_is_refused_not_read_fr
 
 #[test]
 fn the_sentence_a_command_prints_is_render_event_of_the_event_it_just_wrote_in_both_languages() {
-    use planeter_auth::AccountEventStore;
-    use planeter_store_sqlite::SqliteAccountEventStore;
     use planeter_web::account_events::render_event;
     use planeter_web::catalog::{Lang, T};
     let w = world("sentence");
@@ -1819,8 +1814,9 @@ fn the_sentence_a_command_prints_is_render_event_of_the_event_it_just_wrote_in_b
     let t_en = T::new(Lang::from_tag("en").unwrap());
     let t_ja = T::new(Lang::from_tag("ja").unwrap());
     let newest = |handle: &str| {
-        SqliteAccountEventStore::new(w.db())
-            .unwrap()
+        w.db()
+            .account_events
+            .clone()
             .recent(handle, 1)
             .unwrap()
             .remove(0)
@@ -1896,7 +1892,7 @@ fn list_check_reports_an_account_whose_handle_is_a_word_of_the_server_and_does_n
     // `account` is a word of the server (the pages of a person's own account are under it): an account that has it keeps working, is reported
     // by `list --check` as case collisions are, and is not renamed (RFC 014 Amendment 2, D; handoff decision 14).
     let w = world("reserved-handle");
-    let accounts = SqliteAccountStore::new(w.db()).unwrap();
+    let accounts = w.db().accounts.clone();
     for h in ["account", "carol", "login"] {
         accounts.upsert(Account::local(h, h, None)).unwrap();
     }

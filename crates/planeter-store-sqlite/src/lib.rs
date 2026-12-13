@@ -20,6 +20,7 @@ mod revision;
 mod session_behaviour;
 mod sqlite;
 mod stage;
+mod stores;
 
 pub use account_ops::SqliteAccountOps;
 pub use auth::{
@@ -35,3 +36,4 @@ pub use review::SqliteReviewStore;
 pub use revision::SqliteRevisions;
 pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
 pub use stage::SqliteStageStore;
+pub use stores::{OpenError, Step, Stores};

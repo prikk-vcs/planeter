@@ -22,6 +22,9 @@ planeter-registry = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
 
 [dev-dependencies]
+# Test-only: `Stores::connection` (the `test-support` feature), for the tests that read or change a row no operation reaches. A production build
+# does not see the feature: `cargo tree -e features -p planeter` shows it only for the tests (RFC 016 handoff 2, T4 a).
+planeter-store-sqlite = { workspace = true, features = ["test-support"] }
 # Test-only (the real-server delivery tests read JSON replies and share the engine tests' fixtures): already in the lock through the
 # web and prikk crates; nothing new enters `Cargo.lock`.
 serde_json = { workspace = true }

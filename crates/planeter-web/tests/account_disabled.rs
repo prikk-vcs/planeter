@@ -13,15 +13,13 @@ use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, PasswordHash, PasswordHasher, SessionStore,
-    Sha256TokenHasher, TokenHasher, TokenRecord,
+    Account, Authenticator, PasswordHash, PasswordHasher, Sha256TokenHasher, TokenHasher,
+    TokenRecord,
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const NOW: u64 = 1_000_000;
@@ -50,16 +48,18 @@ impl PasswordHasher for Counting {
 
 struct World {
     router: Router,
-    accounts: Arc<SqliteAccountStore>,
-    sessions: Arc<SqliteSessionStore>,
+    accounts: Arc<dyn planeter_auth::AccountStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
     hasher: Arc<Counting>,
 }
 
 fn world(name: &str) -> World {
-    let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
-    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
-    let sessions = Arc::new(SqliteSessionStore::new(db).unwrap());
+    let mem = Stores::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
+    let accounts = db.accounts.clone();
+    let creds = db.credentials.clone();
+    let seed = db.credential_setup();
+    let sessions = db.sessions.clone();
     let hasher = Arc::new(Counting::default());
     for user in ["alice", "bob"] {
         accounts
@@ -67,21 +67,20 @@ fn world(name: &str) -> World {
             .unwrap();
     }
     for (secret, user) in [("tok-alice", "alice"), ("tok-bob", "bob")] {
-        creds
-            .add_token(TokenRecord {
-                id: String::new(),
-                name: String::new(),
-                created_at: None,
-                last_used_at: None,
-                hash: Sha256TokenHasher.hash(secret),
-                user: UserId::new(user),
-                scope: Scope {
-                    access: ScopeAccess::Full,
-                    repos: RepoScope::All,
-                    expires_at: None,
-                },
-            })
-            .unwrap();
+        seed.add_token(TokenRecord {
+            id: String::new(),
+            name: String::new(),
+            created_at: None,
+            last_used_at: None,
+            hash: Sha256TokenHasher.hash(secret),
+            user: UserId::new(user),
+            scope: Scope {
+                access: ScopeAccess::Full,
+                repos: RepoScope::All,
+                expires_at: None,
+            },
+        })
+        .unwrap();
     }
     let auth = Arc::new(
         Authenticator::new(
@@ -94,9 +93,9 @@ fn world(name: &str) -> World {
     );
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = mem.repositories.clone();
     let hosting = Arc::new(
-        HostingService::new(root, store as Arc<dyn RepositoryStore>)
+        HostingService::new(root, store as Arc<dyn planeter_store::RepositoryStore>)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
     // alice's private repository, made by the real prikk when it is there: what a token is *for* is shown by a read that only she may do.
@@ -110,7 +109,7 @@ fn world(name: &str) -> World {
             )
             .expect("create repo");
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = mem.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,

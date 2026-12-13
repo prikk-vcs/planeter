@@ -14,17 +14,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, AuthError, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcProvider, PasswordHash, SessionStore,
+    Account, AccountStore, AuthError, Authenticator, InsecureStubHasher, OidcConfig, OidcProvider,
+    PasswordHash,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{SqliteAccountStore, SqliteSessionStore};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
+
 use planeter_web::{AppState, ContentOrigin, router};
 
 const ISSUER: &str = "https://idp.example";
@@ -90,18 +88,25 @@ fn app(subdir: &str) -> (AppState, Arc<MockFetcher>) {
 }
 
 /// [`app`], and the account store behind it (so a test can disable an account).
-fn app_with_accounts(subdir: &str) -> (AppState, Arc<MockFetcher>, Arc<InMemoryAccountStore>) {
+fn app_with_accounts(
+    subdir: &str,
+) -> (
+    AppState,
+    Arc<MockFetcher>,
+    Arc<dyn planeter_auth::AccountStore>,
+) {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn planeter_store::RepositoryStore> = stores.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store));
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     accounts
         .upsert(Account {
             created_at: None,
@@ -119,7 +124,7 @@ fn app_with_accounts(subdir: &str) -> (AppState, Arc<MockFetcher>, Arc<InMemoryA
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
         accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -147,7 +152,7 @@ fn app_with_accounts(subdir: &str) -> (AppState, Arc<MockFetcher>, Arc<InMemoryA
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -442,7 +447,7 @@ async fn an_identity_with_no_account_is_told_it_is_not_linked_in_the_same_plain_
 /// An account store that disables the account **after** it has been read once: the provider's answer has been checked against an active
 /// account, and the disable lands before the session is made.
 struct DisablesAfterRead {
-    inner: SqliteAccountStore,
+    inner: Arc<dyn planeter_auth::AccountStore>,
     armed: AtomicBool,
 }
 
@@ -482,9 +487,10 @@ impl AccountStore for DisablesAfterRead {
 /// IS-117: a disable between the provider's answer and the session leaves no session (and none after `enable`).
 #[tokio::test]
 async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_session() {
+    let stores = Stores::open_in_memory().unwrap();
     let (mut state, fetcher) = app("web-oidc-stale");
-    let db = SqliteDb::open_in_memory().unwrap();
-    let inner = SqliteAccountStore::new(db.clone()).unwrap();
+    let db = Stores::open_in_memory().unwrap();
+    let inner = db.accounts.clone();
     inner
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
@@ -495,11 +501,11 @@ async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_sessio
         inner,
         armed: AtomicBool::new(true),
     });
-    let sessions = Arc::new(SqliteSessionStore::new(db).unwrap());
+    let sessions = db.sessions.clone();
     let hasher = Arc::new(InsecureStubHasher);
     state.auth = Arc::new(Authenticator::new(
         accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));

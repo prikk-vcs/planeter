@@ -13,17 +13,12 @@ use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountService, AccountStore, Authenticator, PasswordHash, PasswordHasher,
-    SessionStore, Sha256TokenHasher, TokenHasher, TokenRecord,
+    Account, AccountService, Authenticator, PasswordHash, PasswordHasher, Sha256TokenHasher,
+    TokenHasher, TokenRecord,
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{
-    SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
-};
+use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 pub const NOW: u64 = 1_000_000;
@@ -45,10 +40,10 @@ pub struct World {
     pub router: Router,
     /// The sign-in's own throttle, the one `POST /login` uses: a test can ask whether an account's sign-in is locked.
     pub login_throttle: Arc<planeter_auth::LoginThrottle>,
-    pub accounts: Arc<SqliteAccountStore>,
-    pub sessions: Arc<SqliteSessionStore>,
+    pub accounts: Arc<dyn planeter_auth::AccountStore>,
+    pub sessions: Arc<dyn planeter_auth::SessionStore>,
     pub service: Arc<AccountService>,
-    pub db: SqliteDb,
+    pub db: Stores,
 }
 
 /// The token a test presents: `tok-{user}-{scope}` (`scope` is `read-only`, `write` or `full`).
@@ -72,12 +67,14 @@ pub fn world_with_hasher(name: &str, hasher: Arc<dyn PasswordHasher>) -> World {
 }
 
 fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> World {
+    let mem = Stores::open_in_memory().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let _ = NEXT.fetch_add(1, Ordering::Relaxed);
-    let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
-    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
-    let sessions = Arc::new(SqliteSessionStore::new(db.clone()).unwrap());
+    let db = Stores::open_in_memory().unwrap();
+    let accounts = db.accounts.clone();
+    let creds = db.credentials.clone();
+    let seed = db.credential_setup();
+    let sessions = db.sessions.clone();
     for user in ["alice", "bob"] {
         accounts
             .upsert(Account::local(
@@ -97,24 +94,23 @@ fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> 
         ("alice", "full", ScopeAccess::Full),
         ("bob", "full", ScopeAccess::Full),
     ] {
-        creds
-            .add_token(TokenRecord {
-                id: String::new(),
-                name: format!("{scope} token"),
-                created_at: None,
-                last_used_at: None,
-                hash: Sha256TokenHasher.hash(&token_secret(user, scope)),
-                user: UserId::new(user),
-                scope: Scope {
-                    access,
-                    repos: RepoScope::All,
-                    expires_at: None,
-                },
-            })
-            .unwrap();
+        seed.add_token(TokenRecord {
+            id: String::new(),
+            name: format!("{scope} token"),
+            created_at: None,
+            last_used_at: None,
+            hash: Sha256TokenHasher.hash(&token_secret(user, scope)),
+            user: UserId::new(user),
+            scope: Scope {
+                access,
+                repos: RepoScope::All,
+                expires_at: None,
+            },
+        })
+        .unwrap();
     }
     let service = Arc::new(AccountService::new(
-        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
+        db.account_ops.clone(),
         hasher.clone(),
         Arc::new(planeter_web::creation::is_reserved),
     ));
@@ -126,12 +122,12 @@ fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> 
     );
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = mem.repositories.clone();
     let hosting = Arc::new(
-        HostingService::new(root, store as Arc<dyn RepositoryStore>)
+        HostingService::new(root, store as Arc<dyn planeter_store::RepositoryStore>)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn planeter_store::MembershipStore> = mem.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,

@@ -38,7 +38,7 @@ impl SqliteDb {
     }
 
     /// The database file, or `None` for an in-memory database.
-    pub fn path(&self) -> Option<&Path> {
+    pub(crate) fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
 
@@ -79,7 +79,7 @@ impl SqliteDb {
     /// Add `column` to `table` if it is not there (`ALTER TABLE … ADD COLUMN`), so a schema change reaches an
     /// existing database exactly once and a second call changes nothing. `declaration` is the column's type and
     /// constraints, trusted code (never user input).
-    pub fn ensure_column(&self, table: &str, column: &str, declaration: &str) -> Result<()> {
+    pub(crate) fn ensure_column(&self, table: &str, column: &str, declaration: &str) -> Result<()> {
         let conn = self.lock()?;
         let mut stmt = conn
             .prepare(&format!("PRAGMA table_info({table})"))
@@ -101,13 +101,24 @@ impl SqliteDb {
 
     /// Apply an idempotent schema batch (`CREATE TABLE IF NOT EXISTS …`). Upper crates use this to add
     /// their own tables to the shared database.
-    pub fn apply_schema(&self, sql: &str) -> Result<()> {
+    pub(crate) fn apply_schema(&self, sql: &str) -> Result<()> {
         self.lock()?.execute_batch(sql).map_err(backend)
     }
 
-    /// Lock the connection. **Still public** (RFC 016 step C found fourteen uses outside the engine, all in the tests of `planeter`:
-    /// `tests/operator_token.rs` and `tests/delivery_real_server.rs`; the architect decides how they go): it was to become `pub(crate)`.
+    /// Lock the connection. **Crate-private**; with the `test-support` feature (enabled by this crate's own tests and by the tests of other
+    /// crates through [`crate::Stores::connection`], never by a production build) it is public, so that a test can read or change a row.
+    #[cfg(feature = "test-support")]
     pub fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.lock_connection()
+    }
+
+    /// Lock the connection (crate-private without the `test-support` feature).
+    #[cfg(not(feature = "test-support"))]
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.lock_connection()
+    }
+
+    fn lock_connection(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn
             .lock()
             .map_err(|_| StoreError::Backend("sqlite connection lock poisoned".to_owned()))

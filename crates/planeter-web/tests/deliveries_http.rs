@@ -32,8 +32,8 @@ use planeter_auth::{
 };
 use planeter_core::{NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
-    ChangeStore as _, DeliveryStore as _, InMemoryMembershipStore, MembershipStore, Owner,
-    ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, Role, Subject, UserId, Visibility,
+    InMemoryMembershipStore, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    Role, Subject, UserId, Visibility,
 };
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 use world::*;
@@ -1290,7 +1290,6 @@ fn row(
     day: u64,
     backfilled: bool,
 ) {
-    use planeter_store::KeyEventStore as _;
     s.svc
         .key_events
         .record(&planeter_store::KeyEvent {

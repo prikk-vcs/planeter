@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility};
-use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
+use planeter_store::{Owner, RepoId, RepositoryRecord, Visibility};
+use planeter_store_sqlite::Stores;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("server-kill-{name}"));
@@ -166,8 +166,9 @@ fn a_sigkilled_server_leaves_no_bwrap_or_prikk_process_of_an_in_flight_call() {
     }
     // A public repository record pointing at the (empty) directory the sandbox will bind.
     {
-        let db = SqliteDb::open(dir.join("db.sqlite")).expect("db");
-        SqliteRepositoryStore::new(db)
+        let db = Stores::open(dir.join("db.sqlite")).expect("db");
+        db.repositories
+            .clone()
             .create(RepositoryRecord {
                 repo_id: RepoId::new("r1"),
                 owner: Owner::User("alice".into()),

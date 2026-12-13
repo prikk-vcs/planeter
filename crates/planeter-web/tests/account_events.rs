@@ -8,14 +8,12 @@ use std::sync::Arc;
 
 use planeter_auth::password::check_new_password;
 use planeter_auth::{
-    AccountEvent, AccountEventKind as K, AccountEventStore, AccountService, Argon2idHasher,
-    EventBy, EventDetail, RepoRole, Sha256TokenHasher, TokenHasher, TokenSpec,
+    AccountEvent, AccountEventKind as K, AccountService, Argon2idHasher, EventBy, EventDetail,
+    RepoRole, Sha256TokenHasher, TokenHasher, TokenSpec,
 };
 use planeter_core::ScopeAccess;
-use planeter_store_sqlite::SqliteDb;
-use planeter_store_sqlite::{
-    SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
-};
+use planeter_store_sqlite::Stores;
+
 use planeter_web::account_events::render_event;
 use planeter_web::catalog::{Lang, T, shipped};
 
@@ -376,15 +374,15 @@ fn catalog_words() -> BTreeSet<String> {
 
 #[test]
 fn no_stored_detail_holds_a_word_of_the_catalogs_except_the_role_and_scope_codes() {
-    let db = SqliteDb::open_in_memory().unwrap();
+    let db = Stores::open_in_memory().unwrap();
     let service = AccountService::new(
-        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
+        db.account_ops.clone(),
         Arc::new(Argon2idHasher),
         Arc::new(|w: &str| w == "api"),
     );
-    let _ = SqliteAccountStore::new(db.clone()).unwrap();
-    let _ = SqliteCredentialStore::new(db.clone()).unwrap();
-    let events = SqliteAccountEventStore::new(db.clone()).unwrap();
+    let _ = db.accounts.clone();
+    let _ = db.credentials.clone();
+    let events = db.account_events.clone();
     // Names that are not words of any catalog: what a person typed is theirs, and the canary tells it from what the system wrote.
     let (handle, owner, repo, issuer, reason, token_name) = (
         "zqalice",
@@ -394,8 +392,7 @@ fn no_stored_detail_holds_a_word_of_the_catalogs_except_the_role_and_scope_codes
         "xqzwreason",
         "xqzwtoken",
     );
-    db.lock()
-        .unwrap()
+    db.connection()
         .execute(
             "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES ('r1', 'user', ?1, ?2, 'private', 0, '/p')",
             (owner, repo),

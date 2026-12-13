@@ -11,13 +11,8 @@ use std::time::Duration;
 
 use planeter_core::{HostingService, LeaseManager, new_boot_id};
 use planeter_prikk::{PrikkRepo, Sandbox};
-use planeter_store::{
-    ChangeStore, DeliveryStore, InMemoryRepositoryStore, Owner, ProposalPolicy, RepoId,
-    RepositoryRecord, RepositoryStore, RevisionStore, UserId, Visibility,
-};
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteLeaseRecords, SqliteRevisions,
-};
+use planeter_store::{Owner, ProposalPolicy, RepoId, RepositoryRecord, UserId, Visibility};
+use planeter_store_sqlite::Stores;
 use planeter_transport::delivery::{DeliveryConfig, DeliveryService};
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, Metrics, ProposeConfig, ProposeMeta,
@@ -361,9 +356,9 @@ pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Services {
     pub base: PathBuf,
     pub hosting: Arc<HostingService>,
-    pub repos: Arc<InMemoryRepositoryStore>,
-    pub deliveries: Arc<SqliteDeliveryStore>,
-    pub changes: Arc<SqliteChangeStore>,
+    pub repos: Arc<dyn planeter_store::RepositoryStore>,
+    pub deliveries: Arc<dyn planeter_store::DeliveryStore>,
+    pub changes: Arc<dyn planeter_store::ChangeStore>,
     pub artifacts: Arc<ArtifactStore>,
     pub export: Arc<ExportService>,
     pub leases: Arc<LeaseManager>,
@@ -373,7 +368,7 @@ pub struct Services {
     pub delivery: Arc<DeliveryService>,
     pub record: RepositoryRecord,
     /// The record of where each key came from (rows are written by the tests that show them).
-    pub key_events: Arc<planeter_store::InMemoryKeyEventStore>,
+    pub key_events: Arc<dyn planeter_store::KeyEventStore>,
 }
 
 pub const REPO: &str = "fg01";
@@ -405,7 +400,8 @@ pub fn open_full(
     binary: Option<PathBuf>,
     tweak: impl FnOnce(&mut DeliveryConfig),
 ) -> Services {
-    let db = SqliteDb::open(base.join("state.db")).unwrap();
+    let mem = Stores::open_in_memory().unwrap();
+    let db = Stores::open(base.join("state.db")).unwrap();
     let record = RepositoryRecord {
         repo_id: RepoId::new(REPO),
         owner: Owner::User("alice".into()),
@@ -416,20 +412,22 @@ pub fn open_full(
         proposals: ProposalPolicy::Members,
         path: repo_path(base),
     };
-    let repos = Arc::new(InMemoryRepositoryStore::new());
+    let repos = mem.repositories.clone();
     repos.create(record.clone()).unwrap();
-    let mut hosting =
-        HostingService::new(base.join("root"), repos.clone() as Arc<dyn RepositoryStore>)
-            .with_sandbox(sandbox);
+    let mut hosting = HostingService::new(
+        base.join("root"),
+        repos.clone() as Arc<dyn planeter_store::RepositoryStore>,
+    )
+    .with_sandbox(sandbox);
     if let Some(b) = binary {
         hosting = hosting.with_binary(b);
     }
     let hosting = Arc::new(hosting);
-    let deliveries = Arc::new(SqliteDeliveryStore::new(db.clone()).unwrap());
-    let changes = Arc::new(SqliteChangeStore::new(db.clone()).unwrap());
-    let revisions = Arc::new(SqliteRevisions::new(db.clone()).unwrap());
+    let deliveries = db.deliveries.clone();
+    let changes = db.changes.clone();
+    let revisions = db.revisions.clone();
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(SqliteLeaseRecords::new(db.clone()).unwrap()),
+        db.leases.clone(),
         new_boot_id(),
         real_clock,
         Duration::from_secs(1),
@@ -437,13 +435,13 @@ pub fn open_full(
     let artifacts = Arc::new(ArtifactStore::open(base.join("artifacts")).unwrap());
     let spool = Spool::open(base.join("spool"), 512 << 20).unwrap();
     let metrics = Arc::new(Metrics::new());
-    let key_events = Arc::new(planeter_store::InMemoryKeyEventStore::new());
+    let key_events = mem.key_events.clone();
     let export = Arc::new(
         ExportService::new(
             hosting.clone(),
             spool,
             leases.clone(),
-            revisions as Arc<dyn RevisionStore>,
+            revisions as Arc<dyn planeter_store::RevisionStore>,
             ExportConfig::default(),
             metrics.clone(),
         )
@@ -459,19 +457,19 @@ pub fn open_full(
             hosting.clone(),
             artifacts.clone(),
             leases.clone(),
-            changes.clone() as Arc<dyn ChangeStore>,
+            changes.clone() as Arc<dyn planeter_store::ChangeStore>,
             export.clone(),
             propose_config.clone(),
             metrics.clone(),
         )
         .with_clock(real_clock),
     );
-    let recoveries = Arc::new(planeter_store_sqlite::SqliteRecoveries::new(db.clone()).unwrap());
+    let recoveries = db.recoveries.clone();
     let recovery = Arc::new(
         RecoveryService::new(
             hosting.clone(),
             leases.clone(),
-            changes.clone() as Arc<dyn ChangeStore>,
+            changes.clone() as Arc<dyn planeter_store::ChangeStore>,
             recoveries as Arc<dyn planeter_store::RecoveryStore>,
             export.clone(),
             RecoveryConfig {
@@ -491,8 +489,8 @@ pub fn open_full(
     tweak(&mut config);
     let mut delivery = DeliveryService::new(
         hosting.clone(),
-        deliveries.clone() as Arc<dyn DeliveryStore>,
-        changes.clone() as Arc<dyn ChangeStore>,
+        deliveries.clone() as Arc<dyn planeter_store::DeliveryStore>,
+        changes.clone() as Arc<dyn planeter_store::ChangeStore>,
         artifacts.clone(),
         export.clone(),
         leases.clone(),

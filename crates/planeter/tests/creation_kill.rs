@@ -30,11 +30,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{ChangeStore, Owner, RepoId, RepositoryStore, StageStore, UserId};
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::{
-    SqliteChangeStore, SqliteDb, SqliteLeaseRecords, SqliteRepositoryStore, SqliteStageStore,
-};
+use planeter_store::{Owner, RepoId, UserId};
+
+use planeter_store_sqlite::Stores;
 
 fn can_run() -> bool {
     if !archives::prikk_available() || !sandbox_gate::sandbox_works() {
@@ -150,9 +148,8 @@ fn frame(meta: &str, archive: &[u8]) -> Vec<u8> {
 }
 
 fn add_token(dir: &Path) {
-    let db = SqliteDb::open(dir.join("db.sqlite")).unwrap();
-    SqliteCredentialStore::new(db)
-        .unwrap()
+    let db = Stores::open(dir.join("db.sqlite")).unwrap();
+    db.credential_setup()
         .add_token(TokenRecord {
             id: String::new(),
             name: String::new(),
@@ -235,13 +232,8 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
     assert_eq!(status, 201, "{}", text_of(&body));
     let stage = json_str(&text_of(&body), "stage_id").expect("stage_id");
     // Not yet a repository.
-    let db = || SqliteDb::open(dir.join("db.sqlite")).unwrap();
-    assert!(
-        SqliteRepositoryStore::new(db())
-            .creating()
-            .unwrap()
-            .is_empty()
-    );
+    let db = || Stores::open(dir.join("db.sqlite")).unwrap();
+    assert!(db().repositories.clone().creating().unwrap().is_empty());
 
     // Confirm, and kill the server once the half-made repository has bytes of the import in it.
     let port = first.port;
@@ -257,7 +249,7 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
     });
     let deadline = Instant::now() + Duration::from_secs(120);
     let creating = loop {
-        let rows = SqliteRepositoryStore::new(db()).creating().unwrap();
+        let rows = db().repositories.clone().creating().unwrap();
         if let Some(r) = rows.first()
             && dir_bytes(&r.path.join(".prikk")) > 150_000
         {
@@ -276,16 +268,16 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
 
     // What the kill left: a `creating` record, its directory, a stage being confirmed, and the lease record of the dead holder.
     assert!(
-        SqliteRepositoryStore::new(db())
+        db().repositories
+            .clone()
             .resolve(&Owner::User("alice".into()), "arch")
             .unwrap()
             .is_none(),
         "invisible"
     );
     assert!(creating.path.is_dir(), "the half-made directory is on disk");
-    assert_eq!(SqliteStageStore::new(db()).unwrap().all().unwrap().len(), 1);
-    let leases_before =
-        planeter_store::LeaseRecordStore::list(&SqliteLeaseRecords::new(db()).unwrap()).unwrap();
+    assert_eq!(db().stages.clone().all().unwrap().len(), 1);
+    let leases_before = planeter_store::LeaseRecordStore::list(&*db().leases).unwrap();
     assert!(
         leases_before
             .iter()
@@ -306,18 +298,10 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
         "{log}"
     );
     assert!(
-        SqliteRepositoryStore::new(db())
-            .creating()
-            .unwrap()
-            .is_empty(),
+        db().repositories.clone().creating().unwrap().is_empty(),
         "no record"
     );
-    assert!(
-        SqliteRepositoryStore::new(db())
-            .known_ids()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(db().repositories.clone().known_ids().unwrap().is_empty());
     assert!(!creating.path.exists(), "no directory");
     assert!(
         dirs_in(&dir.join("repos")).is_empty(),
@@ -325,11 +309,7 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
         dirs_in(&dir.join("repos"))
     );
     assert!(
-        SqliteStageStore::new(db())
-            .unwrap()
-            .all()
-            .unwrap()
-            .is_empty(),
+        db().stages.clone().all().unwrap().is_empty(),
         "no stage record"
     );
     assert!(
@@ -339,15 +319,15 @@ fn a_server_killed_in_the_middle_of_an_archive_creation_leaves_nothing_and_the_n
             == 0,
         "no stage directory"
     );
-    let leases =
-        planeter_store::LeaseRecordStore::list(&SqliteLeaseRecords::new(db()).unwrap()).unwrap();
+    let leases = planeter_store::LeaseRecordStore::list(&*db().leases).unwrap();
     assert!(
         leases.iter().all(|l| l.repo_id != creating.repo_id),
         "{leases:?}"
     );
     assert!(
-        !SqliteChangeStore::new(db())
-            .unwrap()
+        !db()
+            .changes
+            .clone()
             .repo_flags(&RepoId::new(creating.repo_id.as_str()))
             .unwrap()
             .needs_recovery,
@@ -429,13 +409,9 @@ fn a_server_killed_while_an_archive_is_uploaded_leaves_a_stage_directory_the_nex
         stage_dir.is_dir(),
         "the half-written stage is on disk after the kill"
     );
-    let db = || SqliteDb::open(dir.join("db.sqlite")).unwrap();
+    let db = || Stores::open(dir.join("db.sqlite")).unwrap();
     assert!(
-        SqliteStageStore::new(db())
-            .unwrap()
-            .all()
-            .unwrap()
-            .is_empty(),
+        db().stages.clone().all().unwrap().is_empty(),
         "and has no record"
     );
 

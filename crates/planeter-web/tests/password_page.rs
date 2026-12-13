@@ -11,7 +11,7 @@ mod account_world;
 use account_world::{
     Caller, NOW, World, request, send, sign_in, token_secret, world, world_passwords_off,
 };
-use planeter_auth::{AccountEventKind, AccountEventStore, AccountStore, EventBy, SessionStore};
+use planeter_auth::{AccountEventKind, EventBy};
 use planeter_store::UserId;
 
 const NEW: &str = "a-new-password-of-the-person-7";
@@ -63,8 +63,8 @@ fn stored(w: &World, user: &str) -> String {
 }
 
 fn events(w: &World, user: &str) -> Vec<(AccountEventKind, EventBy, String)> {
-    planeter_store_sqlite::SqliteAccountEventStore::new(w.db.clone())
-        .unwrap()
+    w.db.account_events
+        .clone()
         .all(user)
         .unwrap()
         .into_iter()
