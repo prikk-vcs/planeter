@@ -217,3 +217,18 @@ In a sequence of requests **every answer is as today**; the equality look (scope
 ### 10. Order of work (unchanged from the scope)
 
 C: the equality look proven on **0.12.2**'s baseline (the scope said 0.12.1; 0.12.2 is released), the red layering test, and the **move** into the two crates with no change of logic; stop. D: §2 to §6, with the suite, the retirement and the door; stop. E: the candidate.
+
+### Correction 1 to Amendment 1 (2026-12-13, SCHEDULE D-210) — the account records and interfaces stay in `planeter-auth`
+
+**Found by** the dev team, who stopped at the stop conditions of the first handoff (`rfcs/handoffs/016-storage/stage-1-move-handoff-v1.md`) and read before moving anything. **The fault was mine:** Amendment 1 §4 and RFC 016 D-2 said that the account records and interfaces move to `planeter-store`, and I had not read what those records name.
+
+**What they name.** A token's `Scope` is made of `ScopeAccess` and `RepoScope` of `planeter-core`, whose rules name `Action`; the events name `RepoRole` and the text rules (`escape_display`, `ymd`) of `planeter-auth`; the sessions use `sha256_hex` and `touch_due`; `create_for` names `SignInProof`. And the account transactions **build their events from what they read inside the transaction**, with those rules. Moving the records into `planeter-store` means moving authorization vocabulary into it (a refactor with a wide diff, not a move), or keeping two copies of a type.
+
+**Decision.**
+1. **The records, interfaces and in-memory implementations of accounts, sessions, tokens and account events stay in `planeter-auth`.** The account operations of §2.5 are interfaces **there**. What leaves `planeter-auth` is **all SQL, and the driver**: no `rusqlite` and no `SqliteDb` in it.
+2. **The engine implements the interfaces of both crates.** Among workspace crates it may list `planeter-store`, `planeter-core` and `planeter-auth`, and no other. The order: `planeter-store` < `planeter-core` < `planeter-auth` < `planeter-store-sqlite` < `planeter`. Nothing lower lists the engine; only the binary lists it under `[dependencies]`.
+3. **The transactions move into the engine verbatim**, and may call the pure helpers of `planeter-auth` and `planeter-core` that they call today (building an event, the text rules, `handle_key`). What the service computes before the transaction (checks, hashing, the key) stays in the service and arrives as arguments.
+4. **Proofs.** `SignInProof` and `PasswordProof` keep their private fields and `pub(crate)` constructors (their point); the engine reads them through public accessors.
+5. **What this changes in the text above:** the sentence of D-2 "the account, token, session and event records and their interfaces move there from `planeter-auth`", the first bullet of §4, and "(moved from `planeter-auth`, RFC 016 D-2)" in the heading of §2.5. **What it keeps:** D-2's aim (no SQL above the engine), R-1 to R-4, the catalogue, and the conformance suite.
+6. **The cost, named:** a PostgreSQL engine will depend on `planeter-auth`, and through it on `planeter-core` and `planeter-prikk`. If that matters then, a crate that holds the shared vocabulary is a step of its own (STATUS IS-124), not part of a move.
+
