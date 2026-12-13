@@ -34,6 +34,8 @@ pub use lease::SqliteLeaseRecords;
 pub use recovery::SqliteRecoveries;
 pub use review::SqliteReviewStore;
 pub use revision::SqliteRevisions;
+#[cfg(feature = "test-support")]
+pub use sqlite::set_call_hook;
 pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
 pub use stage::SqliteStageStore;
 pub use stores::{OpenError, Step, Stores};

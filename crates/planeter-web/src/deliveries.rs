@@ -243,15 +243,28 @@ fn titled(titles: &[(String, String)], ids: &[String]) -> Vec<TitledId> {
         .collect()
 }
 
-fn report_json(svc: &DeliveryService, repo: &planeter_store::RepoId, r: &Report) -> ReportJson {
-    let all: Vec<String> = r
-        .proposals_stay
+/// The ids of the proposals a report names, in the order of its three lists.
+fn proposal_ids(r: &Report) -> Vec<String> {
+    r.proposals_stay
         .iter()
         .chain(&r.proposals_land)
         .chain(&r.proposals_cannot_be_kept)
         .cloned()
-        .collect();
-    let titles = svc.titles(repo, &all);
+        .collect()
+}
+
+/// The titles of the proposals the delivery's report names, **read through the door** (a store read, so not on the handler's own thread).
+async fn titles_of(svc: &Arc<DeliveryService>, v: &DeliveryView) -> Vec<(String, String)> {
+    let Some(r) = v.report.as_ref() else {
+        return Vec::new();
+    };
+    let (svc, repo, ids) = (Arc::clone(svc), v.repo_id.clone(), proposal_ids(r));
+    offload(move || svc.titles(&repo, &ids))
+        .await
+        .unwrap_or_default()
+}
+
+fn report_json(titles: &[(String, String)], r: &Report) -> ReportJson {
     ReportJson {
         verdict: if r.is_acceptable() {
             "acceptable"
@@ -264,9 +277,9 @@ fn report_json(svc: &DeliveryService, repo: &planeter_store::RepoId, r: &Report)
         new_tip: r.new_tip.clone(),
         new_blocks: r.new_blocks,
         refs_added: r.refs_added.clone(),
-        proposals_stay: titled(&titles, &r.proposals_stay),
-        proposals_land: titled(&titles, &r.proposals_land),
-        proposals_cannot_be_kept: titled(&titles, &r.proposals_cannot_be_kept),
+        proposals_stay: titled(titles, &r.proposals_stay),
+        proposals_land: titled(titles, &r.proposals_land),
+        proposals_cannot_be_kept: titled(titles, &r.proposals_cannot_be_kept),
         trusted_keys: r
             .trusted_keys
             .iter()
@@ -280,7 +293,8 @@ fn report_json(svc: &DeliveryService, repo: &planeter_store::RepoId, r: &Report)
 }
 
 /// The delivery as the API shows it.
-pub fn delivery_json(svc: &DeliveryService, v: &DeliveryView, t: &T) -> DeliveryJson {
+/// `titles` are those of [`titles_of`] (the caller reads them; this function touches no store).
+pub fn delivery_json(v: &DeliveryView, t: &T, titles: &[(String, String)]) -> DeliveryJson {
     let reason = v
         .reason
         .clone()
@@ -298,7 +312,7 @@ pub fn delivery_json(svc: &DeliveryService, v: &DeliveryView, t: &T) -> Delivery
         state: v.state.as_str(),
         started_at: v.created_at,
         updated_at: v.updated_at,
-        report: v.report.as_ref().map(|r| report_json(svc, &v.repo_id, r)),
+        report: v.report.as_ref().map(|r| report_json(titles, r)),
         failure: (v.state == DeliveryState::Failed).then(|| FailureJson {
             reason: reason.unwrap_or_else(|| "unavailable".to_owned()),
         }),
@@ -318,18 +332,19 @@ fn json(state: &AppState, status: StatusCode, body: Vec<u8>) -> Response {
     resp
 }
 
-fn view_response(
+async fn view_response(
     state: &AppState,
     status: StatusCode,
-    svc: &DeliveryService,
+    svc: &Arc<DeliveryService>,
     v: &DeliveryView,
     headers: &HeaderMap,
 ) -> Response {
     let t = T::new(negotiate_from_headers(headers));
+    let titles = titles_of(svc, v).await;
     json(
         state,
         status,
-        serde_json::to_vec(&delivery_json(svc, v, &t)).unwrap_or_default(),
+        serde_json::to_vec(&delivery_json(v, &t, &titles)).unwrap_or_default(),
     )
 }
 
@@ -509,7 +524,7 @@ struct Writer {
 impl Writer {
     async fn write(&mut self, chunk: Vec<u8>) -> Result<(), DeliveryError> {
         let mut upload = self.upload.take().ok_or(DeliveryError::Unavailable)?;
-        let (upload, result) = tokio::task::spawn_blocking(move || {
+        let (upload, result) = crate::door::spawn(move || {
             let r = upload.write(&chunk);
             (upload, r)
         })
@@ -733,7 +748,7 @@ pub(crate) async fn start_handler(
         }
     }
     match view {
-        Ok(Ok(v)) => view_response(&state, status, &svc, &v, &headers),
+        Ok(Ok(v)) => view_response(&state, status, &svc, &v, &headers).await,
         Ok(Err(e)) => failure_response(&state, &e, max),
         Err(_) => error_response(&state, Failure::Internal),
     }
@@ -762,7 +777,7 @@ pub(crate) async fn view_handler(
         Ok(Ok(v)) if v.repo_id != record.repo_id => {
             failure_response(&state, &DeliveryError::NotFound, max)
         }
-        Ok(Ok(v)) => view_response(&state, StatusCode::OK, &svc, &v, &headers),
+        Ok(Ok(v)) => view_response(&state, StatusCode::OK, &svc, &v, &headers).await,
         Ok(Err(e)) => failure_response(&state, &e, max),
         Err(_) => error_response(&state, Failure::Internal),
     }
@@ -844,7 +859,7 @@ pub(crate) async fn confirm_handler(
         offload(move || svc.view(&user, &id)).await
     };
     match view {
-        Ok(Ok(v)) => view_response(&state, status, &svc, &v, &headers),
+        Ok(Ok(v)) => view_response(&state, status, &svc, &v, &headers).await,
         Ok(Err(e)) => failure_response(&state, &e, max),
         Err(_) => error_response(&state, Failure::Internal),
     }

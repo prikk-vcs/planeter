@@ -33,8 +33,8 @@ pub use creation::{
     StageSummary, StageUpload, StartupSweep, Uploaded as StageUploaded,
 };
 pub use delivery::{
-    DeliveryConfig, DeliveryError, DeliveryService, DeliveryUpload, DeliveryView, Installed,
-    Reconciled, Report as DeliveryReport, Uploaded as DeliveryUploaded,
+    DeliveryConfig, DeliveryError, DeliveryService, DeliveryUpload, DeliveryView, Handoff,
+    Installed, Reconciled, Report as DeliveryReport, Uploaded as DeliveryUploaded,
 };
 pub use export::{
     Advertisement, Artifact, ExportConfig, ExportService, FetchError, Kind, Offer, RefClass,

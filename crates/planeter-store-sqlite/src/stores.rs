@@ -261,6 +261,8 @@ impl Stores {
     /// that no store operation reaches (a clock set back, a row planted). No production build sees it.
     #[cfg(feature = "test-support")]
     pub fn connection(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
-        self.db.lock().expect("the connection lock is not poisoned")
+        self.db
+            .lock_unhooked()
+            .expect("the connection lock is not poisoned")
     }
 }

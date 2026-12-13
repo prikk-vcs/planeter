@@ -628,6 +628,11 @@ fn read_refs(driver: &CliPrikkRepo) -> Result<Option<RefsRead>, PrikkError> {
 
 type Hook = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Where the work a dropped guard still has to do goes (RFC 016 D-6): the web server gives its **door**, which runs it on the blocking pool, or
+/// in place when the runtime is shutting down. Without one the work is done in the thread that dropped the guard (the engine used from a
+/// thread of its own, a test).
+pub type Handoff = Arc<dyn Fn(Box<dyn FnOnce() + Send + 'static>) + Send + Sync>;
+
 /// The delivery engine. Cheap to share (`Arc`); every method is **blocking** (call it from `spawn_blocking`).
 pub struct DeliveryService {
     hosting: Arc<HostingService>,
@@ -644,6 +649,8 @@ pub struct DeliveryService {
     recovery: Option<Arc<RecoveryService>>,
     /// Test seam: called at named points of an install, to stop or kill the process there. Never set in production.
     hook: Option<Hook>,
+    /// Where an abandoned upload's last write goes (see [`Handoff`]).
+    handoff: Option<Handoff>,
 }
 
 impl DeliveryService {
@@ -683,7 +690,16 @@ impl DeliveryService {
             now_unix: system_now,
             recovery: None,
             hook: None,
+            handoff: None,
         })
+    }
+
+    /// Where the write of a guard that is dropped before its upload finished goes (a request that went away drops it on whatever thread
+    /// polled the request): the server's door. See [`Handoff`].
+    #[must_use]
+    pub fn with_handoff(mut self, handoff: Handoff) -> Self {
+        self.handoff = Some(handoff);
+        self
     }
 
     /// Test seam: the clock.
@@ -860,6 +876,7 @@ impl DeliveryService {
             id: id.clone(),
             now: self.now_unix,
             armed: true,
+            handoff: self.handoff.clone(),
         };
         let made = (|| -> std::io::Result<File> {
             private_dir(&guard.dir)?;
@@ -2075,25 +2092,40 @@ struct DeliveryGuard {
     id: String,
     now: fn() -> u64,
     armed: bool,
+    handoff: Option<Handoff>,
 }
 
 impl Drop for DeliveryGuard {
     fn drop(&mut self) {
-        // The directory goes only when this guard's own change of the state succeeded; otherwise it is left for whoever changed it,
-        // and for the next start's sweep.
-        if self.armed
-            && matches!(
-                self.store.advance(
-                    &self.id,
+        if !self.armed {
+            return;
+        }
+        // The write is a store call, and a guard is dropped wherever its owner was: it is handed to the door when there is one. The directory
+        // goes only when this guard's own change of the state succeeded; otherwise it is left for whoever changed it, and for the next
+        // start's sweep (which also finishes it when the process ends before the write).
+        let (store, dir, id, now) = (
+            Arc::clone(&self.store),
+            std::mem::take(&mut self.dir),
+            std::mem::take(&mut self.id),
+            self.now,
+        );
+        let work = move || {
+            if matches!(
+                store.advance(
+                    &id,
                     DeliveryState::Staged,
                     DeliveryState::Abandoned,
                     DeliveryUpdate::default(),
-                    (self.now)(),
+                    now(),
                 ),
                 Ok(Ok(_))
-            )
-        {
-            discard_dir(&self.id, &self.dir);
+            ) {
+                discard_dir(&id, &dir);
+            }
+        };
+        match &self.handoff {
+            Some(handoff) => handoff(Box::new(work)),
+            None => work(),
         }
     }
 }

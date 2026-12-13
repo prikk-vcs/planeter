@@ -410,7 +410,7 @@ impl Stream for FileStream {
                 return Poll::Ready(None);
             };
             let want = (self.remaining.min(CHUNK as u64)) as usize;
-            self.pending = Some(tokio::task::spawn_blocking(move || {
+            self.pending = Some(crate::door::spawn(move || {
                 let mut buf = vec![0u8; want];
                 let mut got = 0;
                 while got < want {
@@ -1199,7 +1199,7 @@ pub(crate) async fn propose_handler(
     loop {
         if !pending_bytes.is_empty() {
             let chunk = std::mem::take(&mut pending_bytes);
-            let wrote = tokio::task::spawn_blocking(move || {
+            let wrote = crate::door::spawn(move || {
                 let r = upload.write(&chunk);
                 (upload, r)
             })

@@ -77,7 +77,7 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    tokio::task::spawn_blocking(job)
+    crate::door::spawn(job)
         .await
         .map_err(|_| GateError::Aborted)
 }
@@ -438,7 +438,7 @@ impl BlockingGate {
                 return Err(GateError::Busy);
             }
         };
-        tokio::task::spawn_blocking(move || {
+        crate::door::spawn(move || {
             // Held until the job ends, whether or not anyone is still waiting for its result.
             let _permit = permit;
             job()
@@ -590,7 +590,7 @@ impl BlockingGate {
             }
         };
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
-        tokio::task::spawn_blocking(move || {
+        crate::door::spawn(move || {
             // Held until the job ends, whether or not anyone is still waiting for its result.
             let _held = held;
             job()

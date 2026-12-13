@@ -667,7 +667,7 @@ impl StageWriter {
 
     pub(crate) async fn write(&mut self, chunk: Vec<u8>) -> Result<(), Fail> {
         let mut upload = self.upload.take().ok_or(Fail::Internal)?;
-        let (upload, result) = tokio::task::spawn_blocking(move || {
+        let (upload, result) = crate::door::spawn(move || {
             let r = upload.write(&chunk);
             (upload, r)
         })

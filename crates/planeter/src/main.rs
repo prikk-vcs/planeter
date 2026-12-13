@@ -683,6 +683,8 @@ async fn main() {
                     if unattended {
                         delivery = delivery.with_recovery(recovery.clone());
                     }
+                    // The write of an abandoned upload goes through the door of the web server (RFC 016 D-6).
+                    delivery = delivery.with_handoff(Arc::new(planeter_web::door::handoff));
                     #[cfg(debug_assertions)]
                     if let Some(hook) = failpoint::from_env() {
                         delivery = delivery.with_failpoint(hook);
@@ -1030,7 +1032,7 @@ async fn main() {
                 drain.as_secs()
             ),
         }
-        release_and_exit(&for_signals, 1);
+        release_and_exit(for_signals, 1).await;
     });
 
     // Bind the socket **now, and say "listening" only after it succeeded** (IS-70): the line then says what is true when it is read, a
@@ -1041,7 +1043,7 @@ async fn main() {
         Ok(l) => l,
         Err(e) => {
             eprintln!("planeter: cannot listen on {addr}: {e}");
-            release_and_exit(&leases, 1);
+            release_and_exit(leases.clone(), 1).await;
         }
     };
 
@@ -1086,7 +1088,7 @@ async fn main() {
     .await;
     if let Err(e) = served {
         eprintln!("planeter: server error: {e}");
-        release_and_exit(&leases, 1);
+        release_and_exit(leases.clone(), 1).await;
     }
     let snapshot = shutdown_metrics
         .unwrap_or_else(|| Arc::new(planeter_transport::Metrics::new()))
@@ -1119,13 +1121,24 @@ async fn main() {
         eprintln!("planeter: key records: {key_records}");
     }
     eprintln!("planeter: stopped ({counters})");
-    release_and_exit(&leases, 0);
+    release_and_exit(leases.clone(), 0).await;
 }
 
-/// Remove this process's lease records and the lock file, then exit.
-fn release_and_exit(leases: &planeter_core::LeaseManager, code: i32) -> ! {
-    if let Err(e) = leases.clear_own_records() {
-        eprintln!("planeter: cannot clear this process's lease records: {e}");
+/// The end of the process, **in this order** (RFC 016 D-6): the work in flight is given a moment to end (the requests were drained or the
+/// drain ran out; what is still on the door is the last of it), then this process's lease records are cleared **through the door** (a store
+/// write is never made on a thread that polls), and last the lock file is released and the process exits.
+async fn release_and_exit(leases: Arc<planeter_core::LeaseManager>, code: i32) -> ! {
+    planeter_web::door::begin_shutdown();
+    if !planeter_web::door::drained(std::time::Duration::from_secs(2)).await {
+        eprintln!(
+            "planeter: work was still running at the end; clearing this process's lease records anyway"
+        );
+    }
+    let cleared = planeter_web::door::spawn(move || leases.clear_own_records()).await;
+    match cleared {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => eprintln!("planeter: cannot clear this process's lease records: {e}"),
+        Err(e) => eprintln!("planeter: cannot clear this process's lease records: {e}"),
     }
     exit_releasing_lock(code)
 }

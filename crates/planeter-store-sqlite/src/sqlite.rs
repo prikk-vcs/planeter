@@ -107,8 +107,14 @@ impl SqliteDb {
 
     /// Lock the connection. **Crate-private**; with the `test-support` feature (enabled by this crate's own tests and by the tests of other
     /// crates through [`crate::Stores::connection`], never by a production build) it is public, so that a test can read or change a row.
+    ///
+    /// **Every store of this crate reaches its connection through this one function**, so under `test-support` it is also where the **call hook**
+    /// ([`crate::set_call_hook`]) is called: a test of the web server sees every store call and says on which thread it was made (RFC 016 D-6).
     #[cfg(feature = "test-support")]
     pub fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+        if let Some(hook) = *CALL_HOOK.read().unwrap_or_else(|e| e.into_inner()) {
+            hook();
+        }
         self.lock_connection()
     }
 
@@ -118,11 +124,29 @@ impl SqliteDb {
         self.lock_connection()
     }
 
+    /// The connection **without** the call hook: the test's own channel to a row ([`crate::Stores::connection`]), which is not a store call.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn lock_unhooked(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.lock_connection()
+    }
+
     fn lock_connection(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn
             .lock()
             .map_err(|_| StoreError::Backend("sqlite connection lock poisoned".to_owned()))
     }
+}
+
+/// What is called at every store call (`test-support` only; see [`SqliteDb::lock`]).
+#[cfg(feature = "test-support")]
+pub(crate) static CALL_HOOK: std::sync::RwLock<Option<fn()>> = std::sync::RwLock::new(None);
+
+/// **Tests only** (the `test-support` feature): call `hook` at every store call of this process, before the call takes the connection (`None`
+/// takes the hook away). It lets a test of `planeter-web` fail a store call that is made on a thread that polls a request instead of on the
+/// blocking pool through the door (RFC 016 D-6). The hook is called with no lock held and must not call a store.
+#[cfg(feature = "test-support")]
+pub fn set_call_hook(hook: Option<fn()>) {
+    *CALL_HOOK.write().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
 /// Map any rusqlite error to a backend error.
