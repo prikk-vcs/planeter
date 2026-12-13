@@ -156,7 +156,8 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: mem.sessions.clone(),
+        // The session store of the database that holds the account: a session is opened only for an account that is there (IS-117).
+        sessions: db.sessions.clone(),
         now_unix,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

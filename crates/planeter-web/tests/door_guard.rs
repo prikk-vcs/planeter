@@ -53,13 +53,18 @@ fn hook() {
     }
 }
 
-/// Watch the store calls until the guard is dropped; the lock keeps the other tests of this file out.
+/// The lock that keeps the other tests of this file out: taken **before a test builds its world**, because the store calls of another test's
+/// set-up are on a thread of its runtime and would be seen as the handlers' own.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Watch the store calls until the guard is dropped.
 struct Watch {
     _one: std::sync::MutexGuard<'static, ()>,
 }
 
-fn watch() -> Watch {
-    let one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+fn watch(one: std::sync::MutexGuard<'static, ()>) -> Watch {
     VIOLATIONS.lock().unwrap().clear();
     CALLS.store(0, Ordering::SeqCst);
     set_call_hook(Some(hook));
@@ -86,9 +91,10 @@ impl Drop for Watch {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_direct_call_on_a_runtime_thread_is_caught_and_a_call_through_the_door_is_not() {
+    let one = alone();
     let w = world("door-guard-self");
     let accounts = w.accounts.clone();
-    let watch = watch();
+    let watch = watch(one);
     // Through the door: the job runs on the blocking pool, inside the door.
     let through = door::spawn({
         let accounts = accounts.clone();
@@ -139,10 +145,11 @@ async fn drive(w: &World, calls: &[(&str, &str, Option<String>)], who: &Caller) 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_pages_of_a_signed_in_person_make_no_store_call_off_the_door() {
+    let one = alone();
     let w = world("door-guard-pages");
     let cookie = sign_in(&w, "alice");
     let who = Caller::Session(cookie);
-    let watch = watch();
+    let watch = watch(one);
     drive(
         &w,
         &[
@@ -185,8 +192,9 @@ async fn the_pages_of_a_signed_in_person_make_no_store_call_off_the_door() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sign_in_a_token_and_an_anonymous_visit_make_no_store_call_off_the_door() {
+    let one = alone();
     let w = world("door-guard-signin");
-    let watch = watch();
+    let watch = watch(one);
     drive(
         &w,
         &[

@@ -113,7 +113,11 @@ impl World {
     /// Every table, every row, as text (`quote()` of every column: text as it is, never as bytes): what "changes nothing" compares and
     /// what a canary is looked for in.
     fn dump(&self) -> Vec<String> {
-        let db = self.db();
+        self.dump_over(&self.db())
+    }
+
+    /// The dump through a handle opened **earlier**: opening runs the schema steps, which write, so it cannot be done while a test holds the write lock.
+    fn dump_over(&self, db: &Stores) -> Vec<String> {
         let conn = db.connection();
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -1370,9 +1374,10 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
 #[test]
 fn a_held_write_lock_gives_the_busy_sentence_exit_5_and_nothing_changes() {
     let w = world("busy");
+    let reader = w.db();
     let held = w.db();
     held.connection().execute_batch("BEGIN IMMEDIATE").unwrap();
-    let before = w.dump_without_locking_writers();
+    let before = w.dump_over(&reader);
     let started = Instant::now();
     let o = w.op(&["account", "create", "alice", "--name", "Alice"], None);
     let took = started.elapsed();
@@ -1406,13 +1411,6 @@ fn a_held_write_lock_gives_the_busy_sentence_exit_5_and_nothing_changes() {
         code(&w.op(&["account", "create", "alice", "--name", "Alice"], None)),
         0
     );
-}
-
-impl World {
-    fn dump_without_locking_writers(&self) -> Vec<String> {
-        // Reads are not blocked by a writer in WAL mode.
-        self.dump()
-    }
 }
 
 #[test]

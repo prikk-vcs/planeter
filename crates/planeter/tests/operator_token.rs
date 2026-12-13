@@ -92,7 +92,11 @@ impl World {
     /// Every table, every row, as text (`quote()` of every column: text as it is, never as bytes): what "changes nothing" compares and
     /// what a canary is looked for in.
     fn dump(&self) -> Vec<String> {
-        let db = self.db();
+        self.dump_over(&self.db())
+    }
+
+    /// The dump through a handle opened **earlier**: opening runs the schema steps, which write, so it cannot be done while a test holds the write lock.
+    fn dump_over(&self, db: &Stores) -> Vec<String> {
         let conn = db.connection();
         let names: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -1122,9 +1126,10 @@ fn eight_creates_at_once_beside_a_server_and_a_held_lock_gives_the_busy_sentence
     assert_eq!(events, 8);
     let _ = server.stop();
     // A held write lock: the busy sentence, exit 5, nothing changed (and no token printed).
+    let reader = w.db();
     let held = w.db();
     held.connection().execute_batch("BEGIN IMMEDIATE").unwrap();
-    let before = w.dump();
+    let before = w.dump_over(&reader); // reads are not blocked by a writer in WAL mode
     let o = create(&w, "alice", "late", "read-only", &[]);
     assert_eq!(code(&o), 5, "{}", err(&o));
     assert!(
