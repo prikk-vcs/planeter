@@ -21,7 +21,7 @@ use std::time::Duration;
 use planeter_core::{HostingService, LeaseClass, ProcessLock, ProcessLockError};
 use planeter_prikk::PrikkRepo;
 use planeter_store::{KeyEvent, KeySource, Owner, RepositoryStore};
-use planeter_store_sqlite::{OpenError, Stores};
+use planeter_store_sqlite::{OpenError, Part, Stores};
 use planeter_transport::{KeySourceView, detail_for_record, repo_keys};
 use planeter_web::catalog::{Key, Lang, T};
 
@@ -334,7 +334,7 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     let local = |e: &dyn std::fmt::Display| {
         fail(t.msg(Key::OperatorErrorFiles).with("why", e), exit::LOCAL)
     };
-    let stores = match Stores::open(&paths.db_path) {
+    let mut stores = match Stores::open_core(&paths.db_path) {
         Ok(stores) => stores,
         Err(OpenError::Database(e)) => {
             return fail(
@@ -362,8 +362,18 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
 
     // 4. Refuse a repository that has something unfinished: a recovery flag, an open intent, a delivery in flight, a lease record that a dead
     //    process left. The server's own start puts those right; this command does not build on them.
+    // (Each store is opened where this command always opened it: a command that stops before this point has made none of these tables.)
+    if let Err(e) = stores.add(Part::Changes) {
+        return local(&e);
+    }
     let changes = stores.changes.clone();
+    if let Err(e) = stores.add(Part::Deliveries) {
+        return local(&e);
+    }
     let deliveries = stores.deliveries.clone();
+    if let Err(e) = stores.add(Part::Leases) {
+        return local(&e);
+    }
     let leases = config::lease_manager(stores.leases.clone());
     let unfinished = changes
         .repo_flags(&repo)
@@ -397,6 +407,9 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
             return fail(t.msg(Key::OperatorErrorPrikk).with("why", e), exit::LOCAL);
         }
     };
+    if let Err(e) = stores.add(Part::KeyRecords) {
+        return local(&e);
+    }
     let events = stores.key_events.clone();
     let keys = match repo_keys(&driver, &*events, &repo) {
         Ok(k) => k,
@@ -488,6 +501,9 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     at("operator_after_verify");
 
     // 9. The revision counter, as every other write does.
+    if stores.add(Part::Revisions).is_err() {
+        return fail(t.msg(Key::OperatorErrorRecord), exit::AFTER_CHANGE);
+    }
     let revisions = stores.revisions.clone();
     if revisions.bump(&repo).is_err() {
         return fail(t.msg(Key::OperatorErrorRecord), exit::AFTER_CHANGE);

@@ -112,10 +112,16 @@ impl SqliteReviewStore {
     /// must exist (open [`crate::SqliteChangeStore`] on the same database first).
     pub fn new(db: SqliteDb) -> Result<Self> {
         db.apply_schema(REVIEW_SCHEMA)?;
-        Ok(Self {
+        Ok(Self::attach(db))
+    }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self {
             db,
             fail_after_history: Default::default(),
-        })
+        }
     }
 }
 

@@ -38,4 +38,4 @@ pub use revision::SqliteRevisions;
 pub use sqlite::set_call_hook;
 pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
 pub use stage::SqliteStageStore;
-pub use stores::{OpenError, Step, Stores};
+pub use stores::{OpenError, Part, Step, Stores, Transport};

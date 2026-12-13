@@ -532,6 +532,15 @@ impl SqliteAccountStore {
         Ok(Self { db, migration })
     }
 
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self {
+            db,
+            migration: AccountsMigration::default(),
+        }
+    }
+
     /// What the migration at construction found and did.
     pub fn migration(&self) -> AccountsMigration {
         self.migration
@@ -690,6 +699,12 @@ impl SqliteCredentialStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
         prepare(&db, None)?;
         Ok(Self { db })
+    }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db }
     }
 
     /// Store a token record as it is (a fixture, a migration): an empty `id` is given a fresh one and an empty `name` the placeholder.
@@ -1121,6 +1136,12 @@ impl SqliteSessionStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
         prepare(&db, None)?;
         Ok(Self { db, ttl: None })
+    }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db, ttl: None }
     }
 
     /// New sessions last `ttl_secs` seconds (`PLANETER_SESSION_HOURS`); sessions that exist keep the expiry they were stored with.

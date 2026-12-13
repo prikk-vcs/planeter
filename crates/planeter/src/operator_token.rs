@@ -27,7 +27,7 @@ use planeter_auth::{
 };
 use planeter_core::{RepoScope, ScopeAccess};
 use planeter_store::{RepoId, UserId};
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{Part, Stores};
 use planeter_web::account_words::{scope_sentence, scope_word};
 use planeter_web::catalog::{Key, T};
 
@@ -246,7 +246,11 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
             exit::LOCAL,
         ));
     }
-    let stores = Stores::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
+    let stores = Stores::open_parts(
+        &paths.db_path,
+        &[Part::AccountOps, Part::Credentials, Part::AccountEvents],
+    )
+    .map_err(|e| backend(t, &e.to_string()))?;
     let service = AccountService::new(
         stores.account_ops.clone(),
         Arc::new(Argon2idHasher),

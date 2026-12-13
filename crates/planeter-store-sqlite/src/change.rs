@@ -87,10 +87,16 @@ impl SqliteChangeStore {
         db.apply_schema(CHANGE_SCHEMA)?;
         // A database made before the column existed gets it now (idempotent).
         db.ensure_column("intents", "artifact_bytes", "INTEGER NOT NULL DEFAULT 0")?;
-        Ok(Self {
+        Ok(Self::attach(db))
+    }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self {
             db,
             fail_after_revision: Default::default(),
-        })
+        }
     }
 }
 

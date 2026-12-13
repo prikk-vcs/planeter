@@ -24,7 +24,7 @@ use planeter_auth::{
     RepoRole, check_display_name,
 };
 use planeter_core::creation::{HandleError, check_new_handle};
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{Part, Stores};
 use planeter_web::account_words::{state_word, yes_no};
 use planeter_web::catalog::{Key, T};
 
@@ -383,7 +383,8 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
             exit::LOCAL,
         ));
     }
-    let stores = Stores::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
+    let stores = Stores::open_parts(&paths.db_path, &[Part::AccountOps, Part::AccountEvents])
+        .map_err(|e| backend(t, &e.to_string()))?;
     let service = AccountService::new(
         stores.account_ops.clone(),
         Arc::new(Argon2idHasher),

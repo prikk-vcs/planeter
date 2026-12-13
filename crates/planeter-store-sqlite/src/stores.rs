@@ -1,13 +1,11 @@
 //! **One way to open the store** (RFC 016 Amendment 1 §4): [`Stores`] holds every store of the server over one database, and
-//! [`Stores::open`] / [`Stores::open_observing`] / [`Stores::open_in_memory`] are the only functions that make them. Nothing outside this crate
+//! [`Stores::open`], [`Stores::open_server`], [`Stores::open_core`], [`Stores::open_parts`] and [`Stores::open_in_memory`] are the only functions that make them. Nothing outside this crate
 //! names an engine type.
 //!
-//! **The schema steps run in the order, and the number of times, that `main.rs` ran them before this struct existed** (a start with
-//! every directory configured): the repository tables with the database, the lease records, the key records, the change records, the stage
-//! records, the revision counters, the change records **a second time** (the server built that store twice: once for the key records and
-//! once for the proposals), the recovery records, the review records, the delivery records, and then the account step **four times** (the
-//! account store, the credential store, the account operations and the session store each ran it). They are kept as they were: the
-//! schema-version release replaces them, not this one.
+//! **Each caller makes the tables it made before this struct existed, and no others** (the file is as it was in every configuration). The
+//! server's [`Stores::open_server`] and [`Stores::open_accounts_observing`] make what `main.rs` made, by what is configured ([`Transport`]); an operator command names the
+//! [`Part`]s it used ([`Stores::open_parts`], [`Stores::open_core`] and [`Stores::add`]); [`Stores::open`] and [`Stores::open_in_memory`] make
+//! them all (tests). A store that was not opened is over a private empty database and fails at once if it is called.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -131,109 +129,264 @@ fn step(step: Step) -> impl Fn(&dyn std::fmt::Display) -> OpenError {
     }
 }
 
+/// One store that a caller opens **beyond the core** ([`Stores::open_core`]): opening it runs the schema step that the store's own constructor ran
+/// before [`Stores`] existed, and makes its tables. A caller names the parts it used, and no others are made (RFC 016 D1, the fix: the file is as it
+/// was in every configuration).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Leases,
+    KeyRecords,
+    Changes,
+    Stages,
+    Revisions,
+    Recoveries,
+    Reviews,
+    Deliveries,
+    /// The account store: **the one that rewrites** the database file when it is opened by [`Stores::open_accounts_observing`].
+    Accounts,
+    Credentials,
+    AccountOps,
+    Sessions,
+    /// The account events' own schema step (an operator command's; the server's account step has applied it already).
+    AccountEvents,
+}
+
+impl Part {
+    fn step(self) -> Step {
+        match self {
+            Part::Leases => Step::LeaseRecords,
+            Part::KeyRecords => Step::KeyRecords,
+            Part::Changes => Step::ChangeRecords,
+            Part::Stages => Step::StageRecords,
+            Part::Revisions => Step::RevisionCounters,
+            Part::Recoveries => Step::RecoveryRecords,
+            Part::Reviews => Step::ReviewRecords,
+            Part::Deliveries => Step::DeliveryRecords,
+            Part::Accounts | Part::Credentials | Part::AccountEvents => Step::AuthTables,
+            Part::AccountOps => Step::AccountService,
+            Part::Sessions => Step::Sessions,
+        }
+    }
+}
+
+/// What the server has configured of its transport; it decides which of the transport's records the server makes (as `main.rs` did: the
+/// revision counters with the export spool, and the change, recovery, review and delivery records of the proposals with the artifact store too).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    /// No export spool: no fetches, no proposals.
+    Off,
+    /// An export spool and no artifact store: fetches, no proposals.
+    Spool,
+    /// Both: fetches and proposals.
+    SpoolAndArtifacts,
+}
+
 impl Stores {
-    /// Open (creating if absent) the database file at `path` and make every store over it. **Does not rewrite the file** (an operator command
-    /// or a test): see [`open_observing`](Self::open_observing).
+    /// Open (creating if absent) the database file at `path` and make **every** store over it (tests, and anything that wants them all). **Does
+    /// not rewrite the file**: see [`open_accounts_observing`](Self::open_accounts_observing). The server and the operator's commands do not call this: they open
+    /// what they use ([`open_server`](Self::open_server), [`open_parts`](Self::open_parts)).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, OpenError> {
-        let db = SqliteDb::open(path).map_err(OpenError::Database)?;
-        Self::over(db, None)
+        let mut stores = Self::open_core(path)?;
+        stores.fill_records(Transport::SpoolAndArtifacts)?;
+        stores.fill_accounts(None)?;
+        Ok(stores)
     }
 
-    /// **The server's open.** As [`open`](Self::open), and the first start's rewrite of the database file (IS-111) is done here, once, when it
-    /// is due: the room is checked first (a short disk is [`OpenError::NoRoomToRewrite`], nothing changed), and `observe` is told when the
-    /// rewrite begins and ends.
-    pub fn open_observing(
-        path: impl AsRef<Path>,
+    /// **The server's open, first part:** the stores of its records (the leases, the keys, the changes, the stages and, by what is configured,
+    /// the transport's: see [`Transport`]), in the order the server always made them. **The account stores are not opened here**: the server
+    /// opens them where it always did, after the start-up sweep of the creations ([`open_accounts_observing`](Self::open_accounts_observing)).
+    pub fn open_server(path: impl AsRef<Path>, transport: Transport) -> Result<Self, OpenError> {
+        let mut stores = Self::open_core(path)?;
+        stores.fill_records(transport)?;
+        Ok(stores)
+    }
+
+    /// **The server's open, second part:** the four account steps, the account store first and alone, **and the first start's rewrite of the
+    /// database file** (IS-111) done here, once, when it is due: the room is checked first (a short disk is [`OpenError::NoRoomToRewrite`],
+    /// nothing changed), and `observe` is told when the rewrite begins and ends. (The server's start-up sweep of the creations runs before this,
+    /// as it always did.)
+    pub fn open_accounts_observing(
+        &mut self,
         observe: &mut dyn FnMut(RewriteEvent),
-    ) -> Result<Self, OpenError> {
-        let db = SqliteDb::open(path).map_err(OpenError::Database)?;
-        Self::over(db, Some(observe))
+    ) -> Result<(), OpenError> {
+        self.fill_accounts(Some(observe))
     }
 
-    /// A private database that lives as long as the returned stores (tests). One database for all of them, so that foreign keys hold across
-    /// stores. A test with racing callers or two handles uses [`open`](Self::open) on a temporary file.
+    /// A private database that lives as long as the returned stores (tests), with every store. One database for all of them, so that foreign
+    /// keys hold across stores. A test with racing callers or two handles uses [`open`](Self::open) on a temporary file.
     pub fn open_in_memory() -> Result<Self, OpenError> {
         let db = SqliteDb::open_in_memory().map_err(OpenError::Database)?;
-        Self::over(db, None)
+        let mut stores = Self::core(db)?;
+        stores.fill_records(Transport::SpoolAndArtifacts)?;
+        stores.fill_accounts(None)?;
+        Ok(stores)
     }
 
-    fn over(
-        db: SqliteDb,
-        observe: Option<&mut dyn FnMut(RewriteEvent)>,
-    ) -> Result<Self, OpenError> {
-        let repositories: Arc<dyn RepositoryStore> =
-            Arc::new(SqliteRepositoryStore::new(db.clone()));
-        let leases =
-            SqliteLeaseRecords::new(db.clone()).map_err(|e| step(Step::LeaseRecords)(&e))?;
-        let memberships: Arc<dyn MembershipStore> =
-            Arc::new(SqliteMembershipStore::new(db.clone()));
-        let key_events =
-            SqliteKeyEventStore::new(db.clone()).map_err(|e| step(Step::KeyRecords)(&e))?;
-        let changes =
-            SqliteChangeStore::new(db.clone()).map_err(|e| step(Step::ChangeRecords)(&e))?;
-        let stages = SqliteStageStore::new(db.clone()).map_err(|e| step(Step::StageRecords)(&e))?;
-        let revisions =
-            SqliteRevisions::new(db.clone()).map_err(|e| step(Step::RevisionCounters)(&e))?;
-        // The server made its change store twice (for the key records, then for the proposals): both steps stay, in their places.
-        SqliteChangeStore::new(db.clone()).map_err(|e| step(Step::ChangeRecords)(&e))?;
-        let recoveries =
-            SqliteRecoveries::new(db.clone()).map_err(|e| step(Step::RecoveryRecords)(&e))?;
-        let reviews =
-            SqliteReviewStore::new(db.clone()).map_err(|e| step(Step::ReviewRecords)(&e))?;
-        let deliveries =
-            SqliteDeliveryStore::new(db.clone()).map_err(|e| step(Step::DeliveryRecords)(&e))?;
-        // The account store comes first of the four account steps and **alone**: it is the one that rewrites (and refuses a short disk), and
-        // the credential store, which would drop the old table too, is not opened after a refusal.
-        let accounts = match observe {
-            Some(observe) => SqliteAccountStore::new_observing(db.clone(), observe),
-            None => SqliteAccountStore::new(db.clone()),
+    /// Open the database file and the stores named by `parts`, in that order, and **no others** (an operator command opens the stores it uses).
+    pub fn open_parts(path: impl AsRef<Path>, parts: &[Part]) -> Result<Self, OpenError> {
+        let mut stores = Self::open_core(path)?;
+        for part in parts {
+            stores.add(*part)?;
         }
-        .map_err(|e| match e {
-            planeter_auth::AuthError::NoRoomToRewrite {
-                needed,
-                found,
-                place,
-            } => OpenError::NoRoomToRewrite {
-                needed,
-                found,
-                place,
-            },
-            e => step(Step::AuthTables)(&e),
-        })?;
-        let credentials =
-            SqliteCredentialStore::new(db.clone()).map_err(|e| step(Step::AuthTables)(&e))?;
-        // (The operator's commands say a backend failure of this step by the database's own words, without the error's prefix.)
-        let account_ops = SqliteAccountOps::new(db.clone()).map_err(|e| match e {
-            planeter_auth::AccountError::Backend(message) => OpenError::Step {
-                step: Step::AccountService,
-                message,
-            },
-            e => step(Step::AccountService)(&e),
-        })?;
-        let session_store =
-            SqliteSessionStore::new(db.clone()).map_err(|e| step(Step::Sessions)(&e))?;
-        // Made without a step of its own: the account step above has applied the events schema (the server never had a store of its own for it).
-        let account_events = SqliteAccountEventStore::over(db.clone());
+        Ok(stores)
+    }
+
+    /// Open the database file (creating it if absent; its first schema, the repositories and the memberships, is applied) and **nothing else**.
+    /// A store that was not opened is over a private empty database: any call of it fails at once ("no such table"), and none can read or
+    /// write the real file. [`add`](Self::add) opens one more.
+    pub fn open_core(path: impl AsRef<Path>) -> Result<Self, OpenError> {
+        Self::core(SqliteDb::open(path).map_err(OpenError::Database)?)
+    }
+
+    /// Open one more store, now (its schema step runs now). A caller whose steps depend on what it finds (`planeter operator key add`)
+    /// opens each at the place it always did.
+    pub fn add(&mut self, part: Part) -> Result<(), OpenError> {
+        self.add_with(part, None)
+    }
+
+    fn core(db: SqliteDb) -> Result<Self, OpenError> {
+        let unopened = SqliteDb::open_in_memory().map_err(OpenError::Database)?;
+        let session_store = SqliteSessionStore::attach(unopened.clone());
         Ok(Self {
-            repositories,
-            memberships,
-            revisions: Arc::new(revisions),
-            leases: Arc::new(leases),
-            recoveries: Arc::new(recoveries),
-            key_events: Arc::new(key_events),
-            stages: Arc::new(stages),
-            deliveries: Arc::new(deliveries),
-            changes: Arc::new(changes),
-            reviews: Arc::new(reviews),
-            accounts_migration: accounts.migration(),
-            accounts: Arc::new(accounts),
+            repositories: Arc::new(SqliteRepositoryStore::new(db.clone())),
+            memberships: Arc::new(SqliteMembershipStore::new(db.clone())),
+            revisions: Arc::new(SqliteRevisions::attach(unopened.clone())),
+            leases: Arc::new(SqliteLeaseRecords::attach(unopened.clone())),
+            recoveries: Arc::new(SqliteRecoveries::attach(unopened.clone())),
+            key_events: Arc::new(SqliteKeyEventStore::attach(unopened.clone())),
+            stages: Arc::new(SqliteStageStore::attach(unopened.clone())),
+            deliveries: Arc::new(SqliteDeliveryStore::attach(unopened.clone())),
+            changes: Arc::new(SqliteChangeStore::attach(unopened.clone())),
+            reviews: Arc::new(SqliteReviewStore::attach(unopened.clone())),
+            accounts: Arc::new(SqliteAccountStore::attach(unopened.clone())),
             sessions: Arc::new(session_store.clone()),
-            credentials: Arc::new(credentials),
-            account_events: Arc::new(account_events),
-            account_ops: Arc::new(account_ops),
+            credentials: Arc::new(SqliteCredentialStore::attach(unopened.clone())),
+            account_events: Arc::new(SqliteAccountEventStore::over(unopened.clone())),
+            account_ops: Arc::new(SqliteAccountOps::attach(unopened)),
+            accounts_migration: AccountsMigration::default(),
             session_store,
             db,
         })
+    }
+
+    /// The records of a server with this `transport`, in the order `main.rs` made them (every step, and the number of times, as it ran them):
+    /// the lease records, the key records, the change records, the stage records, then with a spool the revision counters, and with an artifact
+    /// store too the change records **a second time** (the server built that store twice: for the key records and for the proposals) and the
+    /// recovery, review and delivery records. They are kept as they were: the schema-version release replaces them, not this one.
+    fn fill_records(&mut self, transport: Transport) -> Result<(), OpenError> {
+        for part in [Part::Leases, Part::KeyRecords, Part::Changes, Part::Stages] {
+            self.add(part)?;
+        }
+        if transport != Transport::Off {
+            self.add(Part::Revisions)?;
+        }
+        if transport == Transport::SpoolAndArtifacts {
+            for part in [
+                Part::Changes,
+                Part::Recoveries,
+                Part::Reviews,
+                Part::Deliveries,
+            ] {
+                self.add(part)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The account step **four times** (the account store, the credential store, the account operations and the session store each ran it).
+    /// The account store comes first and **alone**: it is the one that rewrites (and refuses a short disk), and the credential store, which
+    /// would drop the old table too, is not opened after a refusal.
+    fn fill_accounts(
+        &mut self,
+        observe: Option<&mut dyn FnMut(RewriteEvent)>,
+    ) -> Result<(), OpenError> {
+        self.add_with(Part::Accounts, observe)?;
+        for part in [Part::Credentials, Part::AccountOps, Part::Sessions] {
+            self.add(part)?;
+        }
+        // Made without a step of its own: the account step above has applied the events schema (the server never had a store of its own for it).
+        self.account_events = Arc::new(SqliteAccountEventStore::over(self.db.clone()));
+        Ok(())
+    }
+
+    fn add_with(
+        &mut self,
+        part: Part,
+        observe: Option<&mut dyn FnMut(RewriteEvent)>,
+    ) -> Result<(), OpenError> {
+        let db = self.db.clone();
+        let failed = |e: &dyn std::fmt::Display| step(part.step())(e);
+        match part {
+            Part::Leases => {
+                self.leases = Arc::new(SqliteLeaseRecords::new(db).map_err(|e| failed(&e))?)
+            }
+            Part::KeyRecords => {
+                self.key_events = Arc::new(SqliteKeyEventStore::new(db).map_err(|e| failed(&e))?);
+            }
+            Part::Changes => {
+                self.changes = Arc::new(SqliteChangeStore::new(db).map_err(|e| failed(&e))?)
+            }
+            Part::Stages => {
+                self.stages = Arc::new(SqliteStageStore::new(db).map_err(|e| failed(&e))?)
+            }
+            Part::Revisions => {
+                self.revisions = Arc::new(SqliteRevisions::new(db).map_err(|e| failed(&e))?);
+            }
+            Part::Recoveries => {
+                self.recoveries = Arc::new(SqliteRecoveries::new(db).map_err(|e| failed(&e))?);
+            }
+            Part::Reviews => {
+                self.reviews = Arc::new(SqliteReviewStore::new(db).map_err(|e| failed(&e))?)
+            }
+            Part::Deliveries => {
+                self.deliveries = Arc::new(SqliteDeliveryStore::new(db).map_err(|e| failed(&e))?);
+            }
+            Part::Accounts => {
+                let accounts = match observe {
+                    Some(observe) => SqliteAccountStore::new_observing(db, observe),
+                    None => SqliteAccountStore::new(db),
+                }
+                .map_err(|e| match e {
+                    planeter_auth::AuthError::NoRoomToRewrite {
+                        needed,
+                        found,
+                        place,
+                    } => OpenError::NoRoomToRewrite {
+                        needed,
+                        found,
+                        place,
+                    },
+                    e => failed(&e),
+                })?;
+                self.accounts_migration = accounts.migration();
+                self.accounts = Arc::new(accounts);
+            }
+            Part::Credentials => {
+                self.credentials =
+                    Arc::new(SqliteCredentialStore::new(db).map_err(|e| failed(&e))?);
+            }
+            Part::AccountOps => {
+                // (The operator's commands say a backend failure of this step by the database's own words, without the error's prefix.)
+                let ops = SqliteAccountOps::new(db).map_err(|e| match e {
+                    planeter_auth::AccountError::Backend(message) => OpenError::Step {
+                        step: Step::AccountService,
+                        message,
+                    },
+                    e => failed(&e),
+                })?;
+                self.account_ops = Arc::new(ops);
+            }
+            Part::Sessions => {
+                let sessions = SqliteSessionStore::new(db).map_err(|e| failed(&e))?;
+                self.session_store = sessions.clone();
+                self.sessions = Arc::new(sessions);
+            }
+            Part::AccountEvents => {
+                self.account_events =
+                    Arc::new(SqliteAccountEventStore::new(db).map_err(|e| failed(&e))?);
+            }
+        }
+        Ok(())
     }
 
     /// New sessions last `ttl_secs` seconds (`PLANETER_SESSION_HOURS`); sessions that exist keep the expiry they were stored with.

@@ -35,6 +35,12 @@ impl SqliteKeyEventStore {
         db.apply_schema(KEY_EVENT_SCHEMA)?;
         Ok(Self { db })
     }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db }
+    }
 }
 
 const INSERT: &str = "INSERT INTO repo_key_events \

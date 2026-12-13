@@ -123,6 +123,12 @@ impl SqliteDeliveryStore {
         Ok(Self { db })
     }
 
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db }
+    }
+
     fn query(&self, sql: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec<DeliveryRecord>> {
         let conn = self.db.lock()?;
         let mut stmt = conn.prepare(sql).map_err(backend)?;

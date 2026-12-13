@@ -26,7 +26,7 @@ use std::sync::Arc;
 use planeter_auth::{AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{MembershipStore, RepositoryStore};
-use planeter_store_sqlite::{OpenError, Stores};
+use planeter_store_sqlite::{OpenError, Stores, Transport};
 use planeter_web::AppState;
 
 /// The single-process lock (RFC 004 D-7), held for the life of the server. A static so that every refusal to
@@ -37,6 +37,25 @@ static PROCESS_LOCK: std::sync::Mutex<Option<planeter_core::ProcessLock>> =
 fn exit_releasing_lock(code: i32) -> ! {
     drop(PROCESS_LOCK.lock().ok().and_then(|mut l| l.take()));
     std::process::exit(code)
+}
+
+/// Say why the stores could not be opened, in one line, and exit 1 (the words the server has always used for each).
+fn open_failed(db_path: &str, e: &OpenError, t: &planeter_web::catalog::T) -> ! {
+    match e {
+        OpenError::Database(e) => eprintln!("planeter: cannot open database {db_path}: {e}"),
+        OpenError::NoRoomToRewrite {
+            needed,
+            found,
+            place,
+        } => eprintln!(
+            "planeter: {}",
+            provider_env::no_room_sentence(*needed, *found, place, t)
+        ),
+        OpenError::Step { step, message } => {
+            eprintln!("planeter: cannot initialise {}: {message}", step.phrase());
+        }
+    }
+    exit_releasing_lock(1)
 }
 
 #[tokio::main]
@@ -253,33 +272,17 @@ async fn main() {
         planeter_web::catalog::T::new(planeter_web::catalog::Lang::from_environment(|n| {
             std::env::var(n).ok()
         }));
-    // IS-111: the first start of 0.12 rewrites the whole database file once. A short disk is said before anything is changed (one sentence,
-    // exit 1); the rewrite says when it begins and when it ends, with the sizes and the seconds.
-    let stores = match Stores::open_observing(&db_path, &mut |event| {
-        for line in provider_env::rewrite_line(&event, &provider_t) {
-            eprintln!("planeter: {line}");
-        }
-    }) {
+    // The records of the transport are made by what is configured: with the export spool the revision counters; with the artifact store too the
+    // change, recovery, review and delivery records of the proposals (the file is as it was in every configuration). The account stores are
+    // opened further down, where they always were (after the start-up sweep of the creations): see `open_accounts`.
+    let transport = match (&dirs.spool, &dirs.artifacts) {
+        (None, _) => Transport::Off,
+        (Some(_), None) => Transport::Spool,
+        (Some(_), Some(_)) => Transport::SpoolAndArtifacts,
+    };
+    let mut stores = match Stores::open_server(&db_path, transport) {
         Ok(stores) => stores,
-        Err(OpenError::Database(e)) => {
-            eprintln!("planeter: cannot open database {db_path}: {e}");
-            exit_releasing_lock(1);
-        }
-        Err(OpenError::NoRoomToRewrite {
-            needed,
-            found,
-            place,
-        }) => {
-            eprintln!(
-                "planeter: {}",
-                provider_env::no_room_sentence(needed, found, &place, &provider_t)
-            );
-            exit_releasing_lock(1);
-        }
-        Err(OpenError::Step { step, message }) => {
-            eprintln!("planeter: cannot initialise {}: {message}", step.phrase());
-            exit_releasing_lock(1);
-        }
+        Err(e) => open_failed(&db_path, &e, &provider_t),
     };
     let repo_store: Arc<dyn RepositoryStore> = stores.repositories.clone();
 
@@ -887,8 +890,16 @@ async fn main() {
         auth_gate.wait().as_secs()
     );
 
-    // (The account stores, the account operations and the sessions were made by `Stores::open_observing` above: the account store first and
-    // alone, which is the one that rewrites; see the start of this function.)
+    // IS-111: the first start of 0.12 rewrites the whole database file once. A short disk is said before anything is changed (one sentence,
+    // exit 1); the rewrite says when it begins and when it ends, with the sizes and the seconds. The account store is the first of the four
+    // account steps and alone: it is the one that rewrites.
+    if let Err(e) = stores.open_accounts_observing(&mut |event| {
+        for line in provider_env::rewrite_line(&event, &provider_t) {
+            eprintln!("planeter: {line}");
+        }
+    }) {
+        open_failed(&db_path, &e, &provider_t);
+    }
     // RFC 014 T3: what the migration of the account tables found and did. Counts only, and only when there is something to say.
     let migration = stores.accounts_migration;
     if migration.handles_keyed > 0 || migration.tokens_identified > 0 {

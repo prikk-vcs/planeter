@@ -25,6 +25,12 @@ impl SqliteRevisions {
         db.apply_schema(REVISION_SCHEMA)?;
         Ok(Self { db })
     }
+
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db }
+    }
 }
 
 impl RevisionStore for SqliteRevisions {

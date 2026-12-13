@@ -33,6 +33,12 @@ impl SqliteAccountOps {
         Ok(Self { db })
     }
 
+    /// **Without its schema step**: the store a caller has not opened ([`crate::Stores::open_core`]): over a private empty database, so that
+    /// every call of it fails at once ("no such table") and none can read or write the real file.
+    pub(crate) fn attach(db: SqliteDb) -> Self {
+        Self { db }
+    }
+
     /// Run `work` in one immediate transaction; `Ok(Some(e))` means the work **refused** before writing anything (the empty transaction
     /// ends) and `Err` means a write failed (everything is rolled back, the event included).
     fn txn(
