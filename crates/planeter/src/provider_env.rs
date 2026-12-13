@@ -141,8 +141,8 @@ fn room(bytes: u64, round_up: bool) -> String {
 
 /// The start-up lines for one step of the one-time rewrite of the database file (IS-111): one for the begin, one for the end, and a second
 /// at the end when the log could not be emptied.
-pub fn rewrite_line(event: &planeter_auth::RewriteEvent, t: &T) -> Vec<String> {
-    use planeter_auth::RewriteEvent::{Begin, End};
+pub fn rewrite_line(event: &planeter_store_sqlite::RewriteEvent, t: &T) -> Vec<String> {
+    use planeter_store_sqlite::RewriteEvent::{Begin, End};
     match event {
         Begin {
             database_bytes,

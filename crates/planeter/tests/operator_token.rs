@@ -22,14 +22,13 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use planeter_auth::{
-    Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore, TokenHasher, TokenRecord,
-};
+use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     Owner, RepoId, RepositoryRecord, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId,
     Visibility,
 };
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.
@@ -1271,7 +1270,8 @@ fn the_token_is_in_no_event_no_log_no_error_and_no_database_row_but_as_its_hash(
 
 #[test]
 fn the_token_sentences_are_render_event_of_the_events_just_written_in_both_languages() {
-    use planeter_auth::{AccountEventStore, SqliteAccountEventStore};
+    use planeter_auth::AccountEventStore;
+    use planeter_store_sqlite::SqliteAccountEventStore;
     use planeter_web::account_events::render_event;
     use planeter_web::catalog::{Lang, T};
     let w = with_two_repositories("holder-sentence");

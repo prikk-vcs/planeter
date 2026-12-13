@@ -11,18 +11,19 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, SqliteDb, UserId};
 
-use crate::credential::{
+use planeter_auth::credential::{
     CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord, TOKENS_MAX,
-    TokenError, TokenListing, TokenRecord, check_new_token, touch_due,
+    TokenError, TokenListing, TokenRecord, check_new_token, random_token_id, touch_due,
 };
-use crate::events::EVENTS_SCHEMA;
-use crate::hashing::{PasswordHash, TokenHash};
-use crate::identity::{Account, AccountStore, AuthError, DisabledState, Result};
-use crate::proof::SignInProof;
-use crate::session::{
+use planeter_auth::hashing::{PasswordHash, TokenHash};
+use planeter_auth::identity::{Account, AccountStore, AuthError, DisabledState, Result};
+use planeter_auth::proof::SignInProof;
+use planeter_auth::session::{
     SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionListing,
     SessionStore, random_handle, random_token, tokens_match,
 };
+
+use crate::events::EVENTS_SCHEMA;
 
 const AUTH_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -106,15 +107,6 @@ pub(crate) fn immediate<T>(
     let value = work(&tx).map_err(be)?;
     tx.commit().map_err(be)?;
     Ok(value)
-}
-
-/// 16 random lowercase hexadecimal characters: the public identifier of a token (it names the token to its holder and to the operator;
-/// it is **not** the secret and cannot be used to present the token).
-pub(crate) fn random_token_id() -> String {
-    use argon2::password_hash::rand_core::{OsRng, RngCore};
-    let mut bytes = [0u8; 8];
-    OsRng.fill_bytes(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Apply the auth schema and migrate an older database to it, **idempotently** (a second call does nothing and changes nothing):
@@ -609,7 +601,7 @@ impl AccountStore for SqliteAccountStore {
     }
 
     fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool> {
-        let reason = crate::text::escape_display(reason, 200);
+        let reason = planeter_auth::text::escape_display(reason, 200);
         immediate(&self.db, |conn| {
             let changed = conn.execute(
                 "UPDATE accounts SET disabled_at = ?2, disabled_reason = ?3 WHERE user = ?1 AND disabled_at IS NULL",
@@ -950,8 +942,8 @@ impl CredentialStore for SqliteCredentialStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::authenticator::Authenticator;
-    use crate::hashing::{
+    use planeter_auth::Authenticator;
+    use planeter_auth::hashing::{
         Argon2idHasher, PasswordHasher as _, Sha256TokenHasher, TokenHasher as _,
     };
     use planeter_core::Principal;
@@ -1081,7 +1073,7 @@ mod tests {
                 password: Some(Argon2idHasher.hash("hunter2")),
             })
             .unwrap();
-        let tok = crate::hashing::mint_token();
+        let tok = planeter_auth::hashing::mint_token();
         creds
             .add_token(TokenRecord {
                 id: String::new(),
@@ -1359,7 +1351,7 @@ impl SessionStore for SqliteSessionStore {
     }
 
     fn ttl_secs(&self) -> u64 {
-        self.ttl.unwrap_or(crate::session::SESSION_TTL_SECS)
+        self.ttl.unwrap_or(planeter_auth::session::SESSION_TTL_SECS)
     }
 }
 
@@ -1389,7 +1381,7 @@ mod session_tests {
         db.lock().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
-    crate::session::store_behaviour_tests!(behaviour, store().0);
+    crate::session_behaviour::store_behaviour_tests!(behaviour, store().0);
 
     #[test]
     fn the_table_holds_the_hash_of_the_cookie_and_the_cookie_is_nowhere_in_it() {
@@ -1401,7 +1393,7 @@ mod session_tests {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .unwrap();
-        assert_eq!(hash, crate::hashing::sha256_hex(a.id.0.as_bytes()));
+        assert_eq!(hash, planeter_auth::hashing::sha256_hex(a.id.0.as_bytes()));
         assert_ne!(hash, a.id.0);
         assert_eq!(handle, a.handle);
         // No value of any column, read as text, contains the id: nothing a cookie could carry is in the file.

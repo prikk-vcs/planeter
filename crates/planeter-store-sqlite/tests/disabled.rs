@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use planeter_auth::{
     Account, AccountStore, AuthError, Authenticator, DeployKeyRecord, InMemoryAccountStore,
     InMemoryCredentialStore, PasswordHash, PasswordHasher, SessionStore, Sha256TokenHasher,
-    SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore, SshKeyRecord, TokenHasher,
-    TokenRecord, VerifiedIdentity,
+    SshKeyRecord, TokenHasher, TokenRecord, VerifiedIdentity,
 };
 use planeter_core::{Principal, RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, SqliteDb, UserId};
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
 
 /// `h:<password>` hashes; counts verifications.
 #[derive(Default)]

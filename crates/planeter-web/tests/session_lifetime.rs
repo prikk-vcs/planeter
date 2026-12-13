@@ -15,8 +15,7 @@ use tower::ServiceExt;
 
 use planeter_auth::{
     Account, AccountStore, Authenticator, OidcConfig, OidcProvider, PasswordHash, PasswordHasher,
-    SESSION_TTL_SECS, SessionId, SessionStore, Sha256TokenHasher, SqliteAccountStore,
-    SqliteCredentialStore, SqliteSessionStore,
+    SESSION_TTL_SECS, SessionId, SessionStore, Sha256TokenHasher,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
@@ -25,6 +24,7 @@ use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
     UserId,
 };
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const NOW: u64 = 1_000_000;

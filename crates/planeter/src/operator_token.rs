@@ -23,11 +23,11 @@ use std::sync::Arc;
 
 use planeter_auth::{
     AccountError, AccountEventStore, AccountService, Argon2idHasher, CredentialStore, EventBy,
-    Sha256TokenHasher, SqliteAccountEventStore, SqliteCredentialStore, TOKEN_NAME_MAX, TokenError,
-    TokenHasher, TokenSpec, mint_token,
+    Sha256TokenHasher, TOKEN_NAME_MAX, TokenError, TokenHasher, TokenSpec, mint_token,
 };
 use planeter_core::{RepoScope, ScopeAccess};
 use planeter_store::{RepoId, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId};
+use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps, SqliteCredentialStore};
 use planeter_web::account_words::{scope_sentence, scope_word};
 use planeter_web::catalog::{Key, T};
 
@@ -248,11 +248,10 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
     }
     let db = SqliteDb::open(&paths.db_path).map_err(|e| backend(t, &e.to_string()))?;
     let service = AccountService::new(
-        db.clone(),
+        Arc::new(SqliteAccountOps::new(db.clone()).map_err(|e| backend(t, &why(&e)))?),
         Arc::new(Argon2idHasher),
         Arc::new(planeter_web::creation::is_reserved),
-    )
-    .map_err(|e| backend(t, &why(&e)))?;
+    );
     Ok(Ctx {
         t,
         service,

@@ -10,10 +10,12 @@ use planeter_auth::password::check_new_password;
 use planeter_auth::{
     Account, AccountEventKind, AccountEventStore, AccountService, AccountStore, Authenticator,
     EventBy, InMemoryCredentialStore, PASSWORD_FORM_USES_PER_HOUR, PasswordHash, PasswordHasher,
-    PasswordProof, SessionId, SessionStore, Sha256TokenHasher, SqliteAccountEventStore,
-    SqliteAccountStore, SqliteSessionStore,
+    PasswordProof, SessionId, SessionStore, Sha256TokenHasher,
 };
 use planeter_store::{SqliteDb, UserId};
+use planeter_store_sqlite::{
+    SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteSessionStore,
+};
 
 const NOW: u64 = 5_000;
 
@@ -38,8 +40,11 @@ struct World {
 
 fn world() -> World {
     let db = SqliteDb::open_in_memory().unwrap();
-    let service =
-        AccountService::new(db.clone(), Arc::new(Plain), Arc::new(|_: &str| false)).unwrap();
+    let service = AccountService::new(
+        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
+        Arc::new(Plain),
+        Arc::new(|_: &str| false),
+    );
     let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
     for h in ["alice", "bob"] {
         accounts

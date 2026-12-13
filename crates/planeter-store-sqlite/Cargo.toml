@@ -15,3 +15,7 @@ planeter-core = { workspace = true }
 planeter-auth = { workspace = true }
 # Bundled SQLite (the root's [workspace.dependencies]): the one crate of the workspace that names it (RFC 016 D-2; `tools/boundary-check`).
 rusqlite = { workspace = true }
+
+[dev-dependencies]
+# The password rehash test builds a deliberately weak Argon2id hash (as `planeter-auth`'s tests do); already in the lock.
+argon2 = { workspace = true, features = ["std"] }

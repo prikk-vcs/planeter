@@ -4,10 +4,11 @@
 
 use planeter_auth::{
     AccountEvent, AccountEventKind, AccountEventStore, EventBy, EventDetail,
-    InMemoryAccountEventStore, RepoRole, SqliteAccountEventStore,
+    InMemoryAccountEventStore, RepoRole,
 };
 use planeter_core::ScopeAccess;
 use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteAccountEventStore;
 
 const AT: u64 = 1_795_564_800;
 

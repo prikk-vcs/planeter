@@ -110,7 +110,7 @@ pub struct SessionListing {
     pub last_used_at: u64,
 }
 
-/// Persistence of sessions (in-memory now; SQLite in [`crate::sqlite`]).
+/// Persistence of sessions (in-memory here; SQLite in the storage engine, `planeter-store-sqlite`).
 pub trait SessionStore: Send + Sync {
     /// Create a session for `user` valid until `expires_at`, **without asking anything about the account. For tests only**: the server
     /// signs a person in with [`Authenticator::sign_in_password`](crate::Authenticator::sign_in_password) and
@@ -325,7 +325,7 @@ impl SessionStore for InMemorySessionStore {
     }
 }
 
-/// The behaviour every [`SessionStore`] has, written once and run against the in-memory store here and the SQLite store in `sqlite.rs`.
+/// The behaviour every [`SessionStore`] has, written once and run against the in-memory store here and the SQLite store in the storage engine (`planeter-store-sqlite`).
 #[cfg(test)]
 pub(crate) mod behaviour {
     use super::*;
@@ -598,9 +598,6 @@ macro_rules! store_behaviour_tests {
         }
     };
 }
-#[cfg(test)]
-pub(crate) use store_behaviour_tests;
-
 #[cfg(test)]
 mod tests {
     use super::*;

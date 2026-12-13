@@ -13,6 +13,7 @@ description = "The planeter forge server: hosts and serves prikk repositories ov
 planeter-core = { workspace = true }
 planeter-auth = { workspace = true }
 planeter-store = { workspace = true }
+planeter-store-sqlite = { workspace = true }
 planeter-web = { workspace = true }
 planeter-prikk = { workspace = true }
 planeter-transport = { workspace = true }

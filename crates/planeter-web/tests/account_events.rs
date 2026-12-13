@@ -9,11 +9,13 @@ use std::sync::Arc;
 use planeter_auth::password::check_new_password;
 use planeter_auth::{
     AccountEvent, AccountEventKind as K, AccountEventStore, AccountService, Argon2idHasher,
-    EventBy, EventDetail, RepoRole, Sha256TokenHasher, SqliteAccountEventStore, SqliteAccountStore,
-    SqliteCredentialStore, TokenHasher, TokenSpec,
+    EventBy, EventDetail, RepoRole, Sha256TokenHasher, TokenHasher, TokenSpec,
 };
 use planeter_core::ScopeAccess;
 use planeter_store::SqliteDb;
+use planeter_store_sqlite::{
+    SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
+};
 use planeter_web::account_events::render_event;
 use planeter_web::catalog::{Lang, T, shipped};
 
@@ -376,11 +378,10 @@ fn catalog_words() -> BTreeSet<String> {
 fn no_stored_detail_holds_a_word_of_the_catalogs_except_the_role_and_scope_codes() {
     let db = SqliteDb::open_in_memory().unwrap();
     let service = AccountService::new(
-        db.clone(),
+        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
         Arc::new(Argon2idHasher),
         Arc::new(|w: &str| w == "api"),
-    )
-    .unwrap();
+    );
     let _ = SqliteAccountStore::new(db.clone()).unwrap();
     let _ = SqliteCredentialStore::new(db.clone()).unwrap();
     let events = SqliteAccountEventStore::new(db.clone()).unwrap();

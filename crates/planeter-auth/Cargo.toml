@@ -30,8 +30,6 @@ base64ct = { workspace = true, features = ["alloc"] }
 jsonwebtoken = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-# SQLite account/credential stores over planeter-store's shared SqliteDb (same crate, no new tree).
-rusqlite = { workspace = true }
 
 # RFC 014 D-4: Unicode NFKC for the password rule, so one Japanese password typed through different input methods is one password. Already in the
 # lock (url -> idna -> idna_adapter -> icu_normalizer), so the crate count does not change; the ledger in docs/dependency-policy.md has the row.

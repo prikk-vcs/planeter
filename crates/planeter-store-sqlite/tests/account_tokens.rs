@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use planeter_auth::{
     AccountError, AccountEventKind, AccountEventStore, AccountService, Argon2idHasher,
-    Authenticator, CredentialStore, EventBy, Sha256TokenHasher, SqliteAccountEventStore,
-    SqliteAccountStore, SqliteCredentialStore, TOKENS_MAX, TokenError, TokenHasher, TokenSpec,
-    mint_token,
+    Authenticator, CredentialStore, EventBy, Sha256TokenHasher, TOKENS_MAX, TokenError,
+    TokenHasher, TokenSpec, mint_token,
 };
 use planeter_core::{RepoScope, ScopeAccess};
 use planeter_store::{SqliteDb, UserId};
+use planeter_store_sqlite::{
+    SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
+};
 
 const NOW: u64 = 1_795_564_800; // 2026-11-25
 const DAY: u64 = 86_400;
@@ -25,11 +27,10 @@ struct World {
 fn world() -> World {
     let db = SqliteDb::open_in_memory().unwrap();
     let service = AccountService::new(
-        db.clone(),
+        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
         Arc::new(Argon2idHasher),
         Arc::new(|w: &str| w == "api"),
-    )
-    .unwrap();
+    );
     let _ = SqliteAccountStore::new(db.clone()).unwrap();
     for (h, n) in [("alice", "Alice A"), ("bob", "Bob B")] {
         service

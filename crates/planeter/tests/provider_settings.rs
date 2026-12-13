@@ -23,8 +23,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_auth::{SqliteAccountStore, SqliteCredentialStore};
 use planeter_store::SqliteDb;
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.

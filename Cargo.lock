@@ -926,6 +926,7 @@ dependencies = [
  "planeter-prikk",
  "planeter-registry",
  "planeter-store",
+ "planeter-store-sqlite",
  "planeter-transport",
  "planeter-web",
  "serde_json",
@@ -942,7 +943,6 @@ dependencies = [
  "jsonwebtoken",
  "planeter-core",
  "planeter-store",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2",
@@ -1043,6 +1043,7 @@ dependencies = [
 name = "planeter-store-sqlite"
 version = "0.12.2"
 dependencies = [
+ "argon2",
  "planeter-auth",
  "planeter-core",
  "planeter-store",
@@ -1076,6 +1077,7 @@ dependencies = [
  "planeter-i18n",
  "planeter-prikk",
  "planeter-store",
+ "planeter-store-sqlite",
  "planeter-transport",
  "pulldown-cmark",
  "serde",

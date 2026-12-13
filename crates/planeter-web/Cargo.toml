@@ -36,6 +36,8 @@ futures-core = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Test-only: the storage engine the tests build their stores from (RFC 016: `planeter-web` itself never names it).
+planeter-store-sqlite = { workspace = true }
 # Test-only: drive the axum Router directly (no live socket) via ServiceExt::oneshot.
 tower = { workspace = true, features = ["util"] }
 # Test-only: parse rendered pages for the structural checks (RFC 012 D-5). Already in the lock, through

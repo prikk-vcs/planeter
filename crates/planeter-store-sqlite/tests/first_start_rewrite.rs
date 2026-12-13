@@ -4,8 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use planeter_auth::{AuthError, RewriteEvent, SqliteAccountStore};
+use planeter_auth::AuthError;
 use planeter_store::SqliteDb;
+use planeter_store_sqlite::{RewriteEvent, SqliteAccountStore};
 use rusqlite::Connection;
 
 const SECRET: &str = "plain-cookie-value-0123456789abcdef-must-not-survive";
@@ -130,8 +131,8 @@ fn only_the_servers_constructor_rewrites_the_others_leave_the_marker_for_its_nex
     let db = SqliteDb::open(&path).unwrap();
     let store = SqliteAccountStore::new(db.clone()).unwrap();
     assert_eq!(store.migration().old_sign_ins_ended, 300);
-    planeter_auth::SqliteCredentialStore::new(db.clone()).unwrap();
-    planeter_auth::SqliteSessionStore::new(db).unwrap();
+    planeter_store_sqlite::SqliteCredentialStore::new(db.clone()).unwrap();
+    planeter_store_sqlite::SqliteSessionStore::new(db).unwrap();
     assert!(marker_exists(&path), "the marker stands");
     assert!(
         holds_secret(&path),

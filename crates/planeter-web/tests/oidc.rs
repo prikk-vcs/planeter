@@ -16,7 +16,6 @@ use tower::ServiceExt;
 use planeter_auth::{
     Account, AccountStore, AuthError, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
     InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcProvider, PasswordHash, SessionStore,
-    SqliteAccountStore, SqliteSessionStore,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
@@ -25,6 +24,7 @@ use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
     UserId,
 };
+use planeter_store_sqlite::{SqliteAccountStore, SqliteSessionStore};
 use planeter_web::{AppState, ContentOrigin, router};
 
 const ISSUER: &str = "https://idp.example";

@@ -33,12 +33,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_auth::{Sha256TokenHasher, SqliteCredentialStore, TokenHasher, TokenRecord};
+use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, IntentState, Owner, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore,
     SqliteChangeStore, SqliteDb, SqliteRecoveries, SqliteRepositoryStore, UserId, Visibility,
 };
+use planeter_store_sqlite::SqliteCredentialStore;
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)

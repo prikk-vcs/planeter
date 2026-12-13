@@ -28,12 +28,13 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use planeter_auth::{Sha256TokenHasher, SqliteCredentialStore, TokenHasher, TokenRecord};
+use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, Owner, RepoId, RepositoryStore, SqliteChangeStore, SqliteDb, SqliteLeaseRecords,
     SqliteRepositoryStore, SqliteStageStore, StageStore, UserId,
 };
+use planeter_store_sqlite::SqliteCredentialStore;
 
 fn can_run() -> bool {
     if !archives::prikk_available() || !sandbox_gate::sandbox_works() {

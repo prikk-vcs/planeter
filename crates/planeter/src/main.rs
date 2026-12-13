@@ -23,14 +23,14 @@ mod failpoint;
 
 use std::sync::Arc;
 
-use planeter_auth::{
-    AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher, SqliteAccountStore,
-    SqliteCredentialStore, SqliteSessionStore,
-};
+use planeter_auth::{AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
     MembershipStore, RepositoryStore, SqliteDb, SqliteLeaseRecords, SqliteMembershipStore,
     SqliteRepositoryStore,
+};
+use planeter_store_sqlite::{
+    SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 use planeter_web::AppState;
 
@@ -977,11 +977,13 @@ async fn main() {
     }
     // The account service of the same database: the person's own pages (`/account`) read and write their account through it, as the operator's
     // commands do (RFC 014 Amendment 2, D).
-    let account_service = match AccountService::new(
-        db.clone(),
-        Arc::new(Argon2idHasher),
-        Arc::new(planeter_web::creation::is_reserved),
-    ) {
+    let account_service = match SqliteAccountOps::new(db.clone()).map(|ops| {
+        AccountService::new(
+            Arc::new(ops),
+            Arc::new(Argon2idHasher),
+            Arc::new(planeter_web::creation::is_reserved),
+        )
+    }) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("planeter: cannot initialise the account service: {e}");

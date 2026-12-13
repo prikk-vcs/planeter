@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_auth::{Sha256TokenHasher, SqliteCredentialStore, TokenHasher, TokenRecord};
+use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, DeliveryStore, KeyEventStore, LeaseRecordStore, Owner, RepoId, RepositoryRecord,
@@ -31,6 +31,7 @@ use planeter_store::{
     SqliteKeyEventStore, SqliteLeaseRecords, SqliteRepositoryStore, SqliteRevisions, UserId,
     Visibility,
 };
+use planeter_store_sqlite::SqliteCredentialStore;
 use world::{fixtures, scratch};
 
 macro_rules! need_all {

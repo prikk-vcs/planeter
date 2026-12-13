@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use planeter_auth::{
     AuthError, Authenticator, CredentialStore, InMemoryAccountStore, InMemoryCredentialStore,
-    LEGACY_TOKEN_NAME, NewToken, PasswordHash, PasswordHasher, Sha256TokenHasher,
-    SqliteCredentialStore, TOKEN_NAME_MAX, TOKENS_MAX, TokenError, TokenHash, TokenHasher,
-    TokenListing, TokenRecord,
+    LEGACY_TOKEN_NAME, NewToken, PasswordHash, PasswordHasher, Sha256TokenHasher, TOKEN_NAME_MAX,
+    TOKENS_MAX, TokenError, TokenHash, TokenHasher, TokenListing, TokenRecord,
 };
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{SqliteDb, UserId};
+use planeter_store_sqlite::SqliteCredentialStore;
 
 const NOW: u64 = 1_000_000;
 const DAY: u64 = 86_400;

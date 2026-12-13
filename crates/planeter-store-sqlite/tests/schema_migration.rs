@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use planeter_auth::{
     AccountEvent, AccountEventKind, AccountEventStore, AccountStore, Argon2idHasher, Authenticator,
-    CredentialStore, EventBy, LEGACY_TOKEN_NAME, Sha256TokenHasher, SqliteAccountEventStore,
-    SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore, TokenHasher,
+    CredentialStore, EventBy, LEGACY_TOKEN_NAME, Sha256TokenHasher, TokenHasher,
 };
 use planeter_store::{SqliteDb, UserId};
+use planeter_store_sqlite::{
+    SqliteAccountEventStore, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
+};
 use rusqlite::Connection;
 
 /// The auth tables exactly as 0.9.0 created them (no new column, no events table).
@@ -512,7 +514,7 @@ fn no_code_deletes_or_rewrites_an_event() {
             seen += 1;
         }
     }
-    assert!(seen >= 8, "the scan read the crate's sources");
+    assert!(seen >= 5, "the scan read the crate's sources");
 }
 
 #[test]

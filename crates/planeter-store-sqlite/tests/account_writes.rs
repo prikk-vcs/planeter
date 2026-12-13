@@ -7,11 +7,14 @@ use planeter_auth::password::check_new_password;
 use planeter_auth::{
     AccountError, AccountEventKind, AccountEventStore, AccountService, AccountStore,
     Argon2idHasher, Authenticator, DisplayNameError, EventBy, InMemoryCredentialStore,
-    SessionStore, Sha256TokenHasher, SqliteAccountEventStore, SqliteAccountStore,
-    SqliteCredentialStore, SqliteSessionStore, check_display_name,
+    SessionStore, Sha256TokenHasher, check_display_name,
 };
 use planeter_core::creation::HandleError;
 use planeter_store::{SqliteDb, UserId};
+use planeter_store_sqlite::{
+    SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
+    SqliteSessionStore,
+};
 
 const NOW: u64 = 5_000;
 const SECRET_PASSWORD: &str = "canary-password-zebra-quartz-plinth";
@@ -30,8 +33,11 @@ fn reserved(w: &str) -> bool {
 
 fn world() -> World {
     let db = SqliteDb::open_in_memory().unwrap();
-    let service =
-        AccountService::new(db.clone(), Arc::new(Argon2idHasher), Arc::new(reserved)).unwrap();
+    let service = AccountService::new(
+        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
+        Arc::new(Argon2idHasher),
+        Arc::new(reserved),
+    );
     World {
         accounts: SqliteAccountStore::new(db.clone()).unwrap(),
         events: SqliteAccountEventStore::new(db.clone()).unwrap(),

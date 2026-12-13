@@ -65,7 +65,7 @@ fn live(w: &World, cookie: &str) -> bool {
 }
 
 fn events(w: &World, user: &str) -> Vec<(AccountEventKind, EventBy, String)> {
-    planeter_auth::SqliteAccountEventStore::new(w.db.clone())
+    planeter_store_sqlite::SqliteAccountEventStore::new(w.db.clone())
         .unwrap()
         .all(user)
         .unwrap()

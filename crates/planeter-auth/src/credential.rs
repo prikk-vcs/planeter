@@ -117,6 +117,15 @@ impl std::fmt::Display for TokenError {
 
 impl std::error::Error for TokenError {}
 
+/// 16 random lowercase hexadecimal characters: the public identifier of a token (it names the token to its holder and to the operator;
+/// it is **not** the secret and cannot be used to present the token).
+pub fn random_token_id() -> String {
+    use argon2::password_hash::rand_core::{OsRng, RngCore};
+    let mut bytes = [0u8; 8];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The rules of a new token that need no store: the name (1 to [`TOKEN_NAME_MAX`] characters, display-safe: **refused**, not escaped, a
 /// name is what a person tells tokens apart by) and the expiry (present, in the future, at most [`TOKEN_LIFETIME_MAX_SECS`] from `now`).
 pub fn check_new_token(new: &NewToken, now: u64) -> std::result::Result<(), TokenError> {
@@ -239,7 +248,7 @@ impl InMemoryCredentialStore {
     /// **No rule of a new token is applied here**; [`create_token`](Self::create_token) is the door for a token a person asks for.
     pub fn add_token(&self, mut record: TokenRecord) -> Result<()> {
         if record.id.is_empty() {
-            record.id = crate::sqlite::random_token_id();
+            record.id = random_token_id();
         }
         if record.name.is_empty() {
             record.name = LEGACY_TOKEN_NAME.to_owned();
@@ -275,7 +284,7 @@ impl InMemoryCredentialStore {
             hash: new.hash,
             user: new.user,
             scope: new.scope,
-            id: crate::sqlite::random_token_id(),
+            id: random_token_id(),
             name: new.name,
             created_at: Some(now),
             last_used_at: None,

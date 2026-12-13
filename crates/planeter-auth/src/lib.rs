@@ -21,10 +21,10 @@ pub mod events;
 pub mod hashing;
 pub mod identity;
 pub mod oidc;
+pub mod ops;
 pub mod password;
 pub mod proof;
 pub mod session;
-pub mod sqlite;
 pub mod sshkey;
 pub mod text;
 pub mod throttle;
@@ -43,7 +43,7 @@ pub use credential::{
 };
 pub use events::{
     AccountEvent, AccountEventKind, AccountEventStore, EVENT_DETAIL_MAX_CHARS, EventBy,
-    EventDetail, InMemoryAccountEventStore, SqliteAccountEventStore, scope_code,
+    EventDetail, InMemoryAccountEventStore, scope_code,
 };
 pub use hashing::{
     Argon2idHasher, InsecureStubHasher, PasswordHash, PasswordHasher, Sha256Stream,
@@ -54,14 +54,12 @@ pub use oidc::{
     BeginLogin, OidcConfig, OidcError, OidcProvider, OidcVerifier, PENDING_TTL_SECS,
     UnconfiguredOidc, VerifiedIdentity,
 };
+pub use ops::{AccountOps, AccountRefusal};
 pub use proof::{PasswordProof, ProviderProof, SignInProof};
 pub use session::{
     InMemorySessionStore, SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN,
     SESSION_TTL_SECS, SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId,
     SessionListing, SessionStore, random_handle, random_token, session_hours_from, tokens_match,
-};
-pub use sqlite::{
-    AccountsMigration, RewriteEvent, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 pub use sshkey::{SshKeyError, SshPublicKey};
 pub use throttle::{DEFAULT_LOCK_SECS, DEFAULT_MAX_FAILURES, LoginThrottle, RateLimiter};

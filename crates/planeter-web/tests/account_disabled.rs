@@ -14,14 +14,14 @@ use tower::ServiceExt;
 
 use planeter_auth::{
     Account, AccountStore, Authenticator, PasswordHash, PasswordHasher, SessionStore,
-    Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore, TokenHasher,
-    TokenRecord,
+    Sha256TokenHasher, TokenHasher, TokenRecord,
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
     UserId,
 };
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 const NOW: u64 = 1_000_000;

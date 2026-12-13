@@ -14,13 +14,15 @@ use tower::ServiceExt;
 
 use planeter_auth::{
     Account, AccountService, AccountStore, Authenticator, PasswordHash, PasswordHasher,
-    SessionStore, Sha256TokenHasher, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
-    TokenHasher, TokenRecord,
+    SessionStore, Sha256TokenHasher, TokenHasher, TokenRecord,
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
     UserId,
+};
+use planeter_store_sqlite::{
+    SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
@@ -111,14 +113,11 @@ fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> 
             })
             .unwrap();
     }
-    let service = Arc::new(
-        AccountService::new(
-            db.clone(),
-            hasher.clone(),
-            Arc::new(planeter_web::creation::is_reserved),
-        )
-        .unwrap(),
-    );
+    let service = Arc::new(AccountService::new(
+        Arc::new(SqliteAccountOps::new(db.clone()).unwrap()),
+        hasher.clone(),
+        Arc::new(planeter_web::creation::is_reserved),
+    ));
     let auth = Arc::new(
         Authenticator::new(accounts.clone(), creds, hasher, Arc::new(Sha256TokenHasher))
             .with_clock(|| NOW)
