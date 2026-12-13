@@ -1637,6 +1637,155 @@ fn a_members_own_version_path_or_git_is_refused_in_every_kind_of_table() {
     }
 }
 
+/// A member manifest named `m` with `rest` after its `[package]` table (the package is on lines 1-2, so `rest` starts on line 3).
+fn named_m(rest: &str) -> String {
+    format!("[package]\nname = \"m\"\n{rest}")
+}
+
+/// **The one exception to IS-89**: a crate's dependency on itself, `path = "."`, in `[dev-dependencies]` (the engine's own tests enable its
+/// `test-support` feature with it; `cargo package` drops a path-only dev-dependency, and the workspace form would carry a version).
+#[test]
+fn a_crates_dev_dependency_on_itself_by_the_path_dot_passes_in_each_way_it_can_be_written() {
+    let cases: &[(&str, &str)] = &[
+        (
+            "inline",
+            "[dev-dependencies]\nm = { path = \".\", features = [\"test-support\"] }\n",
+        ),
+        ("inline-literal", "[dev-dependencies]\nm = { path = '.' }\n"),
+        (
+            "sub-table",
+            "[dev-dependencies.m]\npath = \".\"\nfeatures = [\"test-support\"]\n",
+        ),
+        (
+            "dotted",
+            "[dev-dependencies]\nm.path = \".\"\nm.features = [\"a\"]\n",
+        ),
+        (
+            "with-others",
+            "[dev-dependencies]\nserde = { workspace = true }\nm = { path = \".\", features = [\"a\"] }\n",
+        ),
+    ];
+    for (name, rest) in cases {
+        let (code, text) = run(&fixture(
+            &format!("member-self-{name}"),
+            &[(MEMBER, &named_m(rest))],
+        ));
+        assert_eq!(code, 0, "{name}: {text}");
+    }
+}
+
+/// Everything near the exception is still refused, with the same sentence (IS-89): a version beside the path, the other kinds of table, another
+/// path, another crate's name, a git source, and a manifest that does not name its package.
+#[test]
+fn nothing_else_that_names_its_own_path_is_let_through_by_the_exception() {
+    // (name, the manifest, the line of the entry, what the message names)
+    let cases: &[(&str, String, usize, &str)] = &[
+        (
+            "with-a-version",
+            named_m("[dev-dependencies]\nm = { path = \".\", version = \"0.1.0\" }\n"),
+            4,
+            "`m` has its own `path`, `version`",
+        ),
+        (
+            "sub-table-with-a-version",
+            named_m("[dev-dependencies.m]\npath = \".\"\nversion = \"0.1.0\"\n"),
+            4,
+            "`m` has its own `path`, `version`",
+        ),
+        (
+            "in-dependencies",
+            named_m("[dependencies]\nm = { path = \".\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "in-build-dependencies",
+            named_m("[build-dependencies]\nm = { path = \".\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "in-a-target-dev-dependencies",
+            named_m("[target.'cfg(unix)'.dev-dependencies]\nm = { path = \".\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "in-underscore-dev-dependencies",
+            named_m("[dev_dependencies]\nm = { path = \".\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "another-path",
+            named_m("[dev-dependencies]\nm = { path = \"../m\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "dot-slash",
+            named_m("[dev-dependencies]\nm = { path = \"./\" }\n"),
+            4,
+            "`m` has its own `path`",
+        ),
+        (
+            "git",
+            named_m("[dev-dependencies]\nm = { git = \"https://example.invalid/m\" }\n"),
+            4,
+            "`m` has its own `git`",
+        ),
+        (
+            "path-and-git",
+            named_m(
+                "[dev-dependencies]\nm = { path = \".\", git = \"https://example.invalid/m\" }\n",
+            ),
+            4,
+            "`m` has its own `path`, `git`",
+        ),
+        (
+            "another-crate-by-the-same-path",
+            named_m("[dev-dependencies]\nx = { path = \".\" }\n"),
+            4,
+            "`x` has its own `path`",
+        ),
+        (
+            "another-crate-by-its-own-path",
+            named_m("[dev-dependencies]\nx = { path = \"../x\" }\n"),
+            4,
+            "`x` has its own `path`",
+        ),
+        (
+            "no-package-name",
+            "[dev-dependencies]\nm = { path = \".\" }\n".to_owned(),
+            2,
+            "`m` has its own `path`",
+        ),
+        (
+            "a-version-alone",
+            named_m("[dev-dependencies]\nm = \"0.1.0\"\n"),
+            4,
+            "`m` has its own `version`",
+        ),
+        (
+            "the-exception-does-not-excuse-a-second-entry",
+            named_m("[dev-dependencies]\nm = { path = \".\" }\nx = { path = \"../x\" }\n"),
+            5,
+            "`x` has its own `path`",
+        ),
+    ];
+    for (name, manifest, line, needle) in cases {
+        expect_fail(
+            &format!("member-self-no-{name}"),
+            &[(MEMBER, manifest.as_str())],
+            &[
+                &format!("{MEMBER}:{line}: "),
+                needle,
+                "1 mutable reference(s)",
+            ],
+        );
+    }
+}
+
 // ------------------------------------------------------------------------------------------- the prikk binary (IS-102)
 
 /// A workflow as ours installs prikk: one step with a target and a `.tar.gz`, one with a target and an extension per system.

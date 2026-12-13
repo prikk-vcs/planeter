@@ -346,26 +346,48 @@ fn toml_leaves(table: &[String], assignment: &str, out: &mut Vec<(Vec<String>, S
     }
 }
 
-/// `(dependency name, key of its own)` when the value at `path` gives a dependency a source or a version.
-fn own_source<'a>(path: &'a [String], value: &str) -> Option<(&'a str, &'a str)> {
+/// `(table, dependency name, key of its own)` when the value at `path` gives a dependency a source or a version; the table is the kind of
+/// dependency table the entry is in (`dependencies`, `dev-dependencies`, `target.…`, …) as its path spells it.
+fn own_source<'a>(path: &'a [String], value: &str) -> Option<(String, &'a str, &'a str)> {
     let is_table = |t: &String| DEPENDENCY_TABLES.contains(&t.as_str());
-    let entry = match path {
-        [t, rest @ ..] if is_table(t) => rest,
-        [target, _, t, rest @ ..] if target == "target" && is_table(t) => rest,
+    let (table, entry) = match path {
+        [t, rest @ ..] if is_table(t) => (t.clone(), rest),
+        [target, cfg, t, rest @ ..] if target == "target" && is_table(t) => {
+            (format!("target.{cfg}.{t}"), rest)
+        }
         _ => return None,
     };
     match entry {
         // `name = "1"`: a version
-        [name] if value.starts_with(['"', '\'']) => Some((name, "version")),
-        [name, key] if SOURCE_KEYS.contains(&key.as_str()) => Some((name, key)),
+        [name] if value.starts_with(['"', '\'']) => Some((table, name, "version")),
+        [name, key] if SOURCE_KEYS.contains(&key.as_str()) => Some((table, name, key)),
         _ => None,
     }
 }
 
+/// **The one entry that may name its own path** (IS-89): a crate's dependency on **itself**, in `[dev-dependencies]` and nowhere else,
+/// whose only source key is `path = "."`. IS-89 makes the root the one place that says where a dependency comes from, so that no member can
+/// drift from the crate it names; a crate cannot drift from itself, and the workspace form would carry a `version`, which `cargo package` keeps
+/// (it would ask the registry for the unpublished version of the crate being packaged), while a path-only dev-dependency is dropped by it.
+/// The crate's own tests use it to switch on a feature of their own crate.
+fn is_own_path_dev_dependency(
+    package: Option<&str>,
+    table: &str,
+    name: &str,
+    keys: &[(String, String)],
+) -> bool {
+    package == Some(name)
+        && table == "dev-dependencies"
+        && keys.len() == 1
+        && keys[0].0 == "path"
+        && keys[0].1.trim_matches(['"', '\'']) == "."
+}
+
 /// The dependency entries of a member manifest that name a source or a version themselves (IS-89).
 fn scan_member_manifest(text: &str) -> Hits {
-    // (line of the first such key, dependency, the keys)
-    let mut found: Vec<(usize, String, Vec<String>)> = Vec::new();
+    // (line of the key, dependency table, dependency, key, its value), in the order they are written
+    let mut raw: Vec<(usize, String, String, String, String)> = Vec::new();
+    let mut package: Option<String> = None;
     let mut table: Vec<String> = Vec::new();
     for (line, statement) in toml_statements(text) {
         if statement.starts_with('[') {
@@ -375,13 +397,44 @@ fn scan_member_manifest(text: &str) -> Hits {
         let mut leaves = Vec::new();
         toml_leaves(&table, &statement, &mut leaves);
         for (path, value) in leaves {
-            let Some((name, key)) = own_source(&path, &value) else {
+            if path.len() == 2 && path[0] == "package" && path[1] == "name" {
+                package = Some(value.trim_matches(['"', '\'']).to_owned());
+                continue;
+            }
+            let Some((dependency_table, name, key)) = own_source(&path, &value) else {
                 continue;
             };
-            match found.iter_mut().find(|(_, n, _)| n == name) {
-                Some((_, _, keys)) => keys.push(key.to_owned()),
-                None => found.push((line, name.to_owned(), vec![key.to_owned()])),
-            }
+            raw.push((
+                line,
+                dependency_table,
+                name.to_owned(),
+                key.to_owned(),
+                value,
+            ));
+        }
+    }
+    // The exception is decided per entry (a table and a name), over all the keys that entry has.
+    let exempt: Vec<(String, String)> = raw
+        .iter()
+        .map(|(_, t, n, _, _)| (t.clone(), n.clone()))
+        .filter(|(t, n)| {
+            let keys: Vec<(String, String)> = raw
+                .iter()
+                .filter(|(_, t2, n2, _, _)| t2 == t && n2 == n)
+                .map(|(_, _, _, k, v)| (k.clone(), v.clone()))
+                .collect();
+            is_own_path_dev_dependency(package.as_deref(), t, n, &keys)
+        })
+        .collect();
+    // (line of the first such key, dependency, the keys)
+    let mut found: Vec<(usize, String, Vec<String>)> = Vec::new();
+    for (line, t, name, key, _) in raw {
+        if exempt.contains(&(t, name.clone())) {
+            continue;
+        }
+        match found.iter_mut().find(|(_, n, _)| *n == name) {
+            Some((_, _, keys)) => keys.push(key),
+            None => found.push((line, name, vec![key])),
         }
     }
     found
