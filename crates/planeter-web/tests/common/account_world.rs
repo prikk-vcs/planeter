@@ -52,21 +52,31 @@ pub fn token_secret(user: &str, scope: &str) -> String {
 }
 
 pub fn world(name: &str) -> World {
-    build(name, true, Arc::new(Plain))
+    build(name, true, Arc::new(Plain), None)
 }
 
 /// The same server with **local passwords off** (`PLANETER_LOCAL_PASSWORDS=off`): a password is kept and cannot sign anyone in.
 pub fn world_passwords_off(name: &str) -> World {
-    build(name, false, Arc::new(Plain))
+    build(name, false, Arc::new(Plain), None)
 }
+
+/// The slots of the authentication gate of a world made by [`world_with_hasher`]: **the test's own number**, not the machine's. A stale-answer
+/// test runs a second sign-in *inside* the first one's `verify`, so it needs two slots at once; the gate of a server has `min(CPUs, 4)`, and
+/// on one CPU (a capped run) the second would wait for the first and be refused with 503.
+pub const NESTED_SIGN_IN_SLOTS: usize = 4;
 
 /// [`world`] with a hasher of the test's own, used by the sign-in and by the account service (the stale-answer tests put a second act
-/// inside its `verify`).
+/// inside its `verify`), and an authentication gate of [`NESTED_SIGN_IN_SLOTS`] slots whatever the machine has.
 pub fn world_with_hasher(name: &str, hasher: Arc<dyn PasswordHasher>) -> World {
-    build(name, true, hasher)
+    build(name, true, hasher, Some(NESTED_SIGN_IN_SLOTS))
 }
 
-fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> World {
+fn build(
+    name: &str,
+    local_passwords: bool,
+    hasher: Arc<dyn PasswordHasher>,
+    auth_slots: Option<usize>,
+) -> World {
     let mem = Stores::open_in_memory().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let _ = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -137,7 +147,10 @@ fn build(name: &str, local_passwords: bool, hasher: Arc<dyn PasswordHasher>) -> 
     let state = AppState {
         read,
         gate: Arc::new(PrikkGate::default()),
-        auth_gate: Arc::new(BlockingGate::auth_default()),
+        auth_gate: Arc::new(match auth_slots {
+            Some(slots) => BlockingGate::new(slots, std::time::Duration::from_secs(5)),
+            None => BlockingGate::auth_default(),
+        }),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
         sessions: sessions.clone(),
