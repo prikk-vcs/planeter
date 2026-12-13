@@ -7,14 +7,11 @@
 //! signature *verification* itself is transport's concern, RFC 004 — here a fingerprint maps to a
 //! registered credential).
 
-use std::collections::HashMap;
-use std::sync::RwLock;
-
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, UserId};
 
 use crate::hashing::TokenHash;
-use crate::identity::{AuthError, Result};
+use crate::identity::Result;
 
 /// The longest name of a token, in characters (RFC 014 D-8).
 pub const TOKEN_NAME_MAX: usize = 60;
@@ -35,7 +32,7 @@ pub const LEGACY_TOKEN_NAME: &str = "(created before 0.10.0)";
 ///
 /// `id` is the token's **public** identifier (16 lowercase hexadecimal characters): it names the token to its holder and to the operator
 /// (`token revoke HANDLE ID`) and **cannot be used to present it**. A record built by hand with an empty `id` or `name` (a fixture, an
-/// older caller) is given a fresh id and the placeholder name when it is stored with [`add_token`](InMemoryCredentialStore::add_token).
+/// older caller) is given a fresh id and the placeholder name when it is stored with `add_token` of the SQLite credential store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenRecord {
     pub hash: TokenHash,
@@ -212,155 +209,4 @@ pub trait CredentialStore: Send + Sync {
     fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool>;
     fn find_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>>;
     fn find_deploy_key(&self, fingerprint: &str) -> Result<Option<DeployKeyRecord>>;
-}
-
-/// An in-memory [`CredentialStore`] for tests/dev.
-#[derive(Default)]
-pub struct InMemoryCredentialStore {
-    inner: RwLock<CredentialData>,
-}
-
-#[derive(Default)]
-struct CredentialData {
-    tokens: HashMap<String, TokenRecord>,
-    ssh_keys: HashMap<String, SshKeyRecord>,
-    deploy_keys: HashMap<String, DeployKeyRecord>,
-}
-
-impl InMemoryCredentialStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, CredentialData>> {
-        self.inner
-            .write()
-            .map_err(|_| AuthError::Backend("credential lock poisoned".to_owned()))
-    }
-
-    fn read(&self) -> Result<std::sync::RwLockReadGuard<'_, CredentialData>> {
-        self.inner
-            .read()
-            .map_err(|_| AuthError::Backend("credential lock poisoned".to_owned()))
-    }
-
-    /// Store a token record as it is (a fixture, a migration): an empty `id` is given a fresh one and an empty `name` the placeholder.
-    /// **No rule of a new token is applied here**; [`create_token`](Self::create_token) is the door for a token a person asks for.
-    pub fn add_token(&self, mut record: TokenRecord) -> Result<()> {
-        if record.id.is_empty() {
-            record.id = random_token_id();
-        }
-        if record.name.is_empty() {
-            record.name = LEGACY_TOKEN_NAME.to_owned();
-        }
-        self.write()?.tokens.insert(record.hash.0.clone(), record);
-        Ok(())
-    }
-
-    /// Make a token a person asked for: the rules of [`check_new_token`], and at most [`TOKENS_MAX`] unexpired tokens per account.
-    pub fn create_token(
-        &self,
-        new: NewToken,
-        now: u64,
-    ) -> std::result::Result<TokenRecord, TokenError> {
-        check_new_token(&new, now)?;
-        let mut data = self
-            .write()
-            .map_err(|e| TokenError::Backend(e.to_string()))?;
-        let live = data
-            .tokens
-            .values()
-            .filter(|t| t.user == new.user && t.scope.expires_at.is_none_or(|e| e > now))
-            .count();
-        if live >= TOKENS_MAX {
-            return Err(TokenError::TooMany);
-        }
-        if data.tokens.values().any(|t| {
-            t.user == new.user && t.name == new.name && t.scope.expires_at.is_none_or(|e| e > now)
-        }) {
-            return Err(TokenError::NameTaken);
-        }
-        let record = TokenRecord {
-            hash: new.hash,
-            user: new.user,
-            scope: new.scope,
-            id: random_token_id(),
-            name: new.name,
-            created_at: Some(now),
-            last_used_at: None,
-        };
-        data.tokens.insert(record.hash.0.clone(), record.clone());
-        Ok(record)
-    }
-
-    pub fn add_ssh_key(&self, record: SshKeyRecord) -> Result<()> {
-        self.write()?
-            .ssh_keys
-            .insert(record.fingerprint.clone(), record);
-        Ok(())
-    }
-
-    pub fn add_deploy_key(&self, record: DeployKeyRecord) -> Result<()> {
-        self.write()?
-            .deploy_keys
-            .insert(record.fingerprint.clone(), record);
-        Ok(())
-    }
-}
-
-impl CredentialStore for InMemoryCredentialStore {
-    fn find_token(&self, hash: &TokenHash) -> Result<Option<TokenRecord>> {
-        Ok(self.read()?.tokens.get(&hash.0).cloned())
-    }
-    fn list_tokens(&self, user: &UserId) -> Result<Vec<TokenListing>> {
-        let data = self.read()?;
-        let mut mine: Vec<&TokenRecord> =
-            data.tokens.values().filter(|t| &t.user == user).collect();
-        // Newest first; a token with no creation time (made before it was recorded) after every dated one.
-        mine.sort_by(|a, b| {
-            b.created_at
-                .unwrap_or(0)
-                .cmp(&a.created_at.unwrap_or(0))
-                .then_with(|| b.id.cmp(&a.id))
-        });
-        Ok(mine
-            .into_iter()
-            .take(TOKENS_MAX)
-            .map(|t| TokenListing {
-                id: t.id.clone(),
-                name: t.name.clone(),
-                scope: t.scope.clone(),
-                created_at: t.created_at,
-                last_used_at: t.last_used_at,
-            })
-            .collect())
-    }
-
-    fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool> {
-        let mut data = self.write()?;
-        let key = data
-            .tokens
-            .iter()
-            .find(|(_, t)| &t.user == user && t.id == id)
-            .map(|(k, _)| k.clone());
-        Ok(key.is_some_and(|k| data.tokens.remove(&k).is_some()))
-    }
-
-    fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool> {
-        let mut data = self.write()?;
-        match data.tokens.get_mut(&hash.0) {
-            Some(t) if touch_due(t.last_used_at, now) => {
-                t.last_used_at = Some(now);
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
-    }
-
-    fn find_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>> {
-        Ok(self.read()?.ssh_keys.get(fingerprint).cloned())
-    }
-    fn find_deploy_key(&self, fingerprint: &str) -> Result<Option<DeployKeyRecord>> {
-        Ok(self.read()?.deploy_keys.get(fingerprint).cloned())
-    }
 }

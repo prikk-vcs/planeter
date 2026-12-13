@@ -16,19 +16,16 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher, TokenHasher,
-    TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{
     HostingService, LeaseManager, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess,
     new_boot_id,
 };
 use planeter_store::{
-    ChangeStore, InMemoryChangeStore, InMemoryLeaseRecords, InMemoryMembershipStore,
-    InMemoryRepositoryStore, InMemoryRevisions, MembershipStore, Owner, ProposalPolicy, RepoId,
-    RepositoryRecord, RepositoryStore, RevisionStore, UserId, Visibility,
+    ChangeStore, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
+    RevisionStore, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ArtifactStore, ChangesConfig, ChangesService, ExportConfig, ExportService, Metrics,
     ProposalConfig, ProposalService, ProposeConfig, ProposeService, Spool,
@@ -289,13 +286,13 @@ struct World {
     base: PathBuf,
     client: Client,
     forge: PathBuf,
-    changes: Arc<InMemoryChangeStore>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
     metrics: Arc<Metrics>,
     svc: Arc<ChangesService>,
     gate: Arc<planeter_web::PrikkGate>,
     spool: PathBuf,
     forge_keys: PathBuf,
-    sessions: Arc<planeter_auth::InMemorySessionStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
 }
 
 struct Opts {
@@ -321,6 +318,7 @@ fn world(name: &str, o: Opts) -> World {
 }
 
 fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
+    let stores = Stores::open_in_memory().unwrap();
     let base = scratch(name);
     let client = Client::new(&base, initial);
     let forge_path = forge(&base, "forge", &client);
@@ -334,7 +332,7 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
             .unwrap()
             .success()
     );
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     for (id, n, vis, path) in [
         ("r-forge", "forge", Visibility::Public, &forge_path),
         ("r-private", "private", Visibility::Private, &private_path),
@@ -356,17 +354,18 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
         base.join("root"),
         store.clone() as Arc<dyn RepositoryStore>,
     ));
-    let membership = Arc::new(InMemoryMembershipStore::new());
+    let membership = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting.clone(),
         membership.clone() as Arc<dyn MembershipStore>,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let accounts = stores.accounts.clone();
+    let creds = stores.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
     for (tok, user) in [("tok-alice", "alice"), ("tok-bob", "bob")] {
-        creds
+        stores
+            .credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -386,9 +385,9 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
     let spool_dir = base.join("spool");
     let spool = Spool::open(&spool_dir, 512 << 20).unwrap();
     let artifacts = Arc::new(ArtifactStore::open(base.join("artifacts")).unwrap());
-    let revisions = Arc::new(InMemoryRevisions::new());
+    let revisions = stores.revisions.clone();
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(3),
@@ -402,7 +401,7 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
         ExportConfig::default(),
         metrics.clone(),
     ));
-    let changes = Arc::new(InMemoryChangeStore::new());
+    let changes = stores.changes.clone();
     let propose = Arc::new(
         ProposeService::new(
             hosting.clone(),
@@ -453,7 +452,7 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
         principal_limit: RateLimiter::new(100_000, Duration::from_secs(60)),
     }));
     let gate = Arc::new(o.gate.unwrap_or_default());
-    let sessions = Arc::new(planeter_auth::InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let router = router(AppState {
         read,
         gate: gate.clone(),
@@ -1740,7 +1739,6 @@ async fn page(w: &World, uri: &str, lang: &str, cookie: Option<&str>) -> Reply {
 }
 
 fn session(w: &World, user: &str) -> String {
-    use planeter_auth::SessionStore as _;
     let s = w
         .sessions
         .create(UserId::new(user), now(), now() + 3600)

@@ -1,10 +1,10 @@
-//! RFC 005 D-1…D-3, D-9 and RFC 004 D-3, D-6: the change, revision and intent records. **One suite, run against both
-//! implementations** (in memory and SQLite); the tests that only SQLite can have (the schema, the migration, the
+//! RFC 005 D-1…D-3, D-9 and RFC 004 D-3, D-6: the change, revision and intent records. **One suite, run against the SQLite
+//! store** (it was run against the in-memory store too until RFC 016 stage 1 step D1); the tests that only SQLite can have (the schema, the migration, the
 //! shared connection, the size of an intent) are at the bottom.
 
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, InMemoryChangeStore,
-    IntentState, RepoId, RevisionRecord, StoreError, pack_ids, unpack_ids,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentState, RepoId,
+    RevisionRecord, StoreError, pack_ids, unpack_ids,
 };
 use planeter_store_sqlite::{SqliteChangeStore, SqliteDb};
 
@@ -83,16 +83,12 @@ fn push_new_change(s: &dyn ChangeStore, n: u64, by: &str, bytes: u64) -> (String
     (cid, rid)
 }
 
-fn mem() -> InMemoryChangeStore {
-    InMemoryChangeStore::new()
-}
 fn sqlite() -> SqliteChangeStore {
     SqliteChangeStore::new(SqliteDb::open_in_memory().unwrap()).unwrap()
 }
 
 macro_rules! suite {
     ($($name:ident),* $(,)?) => {
-        mod in_memory { $( #[test] fn $name() { super::$name(&super::mem()); } )* }
         mod sqlite { $( #[test] fn $name() { super::$name(&super::sqlite()); } )* }
     };
 }

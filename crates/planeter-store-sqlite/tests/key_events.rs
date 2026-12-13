@@ -1,8 +1,6 @@
 //! RFC 013 D-4: the table of where each trusted key came from — one contract, run over both stores.
 
-use planeter_store::{
-    DETAIL_MAX_CHARS, InMemoryKeyEventStore, KeyEvent, KeyEventStore, KeySource, RepoId,
-};
+use planeter_store::{DETAIL_MAX_CHARS, KeyEvent, KeyEventStore, KeySource, RepoId};
 use planeter_store_sqlite::{SqliteDb, SqliteKeyEventStore};
 
 fn hex(n: u8) -> String {
@@ -149,11 +147,6 @@ fn run_all(make: impl Fn() -> Box<dyn KeyEventStore>) {
     long_and_hostile_details_are_cut_not_refused(&*make());
     a_malformed_key_is_refused(&*make());
     the_fill_is_all_or_none_and_only_for_a_repository_with_no_row(&*make());
-}
-
-#[test]
-fn the_in_memory_store_keeps_the_contract() {
-    run_all(|| Box::new(InMemoryKeyEventStore::new()));
 }
 
 #[test]

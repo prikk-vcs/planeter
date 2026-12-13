@@ -1,7 +1,6 @@
-//! The behaviour every `SessionStore` has, written once and run against the SQLite store here (and against the in-memory store in
-//! `planeter-auth`'s `session.rs`, where this suite is written first). **This is a copy** of that module and its macro, made when the
-//! SQLite store moved out of `planeter-auth` (RFC 016 step C): the suite is `#[cfg(test)]` and private there, so it cannot be named from
-//! here. The next handoff's conformance suite replaces both.
+//! The behaviour every `SessionStore` has, written once, here, and run against the SQLite store (`auth.rs` tests). It was written first
+//! beside the in-memory store in `planeter-auth` and copied here when the SQLite store moved out of `planeter-auth` (RFC 016 step C);
+//! the in-memory store is gone (RFC 016 stage 1, step D1), so this is the one copy. The conformance suite of the next handoff may take it over.
 
 use planeter_auth::session::*;
 use planeter_store::UserId;

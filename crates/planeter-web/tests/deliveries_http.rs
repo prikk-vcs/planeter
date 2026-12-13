@@ -26,15 +26,13 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher, TokenHasher,
-    TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
-    InMemoryMembershipStore, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    Role, Subject, UserId, Visibility,
+    MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, Role, Subject, UserId,
+    Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 use world::*;
 
@@ -94,6 +92,7 @@ fn site_adopting(
     binary: Option<PathBuf>,
     tweak: impl FnOnce(&mut planeter_transport::DeliveryConfig),
 ) -> Site {
+    let mem = Stores::open_in_memory().unwrap();
     let fx = fixtures();
     let base = scratch(&format!("http-{name}"));
     create_live(&base, &fx.h0, adopt);
@@ -117,18 +116,18 @@ fn site_adopting(
             path: base.join("root/hd/hd01"),
         })
         .unwrap();
-    let membership = Arc::new(InMemoryMembershipStore::new());
+    let membership = mem.memberships.clone();
     for (user, role) in [
         ("alice", Role::Admin),
         ("dave", Role::Maintain),
         ("carol", Role::Write),
         ("bob", Role::Read),
     ] {
-        membership
+        mem.membership_setup()
             .grant_repo_role(Subject::User(UserId::new(user)), RepoId::new(REPO), role)
             .unwrap();
     }
-    membership
+    mem.membership_setup()
         .grant_repo_role(
             Subject::User(UserId::new("alice")),
             RepoId::new("hd01"),
@@ -140,7 +139,7 @@ fn site_adopting(
         membership.clone() as Arc<dyn MembershipStore>,
         Arc::new(NullAuditSink),
     ));
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let creds = mem.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
     for (tok, user, access) in [
         ("tok-alice", "alice", ScopeAccess::Full),
@@ -151,7 +150,7 @@ fn site_adopting(
         ("tok-dave", "dave", ScopeAccess::Full),
         ("tok-eve", "eve", ScopeAccess::Full),
     ] {
-        creds
+        mem.credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -168,7 +167,7 @@ fn site_adopting(
             .unwrap();
     }
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
+        mem.accounts.clone(),
         creds,
         hasher.clone(),
         hasher,
@@ -190,7 +189,7 @@ fn site_adopting(
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(planeter_auth::InMemorySessionStore::new()),
+        sessions: mem.sessions.clone(),
         now_unix: real_clock,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

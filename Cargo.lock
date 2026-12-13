@@ -1043,11 +1043,15 @@ name = "planeter-store-sqlite"
 version = "0.12.2"
 dependencies = [
  "argon2",
+ "base64ct",
+ "jsonwebtoken",
  "planeter-auth",
  "planeter-core",
  "planeter-store",
  "planeter-store-sqlite",
  "rusqlite",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

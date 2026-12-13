@@ -13,11 +13,8 @@
 //! ```
 //!
 //! **At most one delivery per repository is in a non-final state** (a partial unique index, and the same check inside the transaction
-//! of the in-memory store): a second `start` is refused as `RepoBusy`. Transitions go through [`transition`], which refuses an illegal
+//! of the SQLite store): a second `start` is refused as `RepoBusy`. Transitions go through [`transition`], which refuses an illegal
 //! one, and are compare-and-set on the state the caller saw. The table is created idempotently; no existing table changes.
-
-use std::collections::HashMap;
-use std::sync::Mutex;
 
 use crate::model::RepoId;
 use crate::stage::StageLimits;
@@ -280,116 +277,4 @@ pub fn applied(
         row.reason = update.reason;
     }
     row
-}
-
-// ---------------------------------------------------------------------------------------------------- in memory
-
-/// An in-memory [`DeliveryStore`] (tests and development).
-#[derive(Default)]
-pub struct InMemoryDeliveryStore {
-    rows: Mutex<HashMap<String, DeliveryRecord>>,
-}
-
-impl InMemoryDeliveryStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, DeliveryRecord>>> {
-        self.rows
-            .lock()
-            .map_err(|_| StoreError::Backend("delivery store lock poisoned".to_owned()))
-    }
-}
-
-impl DeliveryStore for InMemoryDeliveryStore {
-    fn start(
-        &self,
-        record: DeliveryRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StartRefusal>> {
-        let mut rows = self.lock()?;
-        let all: Vec<DeliveryRecord> = rows.values().cloned().collect();
-        if let Some(r) = refusal(&all, &record, limits) {
-            return Ok(Err(r));
-        }
-        rows.insert(record.delivery_id.clone(), record);
-        Ok(Ok(()))
-    }
-
-    fn get(&self, delivery_id: &str) -> Result<Option<DeliveryRecord>> {
-        Ok(self.lock()?.get(delivery_id).cloned())
-    }
-
-    fn set_archive(&self, delivery_id: &str, digest: &str, bytes: u64) -> Result<bool> {
-        let mut rows = self.lock()?;
-        match rows
-            .get_mut(delivery_id)
-            .filter(|r| r.state == DeliveryState::Staged)
-        {
-            Some(r) => {
-                r.archive_digest = digest.to_owned();
-                r.archive_bytes = bytes;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
-
-    fn advance(
-        &self,
-        delivery_id: &str,
-        from: DeliveryState,
-        to: DeliveryState,
-        update: DeliveryUpdate,
-        now: u64,
-    ) -> Result<std::result::Result<DeliveryRecord, TransitionError>> {
-        let mut rows = self.lock()?;
-        let Some(row) = rows.get(delivery_id).cloned() else {
-            return Ok(Err(TransitionError::NotFound));
-        };
-        if row.state != from {
-            return Ok(Err(TransitionError::Changed { actual: row.state }));
-        }
-        if let Err(e) = transition(from, to) {
-            return Ok(Err(e));
-        }
-        let next = applied(row, to, update, now);
-        rows.insert(delivery_id.to_owned(), next.clone());
-        Ok(Ok(next))
-    }
-
-    fn non_final(&self) -> Result<Vec<DeliveryRecord>> {
-        let mut out: Vec<DeliveryRecord> = self
-            .lock()?
-            .values()
-            .filter(|r| !r.state.is_final())
-            .cloned()
-            .collect();
-        out.sort_by(|a, b| (a.created_at, &a.delivery_id).cmp(&(b.created_at, &b.delivery_id)));
-        Ok(out)
-    }
-
-    fn in_flight(&self, repo_id: &RepoId) -> Result<Option<DeliveryRecord>> {
-        Ok(self
-            .lock()?
-            .values()
-            .find(|r| &r.repo_id == repo_id && !r.state.is_final())
-            .cloned())
-    }
-
-    fn last_done(&self, repo_id: &RepoId) -> Result<Option<DeliveryRecord>> {
-        Ok(self
-            .lock()?
-            .values()
-            .filter(|r| &r.repo_id == repo_id && r.state == DeliveryState::Done)
-            .max_by_key(|r| (r.finished_at, r.delivery_id.clone()))
-            .cloned())
-    }
-
-    fn all(&self) -> Result<Vec<DeliveryRecord>> {
-        let mut out: Vec<DeliveryRecord> = self.lock()?.values().cloned().collect();
-        out.sort_by(|a, b| a.delivery_id.cmp(&b.delivery_id));
-        Ok(out)
-    }
 }

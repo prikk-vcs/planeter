@@ -1,11 +1,12 @@
-//! The SQLite account-event store (the table, its one insert and its reads), over the server's shared database. The records, the
-//! interface and the in-memory store stay in `planeter_auth::events`; the engine moved here whole with its statements.
+//! The SQLite account-event store (the table, its one insert and its reads), over the server's shared database. The records and the
+//! interface stay in `planeter_auth::events`; the engine moved here whole with its statements.
 
 use rusqlite::params;
 
 use planeter_auth::events::{RECENT_MAX, sanitize_detail};
 use planeter_auth::{AccountEvent, AccountEventKind, AccountEventStore, AuthError, EventBy};
 
+use crate::auth::be;
 use crate::sqlite::SqliteDb;
 
 type Result<T> = std::result::Result<T, AuthError>;
@@ -74,10 +75,6 @@ impl SqliteAccountEventStore {
     pub(crate) fn over(db: SqliteDb) -> Self {
         Self { db }
     }
-}
-
-fn be(e: impl std::fmt::Display) -> AuthError {
-    AuthError::Backend(e.to_string())
 }
 
 impl AccountEventStore for SqliteAccountEventStore {

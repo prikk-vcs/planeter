@@ -8,6 +8,8 @@ authors.workspace = true
 repository.workspace = true
 readme.workspace = true
 description = "planeter's SQLite storage engine: every statement, schema step and pragma behind the store and account interfaces; the one crate that names the SQLite driver (RFC 016)."
+# The provider stand-in's certificate and private key, and the interoperability procedure, are test fixtures that no package carries (as in `planeter-auth`; `docs/RELEASING.md`).
+exclude = ["tests/fixtures/"]
 
 [dependencies]
 planeter-store = { workspace = true }
@@ -27,3 +29,10 @@ test-support = []
 planeter-store-sqlite = { path = ".", features = ["test-support"] }
 # The password rehash test builds a deliberately weak Argon2id hash (as `planeter-auth`'s tests do); already in the lock.
 argon2 = { workspace = true, features = ["std"] }
+# The OIDC, sign-in and password tests that were `planeter-auth`'s integration tests (they need the SQLite stores, which `planeter-auth` does not
+# have) run here, with what they used there; every one is already in the lock and in `planeter-auth`'s own dependencies.
+sha2 = { workspace = true }
+base64ct = { workspace = true, features = ["alloc"] }
+serde_json = { workspace = true }
+# Tests sign ES256 tokens from a PEM fixture; production verifies with JWKs only, so PEM parsing is test-only.
+jsonwebtoken = { workspace = true, features = ["use_pem"] }

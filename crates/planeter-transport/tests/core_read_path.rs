@@ -8,26 +8,25 @@ use std::sync::Arc;
 
 use planeter_core::{CallLimits, HostingService, Principal, RawTarget, ReadError, ReadService};
 use planeter_prikk::Sandbox;
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepositoryStore,
-    UserId, Visibility,
-};
+use planeter_store::{MembershipStore, Owner, RepositoryStore, UserId, Visibility};
+use planeter_store_sqlite::Stores;
 
 fn prikk_available() -> bool {
     Command::new("prikk").arg("--version").output().is_ok()
 }
 
 fn fixture(subdir: &str) -> (ReadService, Owner) {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn RepositoryStore> = stores.repositories.clone();
     let hosting = Arc::new(HostingService::new(root, store).with_sandbox(Sandbox::Unconfined));
     let owner = Owner::User("alice".into());
     // Create a private repo owned by alice (her personal repo → she is Admin, so she can read).
     hosting
         .create_repo(owner.clone(), "app", Visibility::Private)
         .expect("create repo");
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let svc = ReadService::new(hosting, membership, Arc::new(planeter_core::NullAuditSink));
     (svc, owner)
 }

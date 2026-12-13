@@ -24,18 +24,13 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher,
-    SessionStore as _, TokenHasher, TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{
     HostingService, LeaseManager, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess,
     new_boot_id,
 };
-use planeter_store::{
-    InMemoryLeaseRecords, InMemoryMembershipStore, InMemoryRepositoryStore, InMemoryStageStore,
-    MembershipStore, OrgId, OrgRole, RepositoryStore, StageStore, UserId,
-};
+use planeter_store::{MembershipStore, OrgId, OrgRole, RepositoryStore, StageStore, UserId};
+use planeter_store_sqlite::Stores;
 use planeter_transport::{CreationConfig, CreationService};
 use planeter_web::creation::{CreationRuntime, is_reserved, reserved_from, reserved_words};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, router};
@@ -64,9 +59,9 @@ static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct World {
     router: Router,
     base: PathBuf,
-    sessions: Arc<planeter_auth::InMemorySessionStore>,
-    repos: Arc<InMemoryRepositoryStore>,
-    stages: Arc<InMemoryStageStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
+    repos: Arc<dyn planeter_store::RepositoryStore>,
+    stages: Arc<dyn planeter_store::StageStore>,
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -79,9 +74,10 @@ fn dir(name: &str) -> PathBuf {
 /// alice belongs to the organization `acme`; mallory, bob and carol belong to nothing. Tokens are named `tok-<user>`
 /// (write scope) and `tok-<user>-ro` (read only).
 fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World {
+    let stores = Stores::open_in_memory().unwrap();
     NOW.store(BASE, Ordering::Relaxed);
     let base = dir(name);
-    let repos = Arc::new(InMemoryRepositoryStore::new());
+    let repos = stores.repositories.clone();
     let hosting = Arc::new(
         HostingService::new(
             base.join("repos"),
@@ -89,8 +85,9 @@ fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World
         )
         .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
-    let members = Arc::new(InMemoryMembershipStore::new());
-    members
+    let members = stores.memberships.clone();
+    stores
+        .membership_setup()
         .set_org_role(UserId::new("alice"), OrgId::new("acme"), OrgRole::Member)
         .unwrap();
     let read = Arc::new(ReadService::new(
@@ -98,7 +95,7 @@ fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World
         members.clone() as Arc<dyn MembershipStore>,
         Arc::new(NullAuditSink),
     ));
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let creds = stores.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
     for (tok, user, access) in [
         ("tok-alice", "alice", ScopeAccess::Write),
@@ -106,7 +103,8 @@ fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World
         ("tok-mallory", "mallory", ScopeAccess::Write),
         ("tok-bob", "bob", ScopeAccess::Write),
     ] {
-        creds
+        stores
+            .credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -123,18 +121,18 @@ fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World
             .unwrap();
     }
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
+        stores.accounts.clone(),
         creds,
         hasher.clone(),
         hasher,
     ));
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(1),
     ));
-    let stages = Arc::new(InMemoryStageStore::new());
+    let stages = stores.stages.clone();
     let mut cfg = CreationConfig {
         deadline: Duration::from_secs(120),
         ..CreationConfig::default()
@@ -154,7 +152,7 @@ fn world(name: &str, tweak: impl FnOnce(&mut CreationConfig, &mut u32)) -> World
         .unwrap()
         .with_clock(now),
     );
-    let sessions = Arc::new(planeter_auth::InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let router = router(AppState {
         read,
         gate: Arc::new(planeter_web::PrikkGate::default()),

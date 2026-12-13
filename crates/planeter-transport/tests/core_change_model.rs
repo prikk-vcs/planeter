@@ -12,9 +12,9 @@ use planeter_core::change::{
 };
 use planeter_core::read::Assurance;
 use planeter_store::{
-    ChangeState, ChangeStore, InMemoryChangeStore, IntentRecord, IntentState, ProposalPolicy,
-    RepoId, RevisionRecord,
+    ChangeState, IntentRecord, IntentState, ProposalPolicy, RepoId, RevisionRecord,
 };
+use planeter_store_sqlite::Stores;
 
 fn pid(n: u64) -> String {
     format!("{n:064x}")
@@ -122,7 +122,8 @@ fn derivation_is_a_function_of_the_intent_alone_not_of_the_attempt() {
 #[test]
 fn a_killed_accept_records_nothing_and_the_resumed_one_records_exactly_one_from_the_first_attempts_list()
  {
-    let store = InMemoryChangeStore::new();
+    let stores = Stores::open_in_memory().unwrap();
+    let store = stores.changes.clone();
     let repo = RepoId::new("r1");
     // 1. the intent is journaled with the pending set as it was; 2. the accept dies after storing a prefix
     let first = store

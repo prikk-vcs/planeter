@@ -9,14 +9,14 @@ use std::sync::Arc;
 use planeter_auth::password::check_new_password;
 use planeter_auth::{
     Account, AccountEventKind, AccountEventStore, AccountService, AccountStore, Authenticator,
-    EventBy, InMemoryCredentialStore, PASSWORD_FORM_USES_PER_HOUR, PasswordHash, PasswordHasher,
-    PasswordProof, SessionId, SessionStore, Sha256TokenHasher,
+    EventBy, PASSWORD_FORM_USES_PER_HOUR, PasswordHash, PasswordHasher, PasswordProof, SessionId,
+    SessionStore, Sha256TokenHasher,
 };
 use planeter_store::UserId;
-use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteSessionStore,
 };
+use planeter_store_sqlite::{SqliteCredentialStore, SqliteDb};
 
 const NOW: u64 = 5_000;
 
@@ -65,7 +65,7 @@ fn world() -> World {
 fn proof(w: &World, handle: &str, password: &str) -> PasswordProof {
     Authenticator::new(
         w.accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(SqliteCredentialStore::new(w.db.clone()).unwrap()),
         Arc::new(Plain),
         Arc::new(Sha256TokenHasher),
     )
@@ -395,7 +395,7 @@ fn an_account_with_a_password_says_so_and_one_without_does_not() {
         .unwrap();
     let auth = Authenticator::new(
         w.accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(SqliteCredentialStore::new(w.db.clone()).unwrap()),
         Arc::new(Plain),
         Arc::new(Sha256TokenHasher),
     );
@@ -405,7 +405,7 @@ fn an_account_with_a_password_says_so_and_one_without_does_not() {
     // Passwords off changes what a password can do, not whether one is stored.
     let off = Authenticator::new(
         w.accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(SqliteCredentialStore::new(w.db.clone()).unwrap()),
         Arc::new(Plain),
         Arc::new(Sha256TokenHasher),
     )

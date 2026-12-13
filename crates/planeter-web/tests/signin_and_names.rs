@@ -10,26 +10,23 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, PasswordHasher as _, SessionStore,
-};
+use planeter_auth::{Account, Authenticator, InsecureStubHasher, PasswordHasher as _};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
+use planeter_store::{MembershipStore, RepositoryStore, UserId};
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, router};
 
 const CSRF: &str = "tok123";
 
 struct App {
     router: Router,
-    sessions: Arc<InMemorySessionStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
 }
 
 /// An app whose accounts are `names`: (account id, display name). Every account's password is `pw`.
 fn app(names: &[(&str, &str)]) -> App {
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let stores = Stores::open_in_memory().unwrap();
+    let accounts = stores.accounts.clone();
     for (id, name) in names {
         accounts
             .upsert(Account {
@@ -43,27 +40,27 @@ fn app(names: &[(&str, &str)]) -> App {
             })
             .unwrap();
     }
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let hosting = HostingService::new(
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("signin-root"),
         store as Arc<dyn RepositoryStore>,
     )
     .with_sandbox(planeter_prikk::Sandbox::Unconfined);
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         Arc::new(hosting),
         membership,
         Arc::new(NullAuditSink),
     ));
     let hasher = Arc::new(InsecureStubHasher);
-    let sessions = Arc::new(InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let router = router(AppState {
         read,
         gate: Arc::new(PrikkGate::default()),
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
             accounts,
-            Arc::new(InMemoryCredentialStore::new()),
+            stores.credentials.clone(),
             hasher.clone(),
             hasher,
         )),

@@ -10,14 +10,15 @@ use planeter_core::{
 };
 use planeter_prikk::Sandbox;
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 
 const NONE: CallLimits = CallLimits::NONE;
 
 #[test]
 fn a_read_whose_prikk_call_prints_too_much_is_unavailable_never_empty() {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("output-cap-read");
     let _ = std::fs::remove_dir_all(&base);
     let repo = base.join("repo");
@@ -32,7 +33,7 @@ fn a_read_whose_prikk_call_prints_too_much_is_unavailable_never_empty() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let owner = Owner::User("alice".into());
     store
         .create(RepositoryRecord {
@@ -49,7 +50,7 @@ fn a_read_whose_prikk_call_prints_too_much_is_unavailable_never_empty() {
     let hosting = HostingService::new(base.join("root"), store as Arc<dyn RepositoryStore>)
         .with_sandbox(Sandbox::Unconfined)
         .with_binary(script);
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let svc = ReadService::new(Arc::new(hosting), membership, Arc::new(NullAuditSink));
     let anon = Principal::Anonymous;
 

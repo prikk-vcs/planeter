@@ -1,6 +1,6 @@
 //! RFC 004 D-2: the revision counter — starts at 0, bumps by one, is per repository, and survives a reopen.
 
-use planeter_store::{InMemoryRevisions, RepoId, RevisionStore};
+use planeter_store::{RepoId, RevisionStore};
 use planeter_store_sqlite::{SqliteDb, SqliteRevisions};
 
 fn exercise(s: &dyn RevisionStore) {
@@ -11,11 +11,6 @@ fn exercise(s: &dyn RevisionStore) {
     assert_eq!(s.get(&a).unwrap(), 2);
     assert_eq!(s.get(&b).unwrap(), 0, "another repository is untouched");
     assert_eq!(s.bump(&b).unwrap(), 1);
-}
-
-#[test]
-fn the_in_memory_counter_behaves() {
-    exercise(&InMemoryRevisions::new());
 }
 
 #[test]

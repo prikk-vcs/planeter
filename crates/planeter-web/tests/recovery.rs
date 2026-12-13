@@ -16,21 +16,18 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher, TokenHasher,
-    TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{
     HostingService, LeaseClass, LeaseManager, NullAuditSink, ReadService, RepoScope, Scope,
     ScopeAccess, new_boot_id,
 };
 use planeter_prikk::PrikkRepo;
 use planeter_store::{
-    ChangeStore, HolderRecord, InMemoryChangeStore, InMemoryLeaseRecords, InMemoryMembershipStore,
-    InMemoryRecoveries, InMemoryRepositoryStore, InMemoryRevisions, IntentState, LeaseRecordStore,
-    MembershipStore, Owner, ProposalPolicy, RecoveryStore, RepoId, RepositoryRecord,
-    RepositoryStore, RevisionStore, Role, Subject, UserId, Visibility,
+    ChangeStore, HolderRecord, IntentState, LeaseRecordStore, MembershipStore, Owner,
+    ProposalPolicy, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
+    Subject, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ExportConfig, ExportService, Metrics, ProcessInfo, ProcessTable, RecoveryConfig,
     RecoveryOutcome, RecoveryService, Spool,
@@ -139,7 +136,7 @@ struct Opts {
 
 /// A recovery store that notes, in a shared file, when a `repair` step is written.
 struct LoggingStore {
-    inner: Arc<InMemoryRecoveries>,
+    inner: Arc<dyn planeter_store::RecoveryStore>,
     log: PathBuf,
 }
 
@@ -205,12 +202,12 @@ struct W {
     repo_path: PathBuf,
     record: RepositoryRecord,
     svc: Arc<RecoveryService>,
-    changes: Arc<InMemoryChangeStore>,
-    recoveries: Arc<InMemoryRecoveries>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
+    recoveries: Arc<dyn planeter_store::RecoveryStore>,
     leases: Arc<LeaseManager>,
-    records: Arc<InMemoryLeaseRecords>,
+    records: Arc<dyn planeter_store::LeaseRecordStore>,
     export: Arc<ExportService>,
-    store: Arc<InMemoryRepositoryStore>,
+    store: Arc<dyn planeter_store::RepositoryStore>,
 }
 
 fn repo_id() -> RepoId {
@@ -218,6 +215,7 @@ fn repo_id() -> RepoId {
 }
 
 fn world(name: &str, o: Opts) -> W {
+    let stores = Stores::open_in_memory().unwrap();
     let base = scratch(name);
     let repo_path = sealed_repo(&base, "forge");
     let private_path = base.join("private");
@@ -228,7 +226,7 @@ fn world(name: &str, o: Opts) -> W {
         .status()
         .unwrap();
     assert!(st.success());
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let mut record = None;
     for (id, rname, vis, path) in [
         ("r-forge", "forge", Visibility::Public, &repo_path),
@@ -256,11 +254,13 @@ fn world(name: &str, o: Opts) -> W {
         hosting = hosting.with_binary(b);
     }
     let hosting = Arc::new(hosting);
-    let membership = Arc::new(InMemoryMembershipStore::new());
-    membership
+    let membership = stores.memberships.clone();
+    stores
+        .membership_setup()
         .grant_repo_role(Subject::User(UserId::new("bob")), repo_id(), Role::Read)
         .unwrap();
-    membership
+    stores
+        .membership_setup()
         .grant_repo_role(Subject::User(UserId::new("dave")), repo_id(), Role::Write)
         .unwrap();
     let read = Arc::new(ReadService::new(
@@ -268,7 +268,7 @@ fn world(name: &str, o: Opts) -> W {
         membership.clone() as Arc<dyn MembershipStore>,
         Arc::new(NullAuditSink),
     ));
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let creds = stores.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
     for (tok, user, access) in [
         ("tok-alice", "alice", ScopeAccess::Full),
@@ -276,7 +276,8 @@ fn world(name: &str, o: Opts) -> W {
         ("tok-carol", "carol", ScopeAccess::Write),
         ("tok-dave", "dave", ScopeAccess::Write),
     ] {
-        creds
+        stores
+            .credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -293,12 +294,12 @@ fn world(name: &str, o: Opts) -> W {
             .unwrap();
     }
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
+        stores.accounts.clone(),
         creds,
         hasher.clone(),
         hasher,
     ));
-    let records = Arc::new(InMemoryLeaseRecords::new());
+    let records = stores.leases.clone();
     let leases = Arc::new(LeaseManager::new(
         records.clone() as Arc<dyn LeaseRecordStore>,
         new_boot_id(),
@@ -310,12 +311,12 @@ fn world(name: &str, o: Opts) -> W {
         hosting.clone(),
         Spool::open(base.join("spool"), 64 << 20).unwrap(),
         leases.clone(),
-        Arc::new(InMemoryRevisions::new()) as Arc<dyn RevisionStore>,
+        stores.revisions.clone() as Arc<dyn RevisionStore>,
         ExportConfig::default(),
         metrics.clone(),
     ));
-    let changes = Arc::new(InMemoryChangeStore::new());
-    let recoveries = Arc::new(InMemoryRecoveries::new());
+    let changes = stores.changes.clone();
+    let recoveries = stores.recoveries.clone();
     let mut svc = RecoveryService::new(
         hosting.clone(),
         leases.clone(),
@@ -345,7 +346,7 @@ fn world(name: &str, o: Opts) -> W {
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(planeter_auth::InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: now,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -1702,6 +1703,7 @@ const RECOVERY: &str = "/api/v1/repos/alice/forge/recovery";
 
 #[tokio::test]
 async fn the_door_shows_the_plan_to_an_administrator_and_tells_nobody_else_anything() {
+    let stores = Stores::open_in_memory().unwrap();
     if skip_sandboxed() {
         return;
     }
@@ -1784,8 +1786,7 @@ async fn the_door_shows_the_plan_to_an_administrator_and_tells_nobody_else_anyth
         assert_eq!(anon.0, StatusCode::NOT_FOUND);
     }
     // A session cookie is not looked at.
-    use planeter_auth::SessionStore;
-    let sessions = planeter_auth::InMemorySessionStore::new();
+    let sessions = stores.sessions.clone();
     let s = sessions
         .create(UserId::new("alice"), now(), now() + 100)
         .unwrap();

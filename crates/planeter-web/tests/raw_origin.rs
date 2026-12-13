@@ -18,15 +18,12 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::errors::ErrorCode;
 use planeter_web::{
     AppState, BlockingGate, ContentOrigin, ContentOriginCheck, PrikkGate, REFUSE_SAME_HOST,
@@ -39,8 +36,9 @@ const TRUSTED_PEER: &str = "10.0.0.1:5000";
 const OUTSIDER: &str = "198.51.100.7:4000";
 
 fn router_for(content: ContentOrigin) -> Router {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("raw-origin");
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     store
         .create(RepositoryRecord {
             repo_id: RepoId::new("r2"),
@@ -58,7 +56,7 @@ fn router_for(content: ContentOrigin) -> Router {
             .with_sandbox(planeter_prikk::Sandbox::Unconfined)
             .with_binary("/nonexistent/prikk"),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
@@ -66,8 +64,8 @@ fn router_for(content: ContentOrigin) -> Router {
     ));
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -77,7 +75,7 @@ fn router_for(content: ContentOrigin) -> Router {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: content,
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

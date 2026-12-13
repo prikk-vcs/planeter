@@ -11,15 +11,12 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::catalog::{Category, Dir, Entry, register_test_language, shipped};
 #[allow(unused_imports)]
 use planeter_web::catalog::{msg, planted_language};
@@ -90,9 +87,10 @@ fn sealed() -> PathBuf {
 }
 
 fn app(path: PathBuf) -> Router {
+    let stores = Stores::open_in_memory().unwrap();
     register_qaa();
     planeter_web::catalog::enable_preview_languages("ja").expect("ja is previewable");
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     store
         .create(RepositoryRecord {
             repo_id: RepoId::new("r1"),
@@ -110,7 +108,7 @@ fn app(path: PathBuf) -> Router {
         store as Arc<dyn RepositoryStore>,
     )
     .with_sandbox(planeter_prikk::Sandbox::Unconfined);
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         Arc::new(hosting),
         membership,
@@ -122,13 +120,13 @@ fn app(path: PathBuf) -> Router {
         gate: Arc::new(PrikkGate::default()),
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
-            Arc::new(InMemoryAccountStore::new()),
-            Arc::new(InMemoryCredentialStore::new()),
+            stores.accounts.clone(),
+            stores.credentials.clone(),
             hasher.clone(),
             hasher,
         )),
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

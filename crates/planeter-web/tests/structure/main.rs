@@ -24,16 +24,15 @@ use axum::http::{Request, header};
 use tower::ServiceExt;
 
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcProvider, PasswordHasher as _,
+    Account, Authenticator, InsecureStubHasher, OidcConfig, OidcProvider, PasswordHasher as _,
 };
 use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, UserId, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, router};
 
 #[allow(unused_imports)]
@@ -236,9 +235,10 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn build(o: Opts) -> Router {
+    let mem = Stores::open_in_memory().unwrap();
     let root = scratch(&format!("hosting-{}", o.tag));
     let _ = std::fs::remove_dir_all(&root);
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = mem.repositories.clone();
     for (i, (name, visibility, path)) in o.repos.into_iter().enumerate() {
         store
             .create(RepositoryRecord {
@@ -258,13 +258,13 @@ fn build(o: Opts) -> Router {
     if let Some(b) = o.binary {
         hosting = hosting.with_binary(b);
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = mem.memberships.clone();
     let read = Arc::new(ReadService::new(
         Arc::new(hosting),
         membership,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = mem.accounts.clone();
     accounts
         .upsert(Account {
             created_at: None,
@@ -282,7 +282,7 @@ fn build(o: Opts) -> Router {
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
         accounts,
-        Arc::new(InMemoryCredentialStore::new()),
+        mem.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -310,7 +310,7 @@ fn build(o: Opts) -> Router {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: mem.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

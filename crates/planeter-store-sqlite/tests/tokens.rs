@@ -1,18 +1,17 @@
 //! RFC 014 D-8 / T5: the token record (an id, a name, a creation time, a last use), the rules of a new token, the bound of 200, the revocation
-//! by id **and** holder, and the once-an-hour write of `last_used_at`. One contract, run over the in-memory store and the SQLite store.
+//! by id **and** holder, and the once-an-hour write of `last_used_at`. One contract, run over the SQLite store (the in-memory store is gone, RFC 016 stage 1 step D1).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use planeter_auth::{
-    AuthError, Authenticator, CredentialStore, InMemoryAccountStore, InMemoryCredentialStore,
-    LEGACY_TOKEN_NAME, NewToken, PasswordHash, PasswordHasher, Sha256TokenHasher, TOKEN_NAME_MAX,
-    TOKENS_MAX, TokenError, TokenHash, TokenHasher, TokenListing, TokenRecord,
+    AuthError, Authenticator, CredentialStore, LEGACY_TOKEN_NAME, NewToken, PasswordHash,
+    PasswordHasher, Sha256TokenHasher, TOKEN_NAME_MAX, TOKENS_MAX, TokenError, TokenHash,
+    TokenHasher, TokenListing, TokenRecord,
 };
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::UserId;
-use planeter_store_sqlite::SqliteCredentialStore;
-use planeter_store_sqlite::SqliteDb;
+use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteDb};
 
 const NOW: u64 = 1_000_000;
 const DAY: u64 = 86_400;
@@ -21,14 +20,6 @@ const DAY: u64 = 86_400;
 trait Store: CredentialStore {
     fn raw(&self, rec: TokenRecord);
     fn make(&self, new: NewToken, now: u64) -> Result<TokenRecord, TokenError>;
-}
-impl Store for InMemoryCredentialStore {
-    fn raw(&self, rec: TokenRecord) {
-        self.add_token(rec).unwrap();
-    }
-    fn make(&self, new: NewToken, now: u64) -> Result<TokenRecord, TokenError> {
-        self.create_token(new, now)
-    }
 }
 impl Store for SqliteCredentialStore {
     fn raw(&self, rec: TokenRecord) {
@@ -40,7 +31,6 @@ impl Store for SqliteCredentialStore {
 }
 
 fn each(contract: impl Fn(&dyn Store)) {
-    contract(&InMemoryCredentialStore::new());
     contract(&SqliteCredentialStore::new(SqliteDb::open_in_memory().unwrap()).unwrap());
 }
 
@@ -333,25 +323,18 @@ impl PasswordHasher for StubHasher {
 
 #[test]
 fn last_used_is_written_at_most_once_an_hour_and_reading_is_not_a_write() {
-    // One test owns the static clock: the in-memory and the SQLite store run one after the other.
-    for sqlite in [false, true] {
+    // One test owns the static clock.
+    {
         CLOCK.store(NOW, Ordering::SeqCst);
         let db = SqliteDb::open_in_memory().unwrap();
-        let (store, probe): (Arc<dyn CredentialStore>, Option<SqliteDb>) = if sqlite {
-            let inner = SqliteCredentialStore::new(db.clone()).unwrap();
-            inner
-                .make(new_token("tok", "alice", "t", Some(NOW + 300 * DAY)), NOW)
-                .unwrap();
-            (Arc::new(inner), Some(db))
-        } else {
-            let inner = InMemoryCredentialStore::new();
-            inner
-                .make(new_token("tok", "alice", "t", Some(NOW + 300 * DAY)), NOW)
-                .unwrap();
-            (Arc::new(inner), None)
-        };
+        let inner = SqliteCredentialStore::new(db.clone()).unwrap();
+        inner
+            .make(new_token("tok", "alice", "t", Some(NOW + 300 * DAY)), NOW)
+            .unwrap();
+        let (store, probe): (Arc<dyn CredentialStore>, Option<SqliteDb>) =
+            (Arc::new(inner), Some(db));
         let auth = Authenticator::new(
-            Arc::new(InMemoryAccountStore::new()),
+            Arc::new(SqliteAccountStore::new(SqliteDb::open_in_memory().unwrap()).unwrap()),
             store.clone(),
             Arc::new(StubHasher),
             Arc::new(Sha256TokenHasher),
@@ -413,7 +396,7 @@ fn last_used_is_written_at_most_once_an_hour_and_reading_is_not_a_write() {
 #[test]
 fn the_authenticator_asks_the_store_to_touch_only_when_it_is_due() {
     let counting = Arc::new(Counting {
-        inner: InMemoryCredentialStore::new(),
+        inner: SqliteCredentialStore::new(SqliteDb::open_in_memory().unwrap()).unwrap(),
         touches: AtomicUsize::new(0),
         writes: AtomicUsize::new(0),
     });
@@ -422,7 +405,7 @@ fn the_authenticator_asks_the_store_to_touch_only_when_it_is_due() {
         .make(new_token("tok", "alice", "t", Some(NOW + 300 * DAY)), NOW)
         .unwrap();
     let auth = Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
+        Arc::new(SqliteAccountStore::new(SqliteDb::open_in_memory().unwrap()).unwrap()),
         counting.clone(),
         Arc::new(StubHasher),
         Arc::new(Sha256TokenHasher),

@@ -10,16 +10,18 @@ use std::sync::Arc;
 
 use planeter_core::HostingService;
 use planeter_prikk::{PrikkRepo, Sandbox};
-use planeter_store::{InMemoryRepositoryStore, Owner, RepositoryStore, Visibility};
+use planeter_store::{Owner, RepositoryStore, Visibility};
+use planeter_store_sqlite::Stores;
 
 fn prikk_available() -> bool {
     Command::new("prikk").arg("--version").output().is_ok()
 }
 
 fn service(subdir: &str) -> HostingService {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
-    let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
+    let store: Arc<dyn RepositoryStore> = stores.repositories.clone();
     HostingService::new(root, store).with_sandbox(Sandbox::Unconfined)
 }
 

@@ -7,20 +7,20 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use planeter_core::lease::{Lease, LeaseClass, LeaseError, LeaseManager, new_boot_id};
-use planeter_store::{InMemoryLeaseRecords, LeaseRecordStore, RepoId};
+use planeter_store::{LeaseRecordStore, RepoId};
 use planeter_store_sqlite::{SqliteDb, SqliteLeaseRecords};
 
 const R: LeaseClass = LeaseClass::Read;
 const X: LeaseClass = LeaseClass::Export;
 const W: LeaseClass = LeaseClass::Write;
 
+/// The durable holder records the manager writes: the SQLite ones, in a database of their own (in memory).
+fn records() -> Arc<SqliteLeaseRecords> {
+    Arc::new(SqliteLeaseRecords::new(SqliteDb::open_in_memory().unwrap()).unwrap())
+}
+
 fn manager() -> LeaseManager {
-    LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
-        new_boot_id(),
-        || 1_000,
-        Duration::from_secs(3),
-    )
+    LeaseManager::new(records(), new_boot_id(), || 1_000, Duration::from_secs(3))
 }
 
 fn repo(n: &str) -> RepoId {
@@ -466,7 +466,7 @@ fn exclusive_leases_never_overlap_under_contention() {
 
 #[test]
 fn an_exclusive_grant_is_recorded_and_the_record_is_removed_on_release_and_a_read_leaves_none() {
-    let records = Arc::new(InMemoryLeaseRecords::new());
+    let records = records();
     let m = LeaseManager::new(
         records.clone(),
         new_boot_id(),
@@ -597,7 +597,7 @@ fn a_failing_record_store_refuses_the_grant_and_frees_the_slot() {
 /// A clean shutdown removes this process's own holder records and nobody else's.
 #[test]
 fn clear_own_records_removes_this_boots_records_only() {
-    let records = Arc::new(InMemoryLeaseRecords::new());
+    let records = records();
     let old = LeaseManager::new(
         records.clone(),
         "boot-old".to_owned(),

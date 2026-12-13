@@ -36,20 +36,20 @@ pub use accounts::{
 };
 pub use authenticator::Authenticator;
 pub use credential::{
-    CredentialStore, DeployKeyRecord, InMemoryCredentialStore, LEGACY_TOKEN_NAME, NewToken,
-    SshKeyRecord, TOKEN_DAYS_DEFAULT, TOKEN_DAYS_MAX, TOKEN_LIFETIME_MAX_SECS, TOKEN_NAME_MAX,
+    CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord,
+    TOKEN_DAYS_DEFAULT, TOKEN_DAYS_MAX, TOKEN_LIFETIME_MAX_SECS, TOKEN_NAME_MAX,
     TOKEN_TOUCH_INTERVAL_SECS, TOKENS_MAX, TokenError, TokenListing, TokenRecord, check_new_token,
     touch_due,
 };
 pub use events::{
     AccountEvent, AccountEventKind, AccountEventStore, EVENT_DETAIL_MAX_CHARS, EventBy,
-    EventDetail, InMemoryAccountEventStore, scope_code,
+    EventDetail, scope_code,
 };
 pub use hashing::{
     Argon2idHasher, InsecureStubHasher, PasswordHash, PasswordHasher, Sha256Stream,
     Sha256TokenHasher, TokenHash, TokenHasher, mint_token, sha256_hex,
 };
-pub use identity::{Account, AccountStore, AuthError, DisabledState, InMemoryAccountStore};
+pub use identity::{Account, AccountStore, AuthError, DisabledState};
 pub use oidc::{
     BeginLogin, OidcConfig, OidcError, OidcProvider, OidcVerifier, PENDING_TTL_SECS,
     UnconfiguredOidc, VerifiedIdentity,
@@ -57,9 +57,9 @@ pub use oidc::{
 pub use ops::{AccountOps, AccountRefusal};
 pub use proof::{PasswordProof, ProviderProof, SignInProof};
 pub use session::{
-    InMemorySessionStore, SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN,
-    SESSION_TTL_SECS, SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId,
-    SessionListing, SessionStore, random_handle, random_token, session_hours_from, tokens_match,
+    SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN, SESSION_TTL_SECS,
+    SESSIONS_PER_ACCOUNT_MAX, SESSIONS_PURGE_BATCH, Session, SessionId, SessionListing,
+    SessionStore, random_handle, random_token, session_hours_from, tokens_match,
 };
 pub use sshkey::{SshKeyError, SshPublicKey};
 pub use throttle::{DEFAULT_LOCK_SECS, DEFAULT_MAX_FAILURES, LoginThrottle, RateLimiter};

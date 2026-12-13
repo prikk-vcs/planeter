@@ -14,10 +14,10 @@ use planeter_core::creation::AdoptionRequest;
 use planeter_core::{HostingService, LeaseManager, Principal, new_boot_id};
 use planeter_prikk::Sandbox;
 use planeter_store::{
-    InMemoryLeaseRecords, InMemoryMembershipStore, InMemoryRepositoryStore, InMemoryStageStore,
     MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
     RepositoryStore, Role, StageLimits, StageStore, StoreError, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     CreateError, CreationConfig, CreationService, StageMeta, creation::cost_model,
 };
@@ -39,7 +39,7 @@ macro_rules! need_prikk {
 
 /// A repository store whose `mark_ready` can be made to fail (the last step of a creation).
 struct Repos {
-    inner: InMemoryRepositoryStore,
+    inner: Arc<dyn planeter_store::RepositoryStore>,
     fail_ready: AtomicBool,
 }
 
@@ -90,7 +90,7 @@ impl RepositoryStore for Repos {
 
 /// A membership store whose grant can be made to fail.
 struct Members {
-    inner: InMemoryMembershipStore,
+    inner: Arc<dyn planeter_store::MembershipStore>,
     fail_grant: AtomicBool,
 }
 
@@ -119,7 +119,7 @@ struct Fix {
     base: PathBuf,
     repos: Arc<Repos>,
     members: Arc<Members>,
-    stages: Arc<InMemoryStageStore>,
+    stages: Arc<dyn planeter_store::StageStore>,
     hosting: Arc<HostingService>,
     svc: CreationService,
 }
@@ -129,19 +129,20 @@ fn clock_zero() -> u64 {
 }
 
 fn fixture_with(name: &str, wrapper: Option<&str>, tweak: impl FnOnce(&mut CreationConfig)) -> Fix {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("creation-unit-{name}"));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let repos = Arc::new(Repos {
-        inner: InMemoryRepositoryStore::new(),
+        inner: stores.repositories.clone(),
         fail_ready: AtomicBool::new(false),
     });
     let members = Arc::new(Members {
-        inner: InMemoryMembershipStore::new(),
+        inner: stores.memberships.clone(),
         fail_grant: AtomicBool::new(false),
     });
-    members
-        .inner
+    stores
+        .membership_setup()
         .set_org_role(UserId::new("alice"), OrgId::new("acme"), OrgRole::Member)
         .unwrap();
     let mut hosting = HostingService::new(
@@ -217,9 +218,9 @@ fn fixture_with(name: &str, wrapper: Option<&str>, tweak: impl FnOnce(&mut Creat
         hosting = hosting.with_binary(script);
     }
     let hosting = Arc::new(hosting);
-    let stages = Arc::new(InMemoryStageStore::new());
+    let stages = stores.stages.clone();
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         clock_zero,
         Duration::from_secs(1),
@@ -1228,8 +1229,8 @@ fn a_taken_name_or_a_changed_membership_at_confirmation_is_refused_before_anythi
         .unwrap();
     let carol = UserId::new("carol");
     let _ = carol;
-    // alice is still a member: works; remove her by using a fresh membership view is not possible on the in-memory store,
-    // so the refusal is held at the unit level of `creation_target` (tests/creation_rules.rs) and here only the path runs.
+    // alice is still a member: works; remove her by using a fresh membership view is not possible with a store opened for the test,
+    // so the refusal is held at the unit level of `creation_target` (tests/core_creation_rules.rs) and here only the path runs.
     assert!(
         fix.svc
             .confirm(&alice_p(), &alice(), &s2.stage_id, &typed(&keys))
@@ -1340,9 +1341,10 @@ fn the_sweep_of_a_clean_server_removes_nothing() {
 
 #[test]
 fn creation_from_an_archive_is_off_without_a_stage_directory() {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("creation-unit-off");
     let _ = std::fs::remove_dir_all(&base);
-    let repos = Arc::new(InMemoryRepositoryStore::new());
+    let repos = stores.repositories.clone();
     let hosting = Arc::new(HostingService::new(
         base.join("repos"),
         repos.clone() as Arc<dyn RepositoryStore>,
@@ -1350,10 +1352,10 @@ fn creation_from_an_archive_is_off_without_a_stage_directory() {
     let svc = CreationService::new(
         hosting,
         repos,
-        Arc::new(InMemoryMembershipStore::new()),
-        Arc::new(InMemoryStageStore::new()),
+        stores.memberships.clone(),
+        stores.stages.clone(),
         Arc::new(LeaseManager::new(
-            Arc::new(InMemoryLeaseRecords::new()),
+            stores.leases.clone(),
             new_boot_id(),
             clock_zero,
             Duration::from_secs(1),
@@ -1408,7 +1410,7 @@ fn a_report_over_the_output_cap_refuses_the_stage_and_removes_the_repository_who
 
 /// A key-event store that fails its first `n` records: a stand-in for a database that is not there at that moment.
 struct FailsFirst {
-    inner: planeter_store::InMemoryKeyEventStore,
+    inner: Arc<dyn planeter_store::KeyEventStore>,
     left: std::sync::Mutex<usize>,
 }
 
@@ -1450,12 +1452,13 @@ fn with_events(
 #[test]
 fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_none_for_a_key_left_out()
  {
+    let stores = Stores::open_in_memory().unwrap();
     need_prikk!();
     let (archive, keys) = two_key_archive(
         &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keyev-two"),
         "two",
     );
-    let store = Arc::new(planeter_store::InMemoryKeyEventStore::new());
+    let store = stores.key_events.clone();
     let (fix, metrics) = with_events(fixture("keyev-partial"), store.clone());
     let s = stage(&fix, &archive, "app").unwrap();
     // adopt the first key, leave the second out
@@ -1491,7 +1494,7 @@ fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_no
     assert!(metrics.snapshot().key_events.is_empty(), "nothing failed");
 
     // Both typed: both recorded, and the order is the store's (same instant: by key id)
-    let store2 = Arc::new(planeter_store::InMemoryKeyEventStore::new());
+    let store2 = stores.key_events.clone();
     let (fix2, _) = with_events(fixture("keyev-both"), store2.clone());
     let s2 = stage(&fix2, &archive, "app").unwrap();
     // (the first one typed as a person pastes it: grouped, in capitals: the row still holds the key as prikk writes it)
@@ -1524,6 +1527,7 @@ fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_no
 
 #[test]
 fn a_store_that_cannot_record_does_not_fail_the_creation_and_the_failure_is_counted() {
+    let stores = Stores::open_in_memory().unwrap();
     need_prikk!();
     let (archive, keys) = simple_archive(
         &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keyev-fail"),
@@ -1532,7 +1536,7 @@ fn a_store_that_cannot_record_does_not_fail_the_creation_and_the_failure_is_coun
         0,
     );
     let store = Arc::new(FailsFirst {
-        inner: planeter_store::InMemoryKeyEventStore::new(),
+        inner: stores.key_events.clone(),
         left: std::sync::Mutex::new(1),
     });
     let (fix, metrics) = with_events(fixture("keyev-failing"), store.clone());

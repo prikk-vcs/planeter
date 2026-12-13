@@ -34,8 +34,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, OidcConfig, OidcError, OidcProvider, SessionStore,
+    Account, Authenticator, InsecureStubHasher, OidcConfig, OidcError, OidcProvider,
     VerifiedIdentity,
 };
 use planeter_core::{
@@ -43,6 +42,7 @@ use planeter_core::{
     StdEgressGuard,
 };
 use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
 use serde_json::Value;
 use sha2::Digest as _;
 
@@ -878,6 +878,7 @@ fn c02_code_flow_public_and_confidential() {
 #[test]
 #[ignore = "needs a running sui-id (see the head of the file)"]
 fn c03_claims_sub_email_and_no_userinfo() {
+    let mem = Stores::open_in_memory().unwrap();
     need!(c);
     let mut r = Report::new("c03_claims_sub_email_and_no_userinfo");
     let work = work_dir(&c, "c03");
@@ -965,7 +966,7 @@ fn c03_claims_sub_email_and_no_userinfo() {
         p1["jti"] != p2["jti"],
     );
     // planeter stores no email from it: the account row is unchanged by an OIDC sign-in.
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = mem.accounts.clone();
     accounts
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
@@ -976,7 +977,7 @@ fn c03_claims_sub_email_and_no_userinfo() {
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Authenticator::new(
         accounts.clone(),
-        Arc::new(InMemoryCredentialStore::new()),
+        mem.credentials.clone(),
         hasher.clone(),
         hasher,
     );
@@ -1209,6 +1210,7 @@ fn rig_again(c: &Cfg, work: &Path) -> Rig {
 #[test]
 #[ignore = "needs a running sui-id (see the head of the file)"]
 fn c05_prompt_login_is_not_read_as_a_recent_sign_in() {
+    let mem = Stores::open_in_memory().unwrap();
     need!(c);
     let mut r = Report::new("c05_prompt_login_is_not_read_as_a_recent_sign_in");
     let work = work_dir(&c, "c05");
@@ -1296,7 +1298,7 @@ fn c05_prompt_login_is_not_read_as_a_recent_sign_in() {
         .provider
         .finish_login(&begin.state, &cb.code.clone().unwrap(), now())
         .expect("planeter completes the sign-in");
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = mem.accounts.clone();
     accounts
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
@@ -1304,13 +1306,8 @@ fn c05_prompt_login_is_not_read_as_a_recent_sign_in() {
         .link_oidc(&who.issuer, &who.subject, UserId::new("alice"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
-    let auth = Authenticator::new(
-        accounts,
-        Arc::new(InMemoryCredentialStore::new()),
-        hasher.clone(),
-        hasher,
-    );
-    let sessions = InMemorySessionStore::new();
+    let auth = Authenticator::new(accounts, mem.credentials.clone(), hasher.clone(), hasher);
+    let sessions = mem.sessions.clone();
     let t_made = now();
     let principal = auth.authenticate_oidc(&who).unwrap();
     let Principal::User(u) = principal else {
@@ -1560,6 +1557,7 @@ fn c07_a_provider_that_is_slow_down_or_garbage_never_signs_anyone_in_and_never_h
 #[test]
 #[ignore = "needs a running sui-id (see the head of the file)"]
 fn c08_offboarding_a_disabled_user() {
+    let mem = Stores::open_in_memory().unwrap();
     need!(c);
     let mut r = Report::new("c08_offboarding_a_disabled_user");
     let work = work_dir(&c, "c08");
@@ -1568,7 +1566,7 @@ fn c08_offboarding_a_disabled_user() {
     // Sign in through the provider into a planeter session, as the real handlers do (in process).
     let s = sign_in(&c, &rig, &b, &c.user, &c.password);
     let who = s.who.as_ref().expect("a sign-in").clone();
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = mem.accounts.clone();
     accounts
         .upsert(Account::local("interop", "Interop", None))
         .unwrap();
@@ -1576,13 +1574,8 @@ fn c08_offboarding_a_disabled_user() {
         .link_oidc(&who.issuer, &who.subject, UserId::new("interop"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
-    let auth = Authenticator::new(
-        accounts,
-        Arc::new(InMemoryCredentialStore::new()),
-        hasher.clone(),
-        hasher,
-    );
-    let sessions = InMemorySessionStore::new();
+    let auth = Authenticator::new(accounts, mem.credentials.clone(), hasher.clone(), hasher);
+    let sessions = mem.sessions.clone();
     let t_made = now();
     let Principal::User(u) = auth.authenticate_oidc(&who).unwrap() else {
         panic!("a user")

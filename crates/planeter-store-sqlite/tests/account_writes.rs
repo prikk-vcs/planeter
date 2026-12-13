@@ -6,8 +6,8 @@ use std::sync::Arc;
 use planeter_auth::password::check_new_password;
 use planeter_auth::{
     AccountError, AccountEventKind, AccountEventStore, AccountService, AccountStore,
-    Argon2idHasher, Authenticator, DisplayNameError, EventBy, InMemoryCredentialStore,
-    SessionStore, Sha256TokenHasher, check_display_name,
+    Argon2idHasher, Authenticator, DisplayNameError, EventBy, SessionStore, Sha256TokenHasher,
+    check_display_name,
 };
 use planeter_core::creation::HandleError;
 use planeter_store::UserId;
@@ -98,7 +98,7 @@ fn kinds(w: &World, handle: &str) -> Vec<AccountEventKind> {
 fn signs_in(w: &World, handle: &str, password: &str) -> bool {
     Authenticator::new(
         Arc::new(w.accounts.clone()),
-        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(SqliteCredentialStore::new(w.db.clone()).unwrap()),
         Arc::new(Argon2idHasher),
         Arc::new(Sha256TokenHasher),
     )

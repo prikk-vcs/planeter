@@ -3,8 +3,7 @@
 //! longest legal event fits the column's cut.
 
 use planeter_auth::{
-    AccountEvent, AccountEventKind, AccountEventStore, EventBy, EventDetail,
-    InMemoryAccountEventStore, RepoRole,
+    AccountEvent, AccountEventKind, AccountEventStore, EventBy, EventDetail, RepoRole,
 };
 use planeter_core::ScopeAccess;
 use planeter_store_sqlite::SqliteAccountEventStore;
@@ -103,13 +102,7 @@ fn every_kind_has_one_stored_form_and_parses_back_to_the_data_it_was_made_from()
         let e = typed(kind, &data);
         assert_eq!(e.detail, stored, "{kind:?}");
         assert_eq!(e.detail_data(), Some(data.clone()), "{kind:?}");
-        // Through both stores: the stored text is the same, the tabs survive, the typed form is read back.
-        let mem = InMemoryAccountEventStore::new();
-        mem.record(&e).unwrap();
-        assert_eq!(
-            mem.all("alice").unwrap()[0].detail_data(),
-            Some(data.clone())
-        );
+        // Through the store: the stored text is the same, the tabs survive, the typed form is read back.
         let sql = SqliteAccountEventStore::new(SqliteDb::open_in_memory().unwrap()).unwrap();
         sql.record(&e).unwrap();
         let back = sql.all("alice").unwrap().remove(0);

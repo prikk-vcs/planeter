@@ -14,14 +14,12 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, ContentOrigin, PrikkGate, router};
 
 /// `--version` answers at once; `log` records start/end, sleeps for `$PWD/sleep` seconds, and answers
@@ -70,6 +68,7 @@ struct Harness {
 
 /// A public repository `alice/app` whose prikk is the stand-in, sleeping `sleep_secs` per `log` (or, for `hold`, until `release` is called).
 fn harness(name: &str, concurrency: usize, wait: Duration, sleep_secs: &str) -> Harness {
+    let stores = Stores::open_in_memory().unwrap();
     let binary = stand_in();
     let repo = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("gate-{name}"));
     let _ = std::fs::remove_dir_all(&repo);
@@ -78,7 +77,7 @@ fn harness(name: &str, concurrency: usize, wait: Duration, sleep_secs: &str) -> 
     // Admission measures `.prikk` before any prikk call; the stand-in repository carries a store directory.
     std::fs::create_dir_all(repo.join(".prikk")).unwrap();
 
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     store
         .create(RepositoryRecord {
             repo_id: RepoId::new("r1"),
@@ -96,7 +95,7 @@ fn harness(name: &str, concurrency: usize, wait: Duration, sleep_secs: &str) -> 
             .with_binary(binary)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
@@ -104,8 +103,8 @@ fn harness(name: &str, concurrency: usize, wait: Duration, sleep_secs: &str) -> 
     ));
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -116,7 +115,7 @@ fn harness(name: &str, concurrency: usize, wait: Duration, sleep_secs: &str) -> 
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(planeter_auth::InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

@@ -18,21 +18,17 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher, TokenHasher,
-    TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{
     HostingService, LeaseClass, LeaseManager, NullAuditSink, ReadService, RepoScope, Scope,
     ScopeAccess, new_boot_id,
 };
 use planeter_prikk::PrikkRepo;
 use planeter_store::{
-    ChangeState, ChangeStore, InMemoryChangeStore, InMemoryLeaseRecords, InMemoryMembershipStore,
-    InMemoryRecoveries, InMemoryRepositoryStore, InMemoryRevisions, MembershipStore, Owner,
-    ProposalPolicy, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
-    Subject, UserId, Visibility,
+    ChangeState, ChangeStore, MembershipStore, Owner, ProposalPolicy, RecoveryStore, RepoId,
+    RepositoryRecord, RepositoryStore, RevisionStore, Role, Subject, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, Metrics, ProposalConfig, ProposalService,
     ProposeConfig, ProposeService, RecoveryConfig, RecoveryService, Spool,
@@ -347,21 +343,22 @@ struct World {
     client: Client,
     /// `alice/forge` (public): the repository most tests propose to.
     forge: PathBuf,
-    changes: Arc<InMemoryChangeStore>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
     export: Arc<ExportService>,
     leases: Arc<LeaseManager>,
     artifacts_dir: PathBuf,
     metrics: Arc<Metrics>,
-    revisions: Arc<InMemoryRevisions>,
+    revisions: Arc<dyn planeter_store::RevisionStore>,
     hosting: Arc<HostingService>,
-    store: Arc<InMemoryRepositoryStore>,
-    sessions: Arc<planeter_auth::InMemorySessionStore>,
+    store: Arc<dyn planeter_store::RepositoryStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
     recovery: Arc<RecoveryService>,
-    recoveries: Arc<InMemoryRecoveries>,
+    recoveries: Arc<dyn planeter_store::RecoveryStore>,
     artifacts: Arc<ArtifactStore>,
 }
 
 fn world(name: &str, o: Opts) -> World {
+    let stores = Stores::open_in_memory().unwrap();
     let base = scratch(name);
     let mut client = Client::new(&base);
     let forge_path = forge(&base, "forge", &client);
@@ -371,7 +368,7 @@ fn world(name: &str, o: Opts) -> World {
     copy_dir(&forge_path, &anyauth_path);
     client.commit(0);
 
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     for (id, name, vis, proposals, path) in [
         (
             "r-forge",
@@ -415,16 +412,18 @@ fn world(name: &str, o: Opts) -> World {
         hosting = hosting.with_binary(b);
     }
     let hosting = Arc::new(hosting);
-    let membership = Arc::new(InMemoryMembershipStore::new());
+    let membership = stores.memberships.clone();
     // bob may read (not propose to) the forge; dave may write to it; carol and eve hold no role.
-    membership
+    stores
+        .membership_setup()
         .grant_repo_role(
             Subject::User(UserId::new("bob")),
             RepoId::new("r-forge"),
             Role::Read,
         )
         .unwrap();
-    membership
+    stores
+        .membership_setup()
         .grant_repo_role(
             Subject::User(UserId::new("dave")),
             RepoId::new("r-forge"),
@@ -436,8 +435,8 @@ fn world(name: &str, o: Opts) -> World {
         membership.clone() as Arc<dyn MembershipStore>,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let accounts = stores.accounts.clone();
+    let creds = stores.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
     for (tok, user, access) in [
         ("tok-alice", "alice", ScopeAccess::Write),
@@ -447,7 +446,8 @@ fn world(name: &str, o: Opts) -> World {
         ("tok-carol-ro", "carol", ScopeAccess::ReadOnly),
         ("tok-dave", "dave", ScopeAccess::Write),
     ] {
-        creds
+        stores
+            .credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -468,9 +468,9 @@ fn world(name: &str, o: Opts) -> World {
     let spool = Spool::open(base.join("spool"), 512 << 20).unwrap();
     let artifacts_dir = base.join("artifacts");
     let artifacts = Arc::new(ArtifactStore::open(&artifacts_dir).unwrap());
-    let revisions = Arc::new(InMemoryRevisions::new());
+    let revisions = stores.revisions.clone();
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(3),
@@ -484,8 +484,8 @@ fn world(name: &str, o: Opts) -> World {
         ExportConfig::default(),
         metrics.clone(),
     ));
-    let changes = Arc::new(InMemoryChangeStore::new());
-    let recoveries = Arc::new(InMemoryRecoveries::new());
+    let changes = stores.changes.clone();
+    let recoveries = stores.recoveries.clone();
     let recovery = Arc::new(
         RecoveryService::new(
             hosting.clone(),
@@ -529,7 +529,7 @@ fn world(name: &str, o: Opts) -> World {
     let reviews = Arc::new(
         planeter_transport::ReviewService::new(
             changes.clone() as Arc<dyn ChangeStore>,
-            Arc::new(planeter_store::InMemoryReviewStore::new()),
+            stores.reviews.clone(),
             planeter_transport::ReviewConfig::default(),
         )
         .with_clock(now),
@@ -545,7 +545,7 @@ fn world(name: &str, o: Opts) -> World {
         ip_limit: RateLimiter::new(o.ip_limit, Duration::from_secs(60)),
         principal_limit: RateLimiter::new(o.ip_limit, Duration::from_secs(60)),
     }));
-    let sessions = Arc::new(planeter_auth::InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let router = router(AppState {
         read,
         gate: Arc::new(planeter_web::PrikkGate::default()),
@@ -1258,7 +1258,6 @@ async fn a_stranger_a_reader_a_read_only_token_a_cookie_and_the_anonymous_are_re
     );
     // A session cookie is not looked at (another site could make that request): without a bearer token, anonymous.
     // The control: the same cookie is a perfectly good session for a read.
-    use planeter_auth::SessionStore;
     let session = w
         .sessions
         .create(UserId::new("alice"), now(), now() + 3600)
@@ -2139,14 +2138,15 @@ async fn output_that_cannot_be_read_a_failure_after_a_change_and_a_lock_conflict
 
 #[tokio::test]
 async fn a_server_killed_during_a_write_comes_back_with_the_repository_flagged() {
+    let stores = Stores::open_in_memory().unwrap();
     if skip() {
         return;
     }
     let w = world("reconcile", Opts::default());
     let repo = RepoId::new("r-forge");
     // The evidence a killed process leaves: a durable W holder record that this process did not grant.
-    let records = Arc::new(InMemoryLeaseRecords::new());
-    use planeter_store::{HolderRecord, LeaseRecordStore};
+    let records = stores.leases.clone();
+    use planeter_store::HolderRecord;
     records
         .record(&HolderRecord {
             repo_id: repo.clone(),
@@ -3052,7 +3052,6 @@ async fn make_proposal_on(
 }
 
 fn session_for(w: &World, user: &str) -> String {
-    use planeter_auth::SessionStore as _;
     let s = w
         .sessions
         .create(UserId::new(user), now(), now() + 3600)

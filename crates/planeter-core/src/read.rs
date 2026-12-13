@@ -1007,10 +1007,6 @@ fn default_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audit::NullAuditSink;
-    use planeter_store::{
-        InMemoryMembershipStore, InMemoryRepositoryStore, RepositoryStore, Visibility,
-    };
 
     // -- pure converter / honesty tests (no prikk needed) --
 
@@ -1113,69 +1109,5 @@ mod tests {
         }
         assert_eq!(stages[2]["blocked_by"], "b");
         assert_eq!(stages[3]["after"], "b");
-    }
-
-    // -- the T6 authorization gate (no prikk: deny returns before opening prikk) --
-
-    fn service_with_repo(visibility: Visibility) -> (ReadService, Owner) {
-        let store: Arc<dyn RepositoryStore> = Arc::new(InMemoryRepositoryStore::new());
-        let owner = Owner::User("alice".into());
-        store
-            .create(RepositoryRecord {
-                repo_id: planeter_store::RepoId::new("r1"),
-                owner: owner.clone(),
-                name: "app".into(),
-                visibility,
-                created_at: 0,
-                prikk_format_version: None,
-                proposals: Default::default(),
-                path: "/nonexistent/for/deny/tests".into(),
-            })
-            .unwrap();
-        let hosting = Arc::new(HostingService::new("/unused", store));
-        let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
-        let svc = ReadService::new(hosting, membership, Arc::new(NullAuditSink)).with_clock(|| 0);
-        (svc, owner)
-    }
-
-    #[test]
-    fn anonymous_read_of_private_is_notfound_indistinguishable_from_missing() {
-        let (svc, owner) = service_with_repo(Visibility::Private);
-        // Private repo, anonymous: denied → NotFound (never opens prikk, path is bogus).
-        let denied = svc.history(
-            &Principal::Anonymous,
-            &owner,
-            "app",
-            None,
-            None,
-            CallLimits::NONE,
-        );
-        assert!(matches!(denied, Err(ReadError::NotFound)));
-        // A genuinely missing repo: also NotFound. The two are indistinguishable (T-7).
-        let missing = svc.history(
-            &Principal::Anonymous,
-            &owner,
-            "does-not-exist",
-            None,
-            None,
-            CallLimits::NONE,
-        );
-        assert!(matches!(missing, Err(ReadError::NotFound)));
-    }
-
-    #[test]
-    fn anonymous_read_of_internal_is_denied() {
-        let (svc, owner) = service_with_repo(Visibility::Internal);
-        assert!(matches!(
-            svc.history(
-                &Principal::Anonymous,
-                &owner,
-                "app",
-                None,
-                None,
-                CallLimits::NONE
-            ),
-            Err(ReadError::NotFound)
-        ));
     }
 }

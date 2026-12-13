@@ -1,6 +1,6 @@
 //! SQLite [`AccountStore`] and [`CredentialStore`] (M1 pre-tag item 2) over `planeter-store`'s shared
 //! [`SqliteDb`]. This crate applies its own tables to the shared database (idempotent), so the lower
-//! store never learns the auth schema. Same traits, same tests as the in-memory stores.
+//! store never learns the auth schema. The traits are `planeter-auth`'s.
 //!
 //! Secrets are stored only as hashes/fingerprints (never a plaintext token or password); a [`Scope`] is
 //! stored as its access class, an optional newline-joined repository list (`NULL` = all), and an
@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS deploy_keys (
 );
 ";
 
-fn be(e: impl std::fmt::Display) -> AuthError {
+/// A backend failure, as the account interfaces carry it (the one mapper of this crate).
+pub(crate) fn be(e: impl std::fmt::Display) -> AuthError {
     AuthError::Backend(e.to_string())
 }
 
@@ -679,7 +680,7 @@ impl AccountStore for SqliteAccountStore {
     }
 }
 
-/// [`CredentialStore`] over SQLite, with the same writer methods as the in-memory store.
+/// [`CredentialStore`] over SQLite, with the writer methods the tests use to set a world up.
 #[derive(Clone)]
 pub struct SqliteCredentialStore {
     db: SqliteDb,
@@ -1383,6 +1384,13 @@ mod session_tests {
     }
 
     crate::session_behaviour::store_behaviour_tests!(behaviour, store().0);
+
+    #[test]
+    fn the_default_lifetime_of_a_new_store_is_seven_days_and_a_set_one_wins() {
+        // (The two constants and their agreement are checked beside them, in `planeter-auth`'s `session.rs`.)
+        assert_eq!(store().0.ttl_secs(), 7 * 24 * 3600);
+        assert_eq!(store().0.with_ttl_secs(3600).ttl_secs(), 3600);
+    }
 
     #[test]
     fn the_table_holds_the_hash_of_the_cookie_and_the_cookie_is_nowhere_in_it() {

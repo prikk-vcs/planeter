@@ -10,15 +10,10 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, PasswordHasher as _,
-};
+use planeter_auth::{Account, Authenticator, InsecureStubHasher, PasswordHasher as _};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepositoryStore,
-    UserId, Visibility,
-};
+use planeter_store::{MembershipStore, Owner, RepositoryStore, UserId, Visibility};
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, ContentOrigin, router};
 
 fn prikk_available() -> bool {
@@ -30,9 +25,10 @@ fn prikk_available() -> bool {
 
 /// A private repo owned by alice (password `pw`); `real` = create it through prikk init.
 fn app(subdir: &str, real: bool) -> AppState {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let hosting = Arc::new(
         HostingService::new(root.clone(), store.clone() as Arc<dyn RepositoryStore>)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
@@ -55,13 +51,13 @@ fn app(subdir: &str, real: bool) -> AppState {
             })
             .expect("seed record");
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     accounts
         .upsert(Account {
             created_at: None,
@@ -76,7 +72,7 @@ fn app(subdir: &str, real: bool) -> AppState {
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
         accounts,
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -86,7 +82,7 @@ fn app(subdir: &str, real: bool) -> AppState {
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

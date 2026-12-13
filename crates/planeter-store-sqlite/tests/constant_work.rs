@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use planeter_auth::{
-    Account, AccountStore, AuthError, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    PasswordHash, PasswordHasher, Sha256TokenHasher,
+    Account, AuthError, Authenticator, PasswordHash, PasswordHasher, Sha256TokenHasher,
 };
 use planeter_core::Principal;
 use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
 
 /// Hashes to `count:<password>`; counts calls; can be told to accept everything.
 #[derive(Default)]
@@ -32,8 +32,9 @@ impl PasswordHasher for CountingHasher {
 }
 
 fn setup() -> (Authenticator, Arc<CountingHasher>) {
+    let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(CountingHasher::default());
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     accounts
         .upsert(Account {
             created_at: None,
@@ -58,7 +59,7 @@ fn setup() -> (Authenticator, Arc<CountingHasher>) {
         .unwrap();
     let auth = Authenticator::new(
         accounts,
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher.clone(),
         Arc::new(Sha256TokenHasher),
     );
@@ -78,10 +79,11 @@ fn verifies_for(
 
 #[test]
 fn construction_makes_one_dummy_hash_and_verifies_nothing() {
+    let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(CountingHasher::default());
     let _ = Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         hasher.clone(),
         Arc::new(Sha256TokenHasher),
     );

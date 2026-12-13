@@ -143,24 +143,3 @@ fn a_stored_value_that_is_not_a_proposals_setting_is_refused_not_defaulted() {
         matches!(s.get(&RepoId::new("r1")), Err(StoreError::Backend(m)) if m.contains("unknown proposals setting"))
     );
 }
-
-#[test]
-fn the_in_memory_store_behaves_the_same() {
-    let s = planeter_store::InMemoryRepositoryStore::new();
-    s.create(record("r1", Owner::User("alice".into()), "app"))
-        .unwrap();
-    assert_eq!(
-        s.get(&RepoId::new("r1")).unwrap().unwrap().proposals,
-        ProposalPolicy::Members
-    );
-    s.set_proposals(&RepoId::new("r1"), ProposalPolicy::AnyAuthenticated)
-        .unwrap();
-    assert_eq!(
-        s.get(&RepoId::new("r1")).unwrap().unwrap().proposals,
-        ProposalPolicy::AnyAuthenticated
-    );
-    assert!(matches!(
-        s.set_proposals(&RepoId::new("nope"), ProposalPolicy::Members),
-        Err(StoreError::NotFound)
-    ));
-}

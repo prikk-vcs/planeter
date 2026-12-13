@@ -1,7 +1,7 @@
-//! The lease-holder records' contract, run against the in-memory records and the SQLite records (moved whole from `planeter-store`'s
-//! `lease/tests.rs`; the in-memory half now runs from here until the conformance suite of the next handoff).
+//! The lease-holder records' contract, run against the SQLite records (moved whole from `planeter-store`'s
+//! `lease/tests.rs`; the in-memory records are gone, RFC 016 stage 1 step D1, and the conformance suite of the next handoff takes this contract over).
 
-use planeter_store::{HolderRecord, InMemoryLeaseRecords, LeaseRecordStore, RepoId};
+use planeter_store::{HolderRecord, LeaseRecordStore, RepoId};
 use planeter_store_sqlite::{SqliteDb, SqliteLeaseRecords};
 
 fn rec(id: &str, repo: &str, class: &str, since: u64) -> HolderRecord {
@@ -37,11 +37,6 @@ fn exercise(store: &dyn LeaseRecordStore) {
     let left = store.list().unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0], rec("b", "r2", "X", 20));
-}
-
-#[test]
-fn the_in_memory_records_behave() {
-    exercise(&InMemoryLeaseRecords::new());
 }
 
 #[test]

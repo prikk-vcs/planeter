@@ -63,7 +63,7 @@ attribution trailers. Releases follow [`docs/RELEASING.md`](docs/RELEASING.md).
 ## Repository layout
 
 - `crates/planeter-prikk` — the only crate that touches prikk (sandboxed subprocess, typed JSON).
-- `crates/planeter-store` — records and their persistence (in-memory, SQLite).
+- `crates/planeter-store` — the records and the store traits (the SQLite engine is `crates/planeter-store-sqlite`).
 - `crates/planeter-core` — hosting, the single default-deny `authorize()`, the honest read path, the
   egress guard and the outbound fetcher.
 - `crates/planeter-auth` — accounts, sessions, throttles, OpenID Connect, tokens, SSH keys, hashing.

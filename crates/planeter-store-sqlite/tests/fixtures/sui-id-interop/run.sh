@@ -1,7 +1,7 @@
 #!/bin/sh
 # RFC 014 D-12: the whole interoperability run, from a tagged sui-id to the evidence, and nothing left behind.
 #
-#   crates/planeter-auth/tests/fixtures/sui-id-interop/run.sh SUI_ID_REPO TAG EVIDENCE_DIR      (from the repository root)
+#   crates/planeter-store-sqlite/tests/fixtures/sui-id-interop/run.sh SUI_ID_REPO TAG EVIDENCE_DIR      (from the repository root)
 #
 # SUI_ID_REPO is a clone of sui-id (read only: the tag is exported with `git archive`, the clone is not touched); TAG is a release tag, never a
 # commit. Everything the run makes lives in ONE work directory, `.git-exclude/tmp/sui-id-interop/` (the export, the build's target directory,
@@ -13,7 +13,7 @@
 set -u
 REPO=$1 TAG=$2 OUT=$3
 ROOT=$(pwd)
-FIX=crates/planeter-auth/tests/fixtures/sui-id-interop
+FIX=crates/planeter-store-sqlite/tests/fixtures/sui-id-interop
 W=.git-exclude/tmp/sui-id-interop
 TOOLCHAIN=${SUI_ID_TOOLCHAIN:-1.95}
 [ -d "$W" ] && { echo "run.sh: $W exists; remove it first (it may belong to a run that is still going)" >&2; exit 2; }
@@ -137,10 +137,10 @@ export PLANETER_SUI_ID_EVIDENCE=$ROOT/$W/evidence
 ENV
 chmod 600 "$W/run/interop.env"
 
-echo "== the tests: cargo test -p planeter-auth --test interop_sui_id -- --ignored --test-threads=1 (under tools/run-capped.sh --cpu 200)"
+echo "== the tests: cargo test -p planeter-store-sqlite --test interop_sui_id -- --ignored --test-threads=1 (under tools/run-capped.sh --cpu 200)"
 . "$W/run/interop.env"
 T0=$(date +%s)
-tools/run-capped.sh --cpu 200 -- cargo test -p planeter-auth --locked --test interop_sui_id -- --ignored --test-threads=1 --nocapture > "$W/evidence/full-run.log" 2>&1
+tools/run-capped.sh --cpu 200 -- cargo test -p planeter-store-sqlite --locked --test interop_sui_id -- --ignored --test-threads=1 --nocapture > "$W/evidence/full-run.log" 2>&1
 RC=$?
 echo "tests exit $RC, wall $(( $(date +%s) - T0 )) s"
 grep -E "^test result|\[CORRECTED\]|\[NOT SHOWN\]|panicked" "$W/evidence/full-run.log"

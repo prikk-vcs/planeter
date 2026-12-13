@@ -2,9 +2,6 @@
 //! [`Principal::User`](planeter_core::Principal) refers to; authentication (password/OIDC/key) resolves
 //! *to* an account, and `authorize()` (core) sees only the resulting principal.
 
-use std::collections::HashMap;
-use std::sync::RwLock;
-
 use planeter_store::UserId;
 
 use crate::hashing::PasswordHash;
@@ -97,7 +94,7 @@ impl std::error::Error for AuthError {}
 
 pub type Result<T> = std::result::Result<T, AuthError>;
 
-/// Persistence of accounts. A trait so the backend is swappable (in-memory now, SQLite later).
+/// Persistence of accounts. A trait so the backend is swappable (SQLite, in `planeter-store-sqlite`, is the one there is).
 pub trait AccountStore: Send + Sync {
     fn get(&self, user: &UserId) -> Result<Option<Account>>;
     fn upsert(&self, account: Account) -> Result<()>;
@@ -123,100 +120,4 @@ pub trait AccountStore: Send + Sync {
     fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()>;
     /// The account linked to an OIDC `(issuer, subject)`, if any.
     fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>>;
-}
-
-/// An in-memory [`AccountStore`] for tests/dev.
-#[derive(Default)]
-pub struct InMemoryAccountStore {
-    accounts: RwLock<HashMap<UserId, Account>>,
-    oidc_links: RwLock<HashMap<(String, String), UserId>>,
-}
-
-impl InMemoryAccountStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl AccountStore for InMemoryAccountStore {
-    fn get(&self, user: &UserId) -> Result<Option<Account>> {
-        self.accounts
-            .read()
-            .map(|m| m.get(user).cloned())
-            .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
-    }
-
-    fn upsert(&self, account: Account) -> Result<()> {
-        self.accounts
-            .write()
-            .map(|mut m| {
-                m.insert(account.user.clone(), account);
-            })
-            .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
-    }
-
-    fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool> {
-        // Sessions live in a separate in-memory store here, so they are not ended by this call; a session of a disabled account is
-        // refused at resolution all the same (the authenticator checks), which is what the guarantee rests on. The SQLite store ends them.
-        self.accounts
-            .write()
-            .map(|mut m| match m.get_mut(user) {
-                Some(a) if a.disabled.is_none() => {
-                    a.disabled = Some(DisabledState {
-                        at,
-                        reason: crate::text::escape_display(reason, 200),
-                    });
-                    true
-                }
-                _ => false,
-            })
-            .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
-    }
-
-    fn enable(&self, user: &UserId) -> Result<bool> {
-        self.accounts
-            .write()
-            .map(|mut m| match m.get_mut(user) {
-                Some(a) if a.disabled.is_some() => {
-                    a.disabled = None;
-                    true
-                }
-                _ => false,
-            })
-            .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
-    }
-
-    fn set_password_hash(
-        &self,
-        user: &UserId,
-        old: &PasswordHash,
-        new: PasswordHash,
-    ) -> Result<bool> {
-        self.accounts
-            .write()
-            .map(|mut m| match m.get_mut(user) {
-                Some(a) if a.password.as_ref() == Some(old) => {
-                    a.password = Some(new);
-                    true
-                }
-                _ => false,
-            })
-            .map_err(|_| AuthError::Backend("account lock poisoned".to_owned()))
-    }
-
-    fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()> {
-        self.oidc_links
-            .write()
-            .map(|mut m| {
-                m.insert((issuer.to_owned(), subject.to_owned()), user);
-            })
-            .map_err(|_| AuthError::Backend("oidc link lock poisoned".to_owned()))
-    }
-
-    fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>> {
-        self.oidc_links
-            .read()
-            .map(|m| m.get(&(issuer.to_owned(), subject.to_owned())).cloned())
-            .map_err(|_| AuthError::Backend("oidc link lock poisoned".to_owned()))
-    }
 }

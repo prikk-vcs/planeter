@@ -21,9 +21,9 @@ use planeter_core::{
 use planeter_prikk::Sandbox;
 use planeter_prikk::sandbox::BwrapConfig;
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("content-bounds-{name}"));
@@ -41,7 +41,8 @@ fn have(tool: &str) -> bool {
 }
 
 fn service(path: PathBuf, sandbox: Sandbox, binary: Option<PathBuf>) -> (ReadService, Owner) {
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let stores = Stores::open_in_memory().unwrap();
+    let store = stores.repositories.clone();
     let owner = Owner::User("alice".into());
     store
         .create(RepositoryRecord {
@@ -61,7 +62,7 @@ fn service(path: PathBuf, sandbox: Sandbox, binary: Option<PathBuf>) -> (ReadSer
     if let Some(b) = binary {
         hosting = hosting.with_binary(b);
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     (
         ReadService::new(Arc::new(hosting), membership, Arc::new(NullAuditSink)),
         owner,

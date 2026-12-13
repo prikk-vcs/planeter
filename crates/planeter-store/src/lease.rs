@@ -6,11 +6,8 @@
 //! what it was doing. A row is told apart from a live one by its **boot id**, a random value each server process
 //! picks at start: a row whose boot id is not the current one belongs to a process that no longer exists.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use crate::model::RepoId;
-use crate::store::{Result, StoreError};
+use crate::store::Result;
 
 /// One holder of an exclusive lease.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,46 +33,4 @@ pub trait LeaseRecordStore: Send + Sync {
     fn clear(&self, holder_id: &str) -> Result<()>;
     /// Every record, oldest first.
     fn list(&self) -> Result<Vec<HolderRecord>>;
-}
-
-/// An in-memory record store (tests, development).
-#[derive(Default)]
-pub struct InMemoryLeaseRecords {
-    rows: Mutex<HashMap<String, HolderRecord>>,
-}
-
-impl InMemoryLeaseRecords {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl LeaseRecordStore for InMemoryLeaseRecords {
-    fn record(&self, holder: &HolderRecord) -> Result<()> {
-        self.rows
-            .lock()
-            .map_err(|_| StoreError::Backend("lease records lock poisoned".to_owned()))?
-            .insert(holder.holder_id.clone(), holder.clone());
-        Ok(())
-    }
-
-    fn clear(&self, holder_id: &str) -> Result<()> {
-        self.rows
-            .lock()
-            .map_err(|_| StoreError::Backend("lease records lock poisoned".to_owned()))?
-            .remove(holder_id);
-        Ok(())
-    }
-
-    fn list(&self) -> Result<Vec<HolderRecord>> {
-        let mut v: Vec<HolderRecord> = self
-            .rows
-            .lock()
-            .map_err(|_| StoreError::Backend("lease records lock poisoned".to_owned()))?
-            .values()
-            .cloned()
-            .collect();
-        v.sort_by(|a, b| (a.since_unix, &a.holder_id).cmp(&(b.since_unix, &b.holder_id)));
-        Ok(v)
-    }
 }

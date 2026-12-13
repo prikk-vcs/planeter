@@ -18,14 +18,10 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, PasswordHash, PasswordHasher, SessionStore, Sha256TokenHasher,
-};
+use planeter_auth::{Account, Authenticator, PasswordHash, PasswordHasher, Sha256TokenHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
-};
+use planeter_store::{MembershipStore, RepositoryStore, UserId};
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 
 /// `verify` sleeps `delay_ms` and counts; `hash` is `h:<password>`. While `held` is set it does not return at all (a guard of a minute
@@ -59,13 +55,14 @@ struct Harness {
     router: Router,
     gate: Arc<BlockingGate>,
     hasher: Arc<SlowHasher>,
-    sessions: Arc<InMemorySessionStore>,
+    sessions: Arc<dyn planeter_auth::SessionStore>,
     csrf: String,
 }
 
 fn harness(concurrency: usize, wait: Duration, delay_ms: u64) -> Harness {
+    let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(SlowHasher::default());
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     for name in ["alice", "user-1", "user-2", "user-3", "user-4"] {
         accounts
             .upsert(Account {
@@ -81,7 +78,7 @@ fn harness(concurrency: usize, wait: Duration, delay_ms: u64) -> Harness {
     }
     let auth = Arc::new(Authenticator::new(
         accounts,
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher.clone(),
         Arc::new(Sha256TokenHasher),
     ));
@@ -89,19 +86,19 @@ fn harness(concurrency: usize, wait: Duration, delay_ms: u64) -> Harness {
     hasher.delay_ms.store(delay_ms, Ordering::SeqCst);
 
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("auth-gate");
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let hosting = Arc::new(
         HostingService::new(root, store as Arc<dyn RepositoryStore>)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
         Arc::new(NullAuditSink),
     ));
     let gate = Arc::new(BlockingGate::new(concurrency, wait));
-    let sessions = Arc::new(InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let state = AppState {
         read,
         gate: Arc::new(PrikkGate::default()),

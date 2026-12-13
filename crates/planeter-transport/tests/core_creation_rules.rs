@@ -7,9 +7,8 @@ use planeter_core::creation::{
     normalize_fingerprint, quota_for, resolve_adoption,
 };
 use planeter_core::{Principal, RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    InMemoryMembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, UserId, Visibility,
-};
+use planeter_store::{OrgId, OrgRole, Owner, ProposalPolicy, UserId, Visibility};
+use planeter_store_sqlite::Stores;
 
 fn none(_: &str) -> bool {
     false
@@ -155,8 +154,9 @@ fn a_request_is_validated_field_by_field_and_proposals_defaults_to_members() {
 
 // ---------------------------------------------------------------------------------------------------- who may create where
 
-fn membership() -> InMemoryMembershipStore {
-    let m = InMemoryMembershipStore::new();
+fn membership() -> impl planeter_store::MembershipStore {
+    let stores = Stores::open_in_memory().unwrap();
+    let m = stores.membership_setup();
     m.set_org_role(UserId::new("alice"), OrgId::new("acme"), OrgRole::Member)
         .unwrap();
     m.set_org_role(UserId::new("boss"), OrgId::new("acme"), OrgRole::Admin)

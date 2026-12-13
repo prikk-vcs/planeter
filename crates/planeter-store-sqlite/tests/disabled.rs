@@ -5,9 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use planeter_auth::{
-    Account, AccountStore, AuthError, Authenticator, DeployKeyRecord, InMemoryAccountStore,
-    InMemoryCredentialStore, PasswordHash, PasswordHasher, SessionStore, Sha256TokenHasher,
-    SshKeyRecord, TokenHasher, TokenRecord, VerifiedIdentity,
+    Account, AccountStore, AuthError, Authenticator, DeployKeyRecord, PasswordHash, PasswordHasher,
+    SessionStore, Sha256TokenHasher, SshKeyRecord, TokenHasher, TokenRecord, VerifiedIdentity,
 };
 use planeter_core::{Principal, RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, UserId};
@@ -43,7 +42,7 @@ struct World {
     hasher: Arc<Counting>,
 }
 
-fn world(accounts: Arc<dyn AccountStore>, creds: Arc<InMemoryCredentialStore>) -> World {
+fn world(accounts: Arc<dyn AccountStore>, creds: Arc<SqliteCredentialStore>) -> World {
     let hasher = Arc::new(Counting::default());
     for user in ["alice", "bob"] {
         accounts
@@ -104,9 +103,10 @@ fn alice() -> UserId {
 }
 
 fn each_store(check: impl Fn(&World)) {
+    let db = SqliteDb::open_in_memory().unwrap();
     check(&world(
-        Arc::new(InMemoryAccountStore::new()),
-        Arc::new(InMemoryCredentialStore::new()),
+        Arc::new(SqliteAccountStore::new(db.clone()).unwrap()),
+        Arc::new(SqliteCredentialStore::new(db).unwrap()),
     ));
 }
 
@@ -234,8 +234,9 @@ fn a_token_is_checked_at_each_use_not_only_when_it_was_made() {
 
 #[test]
 fn an_account_with_no_row_is_not_disabled_and_a_store_that_cannot_answer_fails_closed() {
-    let accounts = Arc::new(InMemoryAccountStore::new());
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let db = SqliteDb::open_in_memory().unwrap();
+    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let creds = Arc::new(SqliteCredentialStore::new(db).unwrap());
     creds
         .add_token(TokenRecord {
             id: String::new(),
@@ -330,10 +331,10 @@ fn disabling_ends_the_accounts_sessions_in_the_same_transaction_and_a_failure_ch
 }
 
 #[test]
-fn the_state_columns_survive_a_round_trip_and_a_sqlite_world_behaves_like_the_memory_one() {
+fn the_state_columns_survive_a_round_trip() {
     let db = SqliteDb::open_in_memory().unwrap();
     let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
     let w = world(accounts.clone(), creds);
     assert!(w.accounts.disable(&alice(), "reason here", 321).unwrap());
     let a = accounts.get(&alice()).unwrap().unwrap();

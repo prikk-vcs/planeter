@@ -24,15 +24,12 @@ use axum::http::{Method, Request, StatusCode, header};
 use axum::routing::get;
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher, TokenHasher, TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::routes::{Action, Class, Entry, Routes};
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, registry};
 
@@ -47,6 +44,7 @@ const ACCOUNT_PROBE_TOKENS: [(&str, ScopeAccess); 3] = [
 ];
 
 fn state() -> AppState {
+    let mem = Stores::open_in_memory().unwrap();
     // One directory per call: the tests run in parallel and each builds its own state.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -57,7 +55,7 @@ fn state() -> AppState {
     let (secret, open) = (base.join("secret"), base.join("open"));
     std::fs::create_dir_all(&secret).unwrap();
     std::fs::create_dir_all(&open).unwrap();
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = mem.repositories.clone();
     for (i, (name, vis, path)) in [
         ("secret", Visibility::Private, secret),
         ("open", Visibility::Public, open),
@@ -82,12 +80,12 @@ fn state() -> AppState {
         HostingService::new(base.join("unused"), store as Arc<dyn RepositoryStore>)
             .with_sandbox(planeter_prikk::Sandbox::Unconfined),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = mem.memberships.clone();
     let hasher = Arc::new(InsecureStubHasher);
     // A token of each scope of one person: the probe presents them to every route of a person's own account (they must all be refused).
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let creds = mem.credentials.clone();
     for (secret, access) in ACCOUNT_PROBE_TOKENS {
-        creds
+        mem.credential_setup()
             .add_token(TokenRecord {
                 id: String::new(),
                 name: String::new(),
@@ -112,13 +110,13 @@ fn state() -> AppState {
         gate: Arc::new(PrikkGate::default()),
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
-            Arc::new(InMemoryAccountStore::new()),
+            mem.accounts.clone(),
             creds,
             hasher.clone(),
             hasher,
         )),
         content_origin: ContentOrigin::new(format!("https://{RAW}")),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: mem.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

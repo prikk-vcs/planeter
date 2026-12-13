@@ -11,10 +11,10 @@ use std::time::Duration;
 use planeter_core::Assurance;
 use planeter_core::{HostingService, LeaseManager, new_boot_id};
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, InMemoryChangeStore, InMemoryLeaseRecords,
-    InMemoryRepositoryStore, InMemoryRevisions, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    ChangeRecord, ChangeState, ChangeStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
     RepositoryStore, RevisionRecord, RevisionStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, Metrics, ProposalConfig, ProposalError,
     ProposalService, Retention, Spool, StateFilter, observation_blocks_from, record_digest,
@@ -46,7 +46,7 @@ fn recorded(n: u64) -> String {
 struct Fixture {
     dir: PathBuf,
     repo: RepositoryRecord,
-    changes: Arc<InMemoryChangeStore>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
     artifacts: Arc<ArtifactStore>,
     export: Arc<ExportService>,
     hosting: Arc<HostingService>,
@@ -98,6 +98,7 @@ impl Fixture {
         sweep_batch: usize,
         observation_blocks: usize,
     ) -> Fixture {
+        let stores = Stores::open_in_memory().unwrap();
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("proposals-unit-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         let repo_dir = dir.join("repo");
@@ -113,7 +114,7 @@ impl Fixture {
             proposals: ProposalPolicy::default(),
             path: repo_dir,
         };
-        let store = Arc::new(InMemoryRepositoryStore::new());
+        let store = stores.repositories.clone();
         store.create(repo.clone()).unwrap();
         let hosting = Arc::new(
             HostingService::new(dir.join("root"), store as Arc<dyn RepositoryStore>)
@@ -121,7 +122,7 @@ impl Fixture {
                 .with_binary(script(&dir)),
         );
         let leases = Arc::new(LeaseManager::new(
-            Arc::new(InMemoryLeaseRecords::new()),
+            stores.leases.clone(),
             new_boot_id(),
             now,
             Duration::from_secs(3),
@@ -131,12 +132,12 @@ impl Fixture {
             hosting.clone(),
             Spool::open(dir.join("spool"), 64 << 20).unwrap(),
             leases,
-            Arc::new(InMemoryRevisions::new()) as Arc<dyn RevisionStore>,
+            stores.revisions.clone() as Arc<dyn RevisionStore>,
             ExportConfig::default(),
             metrics.clone(),
         ));
         let artifacts = Arc::new(ArtifactStore::open(dir.join("artifacts")).unwrap());
-        let changes = Arc::new(InMemoryChangeStore::new());
+        let changes = stores.changes.clone();
         let svc = ProposalService::new(
             hosting.clone(),
             changes.clone() as Arc<dyn ChangeStore>,

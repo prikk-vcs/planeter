@@ -9,9 +9,6 @@
 //! that fails releases it for another try, and a stage a killed server left `confirming` is removed at the next start
 //! together with the repository it was creating.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use crate::model::{Owner, ProposalPolicy, Visibility};
 use crate::store::{Result, StoreError};
 
@@ -146,93 +143,4 @@ pub fn refusal(
         });
     }
     None
-}
-
-// ---------------------------------------------------------------------------------------------------- in memory
-
-/// An in-memory [`StageStore`] (tests and development).
-#[derive(Default)]
-pub struct InMemoryStageStore {
-    rows: Mutex<HashMap<String, StageRecord>>,
-}
-
-impl InMemoryStageStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, StageRecord>>> {
-        self.rows
-            .lock()
-            .map_err(|_| StoreError::Backend("stage store lock poisoned".to_owned()))
-    }
-}
-
-impl StageStore for InMemoryStageStore {
-    fn put(
-        &self,
-        record: StageRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StageRefusal>> {
-        let mut rows = self.lock()?;
-        let all: Vec<StageRecord> = rows.values().cloned().collect();
-        if let Some(r) = refusal(&all, &record, limits) {
-            return Ok(Err(r));
-        }
-        rows.insert(record.stage_id.clone(), record);
-        Ok(Ok(()))
-    }
-
-    fn get(&self, stage_id: &str) -> Result<Option<StageRecord>> {
-        Ok(self.lock()?.get(stage_id).cloned())
-    }
-
-    fn claim(
-        &self,
-        stage_id: &str,
-        principal: &str,
-        now: u64,
-    ) -> Result<std::result::Result<StageRecord, ClaimError>> {
-        let mut rows = self.lock()?;
-        let Some(row) = rows.get_mut(stage_id).filter(|r| r.principal == principal) else {
-            return Ok(Err(ClaimError::NotFound));
-        };
-        if row.state == StageState::Confirming {
-            return Ok(Err(ClaimError::InUse));
-        }
-        if row.expires_at <= now {
-            return Ok(Err(ClaimError::Expired));
-        }
-        row.state = StageState::Confirming;
-        Ok(Ok(row.clone()))
-    }
-
-    fn release(&self, stage_id: &str) -> Result<()> {
-        if let Some(row) = self.lock()?.get_mut(stage_id) {
-            row.state = StageState::Staged;
-        }
-        Ok(())
-    }
-
-    fn remove(&self, stage_id: &str) -> Result<()> {
-        self.lock()?.remove(stage_id);
-        Ok(())
-    }
-
-    fn expired(&self, now: u64) -> Result<Vec<StageRecord>> {
-        let mut out: Vec<StageRecord> = self
-            .lock()?
-            .values()
-            .filter(|r| r.state == StageState::Staged && r.expires_at <= now)
-            .cloned()
-            .collect();
-        out.sort_by(|a, b| a.stage_id.cmp(&b.stage_id));
-        Ok(out)
-    }
-
-    fn all(&self) -> Result<Vec<StageRecord>> {
-        let mut out: Vec<StageRecord> = self.lock()?.values().cloned().collect();
-        out.sort_by(|a, b| a.stage_id.cmp(&b.stage_id));
-        Ok(out)
-    }
 }

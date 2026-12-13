@@ -5,10 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use planeter_core::{HostingService, LeaseManager, new_boot_id};
-use planeter_store::{
-    ChangeStore, InMemoryChangeStore, InMemoryLeaseRecords, InMemoryRepositoryStore,
-    InMemoryRevisions, RepositoryStore, RevisionStore,
-};
+use planeter_store::{ChangeStore, RepositoryStore, RevisionStore};
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, MetaError, Metrics, ProposeConfig, ProposeError,
     ProposeMeta, ProposeService, Spool, StoreError,
@@ -291,13 +289,14 @@ fn an_upload_over_its_limit_is_refused_and_a_crash_leaves_nothing_after_the_next
 
 #[test]
 fn only_so_many_uploads_run_at_once_and_the_rest_are_told_to_retry() {
+    let stores = Stores::open_in_memory().unwrap();
     let root = dir("slots");
     let hosting = Arc::new(HostingService::new(
         root.join("repos"),
-        Arc::new(InMemoryRepositoryStore::new()) as Arc<dyn RepositoryStore>,
+        stores.repositories.clone() as Arc<dyn RepositoryStore>,
     ));
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         || 0,
         Duration::from_secs(1),
@@ -307,7 +306,7 @@ fn only_so_many_uploads_run_at_once_and_the_rest_are_told_to_retry() {
         hosting.clone(),
         Spool::open(root.join("spool"), 1 << 20).unwrap(),
         leases.clone(),
-        Arc::new(InMemoryRevisions::new()) as Arc<dyn RevisionStore>,
+        stores.revisions.clone() as Arc<dyn RevisionStore>,
         ExportConfig::default(),
         metrics.clone(),
     ));
@@ -315,7 +314,7 @@ fn only_so_many_uploads_run_at_once_and_the_rest_are_told_to_retry() {
         hosting,
         Arc::new(ArtifactStore::open(root.join("artifacts")).unwrap()),
         leases,
-        Arc::new(InMemoryChangeStore::new()) as Arc<dyn ChangeStore>,
+        stores.changes.clone() as Arc<dyn ChangeStore>,
         export,
         ProposeConfig {
             max_concurrent: 2,

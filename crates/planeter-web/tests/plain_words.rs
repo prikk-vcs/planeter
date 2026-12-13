@@ -14,15 +14,10 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
-use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepositoryStore,
-    Visibility,
-};
+use planeter_store::{MembershipStore, Owner, RepositoryStore, Visibility};
+use planeter_store_sqlite::Stores;
 use planeter_web::catalog::{EN, Key, T};
 use planeter_web::{AppState, ContentOrigin, router};
 
@@ -40,10 +35,11 @@ fn scratch(name: &str) -> PathBuf {
 /// A public repository `alice/app` made by the real prikk; the router reads it through `binary` (the real
 /// program when `None`, a stand-in script otherwise).
 fn app(name: &str, script: Option<&str>) -> Router {
+    let stores = Stores::open_in_memory().unwrap();
     let root = scratch(name);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let hosting = HostingService::new(
         root.join("repos"),
         store.clone() as Arc<dyn RepositoryStore>,
@@ -61,7 +57,7 @@ fn app(name: &str, script: Option<&str>) -> Router {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         reader = reader.with_binary(path.display().to_string());
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         Arc::new(reader),
         membership,
@@ -69,8 +65,8 @@ fn app(name: &str, script: Option<&str>) -> Router {
     ));
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
-        Arc::new(InMemoryAccountStore::new()),
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         hasher.clone(),
         hasher,
     ));
@@ -80,7 +76,7 @@ fn app(name: &str, script: Option<&str>) -> Router {
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

@@ -13,10 +13,10 @@ use planeter_core::{HostingService, LeaseManager, new_boot_id};
 use planeter_prikk::Sandbox;
 use planeter_prikk::cli::CliPrikkRepo;
 use planeter_store::{
-    ChangeStore, InMemoryChangeStore, InMemoryKeyEventStore, InMemoryLeaseRecords,
-    InMemoryRepositoryStore, KeyEvent, KeyEventStore, KeySource, Owner, RepoId, RepositoryRecord,
+    ChangeStore, KeyEvent, KeyEventStore, KeySource, Owner, RepoId, RepositoryRecord,
     RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     Backfilled, KeyService, KeySourceView as Source, Metrics, RepoKey, detail_for_record, repo_keys,
 };
@@ -100,8 +100,9 @@ fn ids(keys: &[RepoKey]) -> Vec<String> {
 
 #[test]
 fn the_four_sources_come_back_and_the_order_is_creation_first_then_by_when_then_the_unrecorded() {
+    let stores = Stores::open_in_memory().unwrap();
     let (driver, _dir) = standin("four", &[1, 2, 3, 4, 5]);
-    let store = InMemoryKeyEventStore::new();
+    let store = stores.key_events.clone();
     let repo = RepoId::new("r");
     // 5 is unrecorded; 4 was added by the operator first in time; 3 by a delivery; 1 and 2 at creation (2 backfilled)
     let mut op = event("r", 4, KeySource::Operator, 150);
@@ -113,7 +114,7 @@ fn the_four_sources_come_back_and_the_order_is_creation_first_then_by_when_then_
     for e in [del, op, back, event("r", 1, KeySource::Creation, 100)] {
         assert!(store.record(&e).unwrap());
     }
-    let keys = repo_keys(&driver, &store, &repo).unwrap();
+    let keys = repo_keys(&driver, &*store, &repo).unwrap();
     assert_eq!(
         ids(&keys),
         [key_id(1), key_id(2), key_id(4), key_id(3), key_id(5)],
@@ -147,23 +148,25 @@ fn the_four_sources_come_back_and_the_order_is_creation_first_then_by_when_then_
 
 #[test]
 fn a_row_for_a_key_prikk_does_not_list_is_ignored_never_shown_never_an_error() {
+    let stores = Stores::open_in_memory().unwrap();
     let (driver, _dir) = standin("ghost", &[1]);
-    let store = InMemoryKeyEventStore::new();
+    let store = stores.key_events.clone();
     store
         .record(&event("r", 1, KeySource::Creation, 1))
         .unwrap();
     store
         .record(&event("r", 9, KeySource::Operator, 2))
         .unwrap(); // prikk does not list 9
-    let keys = repo_keys(&driver, &store, &RepoId::new("r")).unwrap();
+    let keys = repo_keys(&driver, &*store, &RepoId::new("r")).unwrap();
     assert_eq!(ids(&keys), [key_id(1)]);
 }
 
 #[test]
 fn a_repository_with_no_events_shows_every_key_as_not_recorded_in_prikks_order() {
+    let stores = Stores::open_in_memory().unwrap();
     let (driver, _dir) = standin("none", &[7, 3, 5]);
-    let store = InMemoryKeyEventStore::new();
-    let keys = repo_keys(&driver, &store, &RepoId::new("r")).unwrap();
+    let store = stores.key_events.clone();
+    let keys = repo_keys(&driver, &*store, &RepoId::new("r")).unwrap();
     assert!(keys.iter().all(|k| k.source == Source::NotRecorded));
     let mut want = vec![key_id(3), key_id(5), key_id(7)];
     want.sort();
@@ -176,15 +179,16 @@ fn a_repository_with_no_events_shows_every_key_as_not_recorded_in_prikks_order()
 
 #[test]
 fn sixty_four_keys_are_read_whole() {
+    let stores = Stores::open_in_memory().unwrap();
     let all: Vec<u8> = (1..=64).collect();
     let (driver, _dir) = standin("sixty-four", &all);
-    let store = InMemoryKeyEventStore::new();
+    let store = stores.key_events.clone();
     for n in 1..=32u8 {
         store
             .record(&event("r", n, KeySource::Creation, u64::from(n)))
             .unwrap();
     }
-    let keys = repo_keys(&driver, &store, &RepoId::new("r")).unwrap();
+    let keys = repo_keys(&driver, &*store, &RepoId::new("r")).unwrap();
     assert_eq!(keys.len(), 64);
     assert_eq!(
         keys.iter()
@@ -198,6 +202,7 @@ fn sixty_four_keys_are_read_whole() {
 
 #[test]
 fn a_hostile_or_long_reason_is_shown_visibly_and_cut_not_refused() {
+    let stores = Stores::open_in_memory().unwrap();
     let raw = format!("\u{202E}lost\u{0}\n{}", "鍵".repeat(300));
     let cut = detail_for_record(&raw);
     assert!(
@@ -211,11 +216,11 @@ fn a_hostile_or_long_reason_is_shown_visibly_and_cut_not_refused() {
     assert_eq!(cut.chars().count(), planeter_store::DETAIL_MAX_CHARS);
     // and a row that holds raw text (written by some other path) is made safe when it is read
     let (driver, _dir) = standin("hostile", &[1]);
-    let store = InMemoryKeyEventStore::new();
+    let store = stores.key_events.clone();
     let mut e = event("r", 1, KeySource::Operator, 1);
     e.detail = "\u{202E}x".to_owned();
     store.record(&e).unwrap();
-    let keys = repo_keys(&driver, &store, &RepoId::new("r")).unwrap();
+    let keys = repo_keys(&driver, &*store, &RepoId::new("r")).unwrap();
     assert_eq!(
         keys[0].source,
         Source::Operator {
@@ -226,23 +231,24 @@ fn a_hostile_or_long_reason_is_shown_visibly_and_cut_not_refused() {
 
 #[test]
 fn a_prikk_that_cannot_answer_is_an_error_not_an_empty_list() {
+    let stores = Stores::open_in_memory().unwrap();
     let (driver, dir) = standin("broken", &[1]);
     std::fs::write(
         dir.join("prikk"),
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'prikk 0.63.0'; exit 0; fi\nexit 3\n",
     )
     .unwrap();
-    let store = InMemoryKeyEventStore::new();
-    assert!(repo_keys(&driver, &store, &RepoId::new("r")).is_err());
+    let store = stores.key_events.clone();
+    assert!(repo_keys(&driver, &*store, &RepoId::new("r")).is_err());
 }
 
 // ------------------------------------------------------------------------------------------------ the service, with real prikk (T3, T5)
 
 struct World {
     base: PathBuf,
-    repos: Arc<InMemoryRepositoryStore>,
-    changes: Arc<InMemoryChangeStore>,
-    events: Arc<InMemoryKeyEventStore>,
+    repos: Arc<dyn planeter_store::RepositoryStore>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
+    events: Arc<dyn planeter_store::KeyEventStore>,
     metrics: Arc<Metrics>,
     svc: KeyService,
     keys: Vec<archives::KeyInfo>,
@@ -254,6 +260,7 @@ fn clock() -> u64 {
 
 /// Three real maintainer keys (real prikk makes them) and an empty service over a temp root.
 fn world(name: &str) -> World {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("keys-world-{name}"));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
@@ -272,19 +279,19 @@ fn world(name: &str) -> World {
             public_key: k["public_key"].as_str().unwrap().to_owned(),
         });
     }
-    let repos = Arc::new(InMemoryRepositoryStore::new());
+    let repos = stores.repositories.clone();
     let hosting = Arc::new(
         HostingService::new(base.join("root"), repos.clone() as Arc<dyn RepositoryStore>)
             .with_sandbox(Sandbox::Unconfined),
     );
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         clock,
         Duration::from_secs(1),
     ));
-    let changes = Arc::new(InMemoryChangeStore::new());
-    let events = Arc::new(InMemoryKeyEventStore::new());
+    let changes = stores.changes.clone();
+    let events = stores.key_events.clone();
     let metrics = Arc::new(Metrics::new());
     let svc = KeyService::new(
         hosting,

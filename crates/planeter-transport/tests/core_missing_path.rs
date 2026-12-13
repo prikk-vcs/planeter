@@ -9,9 +9,9 @@ use std::sync::Arc;
 use planeter_core::{CallLimits, HostingService, Principal, RawTarget, ReadError, ReadService};
 use planeter_prikk::Sandbox;
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 
 fn prikk_available() -> bool {
     Command::new("prikk").arg("--version").output().is_ok()
@@ -49,7 +49,8 @@ fn repo(name: &str, seal: bool) -> PathBuf {
 }
 
 fn service(repos: Vec<(&str, Visibility, PathBuf)>) -> (ReadService, Owner) {
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let mem = Stores::open_in_memory().unwrap();
+    let store = mem.repositories.clone();
     for (i, (name, visibility, path)) in repos.into_iter().enumerate() {
         store
             .create(RepositoryRecord {
@@ -68,7 +69,7 @@ fn service(repos: Vec<(&str, Visibility, PathBuf)>) -> (ReadService, Owner) {
         HostingService::new("/unused", store as Arc<dyn RepositoryStore>)
             .with_sandbox(Sandbox::Unconfined),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = mem.memberships.clone();
     (
         ReadService::new(hosting, membership, Arc::new(planeter_core::NullAuditSink)),
         Owner::User("alice".into()),

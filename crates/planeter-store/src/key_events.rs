@@ -9,9 +9,6 @@
 //!
 //! The table is created idempotently; no existing table changes.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use crate::model::RepoId;
 use crate::store::{Result, StoreError};
 
@@ -110,79 +107,4 @@ pub trait KeyEventStore: Send + Sync {
 
     /// Whether the repository has any row.
     fn has_any(&self, repo: &RepoId) -> Result<bool>;
-}
-
-fn sorted(mut v: Vec<KeyEvent>) -> Vec<KeyEvent> {
-    v.sort_by(|a, b| {
-        (a.recorded_at, &a.key_id, &a.public_key).cmp(&(b.recorded_at, &b.key_id, &b.public_key))
-    });
-    v
-}
-
-// ---------------------------------------------------------------------------------------------------- memory
-
-/// In-memory events (tests, development).
-#[derive(Default)]
-pub struct InMemoryKeyEventStore {
-    rows: Mutex<HashMap<(String, String), KeyEvent>>,
-}
-
-impl InMemoryKeyEventStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<(String, String), KeyEvent>>> {
-        self.rows
-            .lock()
-            .map_err(|_| StoreError::Backend("key events lock poisoned".to_owned()))
-    }
-}
-
-impl KeyEventStore for InMemoryKeyEventStore {
-    fn record(&self, event: &KeyEvent) -> Result<bool> {
-        let e = event.checked()?;
-        let mut m = self.lock()?;
-        let key = (e.repo_id.as_str().to_owned(), e.public_key.clone());
-        if m.contains_key(&key) {
-            return Ok(false);
-        }
-        m.insert(key, e);
-        Ok(true)
-    }
-
-    fn record_all_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool> {
-        let checked: Vec<KeyEvent> = events
-            .iter()
-            .map(KeyEvent::checked)
-            .collect::<Result<_>>()?;
-        if checked.iter().any(|e| &e.repo_id != repo) {
-            return Err(StoreError::Invalid(
-                "an event of another repository".to_owned(),
-            ));
-        }
-        let mut m = self.lock()?;
-        if m.keys().any(|(r, _)| r == repo.as_str()) {
-            return Ok(false);
-        }
-        for e in checked {
-            m.entry((e.repo_id.as_str().to_owned(), e.public_key.clone()))
-                .or_insert(e);
-        }
-        Ok(true)
-    }
-
-    fn events(&self, repo: &RepoId) -> Result<Vec<KeyEvent>> {
-        Ok(sorted(
-            self.lock()?
-                .iter()
-                .filter(|((r, _), _)| r == repo.as_str())
-                .map(|(_, e)| e.clone())
-                .collect(),
-        ))
-    }
-
-    fn has_any(&self, repo: &RepoId) -> Result<bool> {
-        Ok(self.lock()?.keys().any(|(r, _)| r == repo.as_str()))
-    }
 }

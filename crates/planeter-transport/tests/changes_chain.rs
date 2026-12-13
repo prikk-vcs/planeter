@@ -3,6 +3,7 @@
 use planeter_prikk::exchange::{
     ClaimSignature, PendingClaim, PendingPatch, SignatureOutcome, SyncPending,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::changes::chain::{ChainError, build_chain};
 
 fn id(n: u8) -> String {
@@ -173,10 +174,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn service() -> ChangesService {
+    let stores = Stores::open_in_memory().unwrap();
     let hosting = Arc::new(planeter_core::HostingService::new(
         std::env::temp_dir().join("changes-flight"),
-        Arc::new(planeter_store::InMemoryRepositoryStore::new())
-            as Arc<dyn planeter_store::RepositoryStore>,
+        stores.repositories.clone() as Arc<dyn planeter_store::RepositoryStore>,
     ));
     ChangesService::new(hosting, Arc::new(Metrics::new()), ChangesConfig::default())
 }

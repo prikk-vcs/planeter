@@ -1,10 +1,10 @@
-//! The delivery store's contract, run against the in-memory store and the SQLite store (moved whole from the unit tests of
-//! `planeter-store`'s `delivery.rs`, where they ran in the same crate as both stores; the in-memory half now runs from here until the
-//! conformance suite of the next handoff).
+//! The delivery store's contract, run against the SQLite store (moved whole from the unit tests of
+//! `planeter-store`'s `delivery.rs`, where they ran in the same crate as both stores; the in-memory store is gone, RFC 016 stage 1 step D1,
+//! and the conformance suite of the next handoff takes this contract over).
 
 use planeter_store::{
-    DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, InMemoryDeliveryStore, RepoId,
-    StageLimits, StartRefusal, TransitionError, transition,
+    DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId, StageLimits,
+    StartRefusal, TransitionError, transition,
 };
 use planeter_store_sqlite::{SqliteDb, SqliteDeliveryStore};
 
@@ -183,11 +183,6 @@ fn contract(s: &dyn DeliveryStore) {
         "a"
     );
     assert_eq!(s.all().unwrap().len(), 3);
-}
-
-#[test]
-fn the_in_memory_store_keeps_the_contract() {
-    contract(&InMemoryDeliveryStore::new());
 }
 
 #[test]

@@ -21,15 +21,12 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InMemorySessionStore,
-    InsecureStubHasher, SessionStore,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, UserId, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::catalog::{EN, Key, T};
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, router};
 
@@ -120,7 +117,8 @@ struct App {
 }
 
 fn app(repos: Repos) -> App {
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let stores = Stores::open_in_memory().unwrap();
+    let store = stores.repositories.clone();
     for (i, (name, visibility, path)) in repos.list.into_iter().enumerate() {
         store
             .create(RepositoryRecord {
@@ -140,14 +138,14 @@ fn app(repos: Repos) -> App {
     if let Some(b) = repos.binary {
         hosting = hosting.with_binary(b);
     }
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         Arc::new(hosting),
         membership,
         Arc::new(NullAuditSink),
     ));
     let hasher = Arc::new(InsecureStubHasher);
-    let sessions = Arc::new(InMemorySessionStore::new());
+    let sessions = stores.sessions.clone();
     let alice = sessions
         .create(UserId::new("alice"), 1_000_000, 2_000_000)
         .unwrap();
@@ -156,8 +154,8 @@ fn app(repos: Repos) -> App {
         gate: Arc::new(PrikkGate::default()),
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
-            Arc::new(InMemoryAccountStore::new()),
-            Arc::new(InMemoryCredentialStore::new()),
+            stores.accounts.clone(),
+            stores.credentials.clone(),
             hasher.clone(),
             hasher,
         )),

@@ -27,12 +27,10 @@
 //! **There is no delete and no update**: the trait has none, the SQL has none (a test scans the source), and a row says "this happened",
 //! never "this was undone" (an undoing is a new row).
 
-use std::sync::Mutex;
-
 use planeter_core::ScopeAccess;
 
 use crate::accounts::RepoRole;
-use crate::identity::{AuthError, Result};
+use crate::identity::Result;
 use crate::text::escape_display;
 
 /// The longest `detail` a row keeps, in characters (after escaping). A longer text is cut, never refused.
@@ -328,51 +326,4 @@ pub trait AccountEventStore: Send + Sync {
     fn recent(&self, account: &str, limit: usize) -> Result<Vec<AccountEvent>>;
     /// Every event of the account, oldest first.
     fn all(&self, account: &str) -> Result<Vec<AccountEvent>>;
-}
-
-/// In-memory events (tests, development).
-#[derive(Default)]
-pub struct InMemoryAccountEventStore {
-    rows: Mutex<Vec<AccountEvent>>,
-}
-
-impl InMemoryAccountEventStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Vec<AccountEvent>>> {
-        self.rows
-            .lock()
-            .map_err(|_| AuthError::Backend("event lock poisoned".to_owned()))
-    }
-}
-
-impl AccountEventStore for InMemoryAccountEventStore {
-    fn record(&self, event: &AccountEvent) -> Result<()> {
-        let mut e = event.clone();
-        e.detail = sanitize_detail(&event.detail);
-        self.lock()?.push(e);
-        Ok(())
-    }
-
-    fn recent(&self, account: &str, limit: usize) -> Result<Vec<AccountEvent>> {
-        let rows = self.lock()?;
-        Ok(rows
-            .iter()
-            .rev()
-            .filter(|e| e.account == account)
-            .take(limit.min(RECENT_MAX))
-            .cloned()
-            .collect())
-    }
-
-    fn all(&self, account: &str) -> Result<Vec<AccountEvent>> {
-        Ok(self
-            .lock()?
-            .iter()
-            .filter(|e| e.account == account)
-            .cloned()
-            .collect())
-    }
 }

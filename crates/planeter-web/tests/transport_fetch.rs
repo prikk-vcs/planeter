@@ -20,19 +20,16 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util_shim::collect;
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Authenticator, InMemoryAccountStore, InMemoryCredentialStore, InsecureStubHasher, TokenHasher,
-    TokenRecord,
-};
+use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord};
 use planeter_core::{
     HostingService, LeaseClass, LeaseManager, NullAuditSink, ReadService, RepoScope, Scope,
     ScopeAccess, new_boot_id,
 };
 use planeter_store::{
-    InMemoryLeaseRecords, InMemoryMembershipStore, InMemoryRepositoryStore, InMemoryRevisions,
     MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, UserId,
     Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{ExportConfig, ExportService, Kind, Metrics, Spool};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 
@@ -114,12 +111,12 @@ fn sealed_repo(base: &Path, name: &str) -> PathBuf {
 struct Fx {
     router: Router,
     export: Arc<ExportService>,
-    revisions: Arc<InMemoryRevisions>,
+    revisions: Arc<dyn planeter_store::RevisionStore>,
     leases: Arc<LeaseManager>,
     spool_dir: PathBuf,
     open_path: PathBuf,
     metrics: Arc<Metrics>,
-    store: Arc<InMemoryRepositoryStore>,
+    store: Arc<dyn planeter_store::RepositoryStore>,
 }
 
 struct Opts {
@@ -152,6 +149,7 @@ impl Default for Opts {
 
 /// `alice/open` (public), `alice/app` (private), `alice/recv` (a repository that only *received* a ref).
 fn fixture(name: &str, o: Opts) -> Fx {
+    let stores = Stores::open_in_memory().unwrap();
     let base = scratch(name);
     let src = sealed_repo(&base, "src");
     let copy = |to: &str| -> PathBuf {
@@ -185,7 +183,7 @@ fn fixture(name: &str, o: Opts) -> Fx {
         &["archive", "import", arc.to_str().unwrap()],
     );
 
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     for (id, name, vis, path) in [
         ("r-open", "open", Visibility::Public, &open_path),
         ("r-app", "app", Visibility::Private, &app_path),
@@ -211,16 +209,17 @@ fn fixture(name: &str, o: Opts) -> Fx {
         hosting = hosting.with_binary(b);
     }
     let hosting = Arc::new(hosting);
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting.clone(),
         membership,
         Arc::new(NullAuditSink),
     ));
-    let accounts = Arc::new(InMemoryAccountStore::new());
-    let creds = Arc::new(InMemoryCredentialStore::new());
+    let accounts = stores.accounts.clone();
+    let creds = stores.credentials.clone();
     let hasher = Arc::new(InsecureStubHasher);
-    creds
+    stores
+        .credential_setup()
         .add_token(TokenRecord {
             id: String::new(),
             name: String::new(),
@@ -239,9 +238,9 @@ fn fixture(name: &str, o: Opts) -> Fx {
 
     let spool_dir = base.join("spool");
     let spool = Spool::open(&spool_dir, 512 << 20).unwrap();
-    let revisions = Arc::new(InMemoryRevisions::new());
+    let revisions = stores.revisions.clone();
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(3),
@@ -277,7 +276,7 @@ fn fixture(name: &str, o: Opts) -> Fx {
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(planeter_auth::InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: now,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -935,15 +934,16 @@ async fn a_write_changes_the_etag_reads_do_not_and_an_out_of_band_write_is_seen(
 
 #[test]
 fn the_bump_api_needs_the_w_lease() {
+    let stores = Stores::open_in_memory().unwrap();
     let base = scratch("bump");
     let spool = Spool::open(base.join("spool"), 1 << 20).unwrap();
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let hosting = Arc::new(HostingService::new(
         base.join("root"),
         store as Arc<dyn RepositoryStore>,
     ));
     let leases = Arc::new(LeaseManager::new(
-        Arc::new(InMemoryLeaseRecords::new()),
+        stores.leases.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(1),
@@ -952,7 +952,7 @@ fn the_bump_api_needs_the_w_lease() {
         hosting,
         spool,
         leases.clone(),
-        Arc::new(InMemoryRevisions::new()),
+        stores.revisions.clone(),
         ExportConfig::default(),
         Arc::new(Metrics::new()),
     );

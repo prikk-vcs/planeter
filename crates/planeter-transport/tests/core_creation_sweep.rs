@@ -10,22 +10,23 @@ use std::sync::Arc;
 use planeter_core::HostingService;
 use planeter_prikk::Sandbox;
 use planeter_store::{
-    InMemoryRepositoryStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
-    Visibility,
+    Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, Visibility,
 };
+use planeter_store_sqlite::Stores;
 
 struct Fixture {
     root: PathBuf,
-    store: Arc<InMemoryRepositoryStore>,
+    store: Arc<dyn planeter_store::RepositoryStore>,
     svc: HostingService,
 }
 
 fn fixture(name: &str) -> Fixture {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("creation-sweep-{name}"));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("repos");
     std::fs::create_dir_all(&root).unwrap();
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let svc = HostingService::new(&root, store.clone() as Arc<dyn RepositoryStore>)
         .with_sandbox(Sandbox::Unconfined);
     Fixture { root, store, svc }
@@ -175,9 +176,10 @@ fn an_explicit_abort_removes_everything_and_says_so() {
 
 #[test]
 fn a_prikk_that_cannot_run_removes_the_creation_and_leaves_the_name_free() {
+    let stores = Stores::open_in_memory().unwrap();
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("creation-sweep-noprikk");
     let _ = std::fs::remove_dir_all(&base);
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     let svc = HostingService::new(
         base.join("repos"),
         store.clone() as Arc<dyn RepositoryStore>,

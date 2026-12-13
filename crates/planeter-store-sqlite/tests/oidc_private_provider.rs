@@ -22,13 +22,13 @@ use std::time::{Duration, Instant};
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InsecureStubHasher, OidcConfig, OidcError, OidcProvider,
+    Account, Authenticator, InsecureStubHasher, OidcConfig, OidcError, OidcProvider,
 };
 use planeter_core::{
     CurlFetcher, EgressError, EgressGuard, EgressPolicy, Principal, StdEgressGuard,
 };
 use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
 use sha2::Digest as _;
 
 const CLIENT: &str = "planeter-client";
@@ -121,7 +121,7 @@ fn keys() -> serde_json::Value {
     serde_json::from_str(
         &std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/oidc-alg-keys.json"
+            "/../planeter-auth/tests/fixtures/oidc-alg-keys.json"
         ))
         .unwrap(),
     )
@@ -296,6 +296,7 @@ fn with_the_allowance_off_a_provider_on_loopback_is_refused_before_any_connectio
 
 #[test]
 fn with_the_allowance_on_the_whole_flow_completes_and_the_linked_person_is_signed_in() {
+    let stores = Stores::open_in_memory().unwrap();
     need_tools!();
     let s = Standin::start("on", "127.0.0.1");
     let issuer = format!("https://idp.test:{}", s.port);
@@ -357,7 +358,7 @@ fn with_the_allowance_on_the_whole_flow_completes_and_the_linked_person_is_signe
         "the name is sent, the address was pinned"
     );
     // The person linked to that identity is signed in.
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     accounts
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
@@ -365,12 +366,7 @@ fn with_the_allowance_on_the_whole_flow_completes_and_the_linked_person_is_signe
         .link_oidc(&issuer, "user-42", UserId::new("alice"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
-    let auth = Authenticator::new(
-        accounts,
-        Arc::new(InMemoryCredentialStore::new()),
-        hasher.clone(),
-        hasher,
-    );
+    let auth = Authenticator::new(accounts, stores.credentials.clone(), hasher.clone(), hasher);
     assert!(
         matches!(auth.authenticate_oidc(&who), Ok(Principal::User(u)) if u == UserId::new("alice"))
     );

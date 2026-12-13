@@ -1,4 +1,4 @@
-//! RFC 005 part 6, T2/T3: the review service over the in-memory stores: every rule of T2 with a negative, the stale approval,
+//! RFC 005 part 6, T2/T3: the review service over the SQLite stores: every rule of T2 with a negative, the stale approval,
 //! the rate limits computed from the records, paging and nesting, moderation. No prikk and no HTTP (those are in
 //! `planeter-web/tests/reviews_http.rs`).
 
@@ -8,9 +8,10 @@ use planeter_core::review::{
     CommentRefusal, DecisionRefusal, HideRefusal, ReviewState, SelfApproval, Verdict,
 };
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, InMemoryChangeStore, InMemoryReviewStore, Owner,
-    ProposalPolicy, RepoId, RepositoryRecord, ReviewStore, RevisionRecord, Visibility,
+    ChangeRecord, ChangeState, ChangeStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    ReviewStore, RevisionRecord, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_transport::{Limited, NewComment, ReviewConfig, ReviewError, ReviewService};
 
 thread_local! {
@@ -33,8 +34,8 @@ fn pid(n: u64) -> String {
 
 struct Fixture {
     repo: RepositoryRecord,
-    changes: Arc<InMemoryChangeStore>,
-    reviews: Arc<InMemoryReviewStore>,
+    changes: Arc<dyn planeter_store::ChangeStore>,
+    reviews: Arc<dyn planeter_store::ReviewStore>,
     svc: ReviewService,
 }
 
@@ -53,9 +54,10 @@ fn repo(id: &str) -> RepositoryRecord {
 
 impl Fixture {
     fn new(config: ReviewConfig) -> Fixture {
+        let mem = Stores::open_in_memory().unwrap();
         at(1_000_000);
-        let changes = Arc::new(InMemoryChangeStore::new());
-        let reviews = Arc::new(InMemoryReviewStore::new());
+        let changes = mem.changes.clone();
+        let reviews = mem.reviews.clone();
         let svc = ReviewService::new(
             changes.clone() as Arc<dyn ChangeStore>,
             reviews.clone() as Arc<dyn ReviewStore>,

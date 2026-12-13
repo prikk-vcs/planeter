@@ -1,10 +1,10 @@
-//! RFC 005 part 6, T1: comments and decisions. **One suite, run against both implementations** (in memory and SQLite); the
-//! tests only SQLite can have (the triggers and CHECKs, the migration over three reopens, the shared connection) are at the
+//! RFC 005 part 6, T1: comments and decisions. **One suite, run against the SQLite store** (it was run against the in-memory store
+//! too until RFC 016 stage 1 step D1); the tests only SQLite can have (the triggers and CHECKs, the migration over three reopens, the shared connection) are at the
 //! bottom.
 
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, CommentRecord, DecisionRecord, InMemoryReviewStore,
-    RepoId, ReviewFailPoint, ReviewStore, StoreError,
+    ChangeRecord, ChangeState, ChangeStore, CommentRecord, DecisionRecord, RepoId, ReviewFailPoint,
+    ReviewStore, StoreError,
 };
 use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteReviewStore};
 
@@ -12,7 +12,7 @@ fn pid(n: u64) -> String {
     format!("{n:064x}")
 }
 
-/// A proposal the comments can refer to (SQLite refers to the `changes` table; memory does not care).
+/// A proposal the comments can refer to (SQLite refers to the `changes` table).
 type MakeChange<'a> = &'a dyn Fn(&str);
 
 fn comment(id: &str, change: &str, author: &str, at: u64) -> CommentRecord {
@@ -49,10 +49,6 @@ fn decision(change: &str, seq: u32, who: &str, verdict: &str, at: u64) -> Decisi
     }
 }
 
-fn mem() -> InMemoryReviewStore {
-    InMemoryReviewStore::new()
-}
-
 fn sqlite_env() -> (SqliteReviewStore, impl Fn(&str)) {
     let db = SqliteDb::open_in_memory().unwrap();
     let changes = SqliteChangeStore::new(db.clone()).unwrap();
@@ -77,7 +73,6 @@ fn sqlite_env() -> (SqliteReviewStore, impl Fn(&str)) {
 
 macro_rules! suite {
     ($($name:ident),* $(,)?) => {
-        mod in_memory { $( #[test] fn $name() { super::$name(&super::mem(), &|_| {}); } )* }
         mod sqlite { $( #[test] fn $name() { let (s, make) = super::sqlite_env(); super::$name(&s, &make); } )* }
     };
 }

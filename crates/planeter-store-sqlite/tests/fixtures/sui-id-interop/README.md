@@ -9,5 +9,5 @@ Test-only files. Nothing here runs in the gates or in CI.
   discovery document, or close the connection (the provider is down).
 * `admin.py` — sui-id's own admin console driven with plain HTTP calls (create a user or a client, rotate the signing key, disable and enable a
   user), and the two signals that stop and resume the provider's process.
-* The test itself is `../../interop_sui_id.rs` (`#[ignore]`): `cargo test -p planeter-auth --test interop_sui_id -- --ignored --test-threads=1`
+* The test itself is `../../interop_sui_id.rs` (`#[ignore]`): `cargo test -p planeter-store-sqlite --test interop_sui_id -- --ignored --test-threads=1`
   with the `PLANETER_SUI_ID_*` settings that `run.sh` writes; without them every test says it was skipped and passes.

@@ -1,6 +1,6 @@
-//! RFC 004 part 4: the recovery records. One suite, run against both implementations.
+//! RFC 004 part 4: the recovery records. One suite, run against the SQLite implementation (the in-memory one is gone, RFC 016 stage 1 step D1).
 
-use planeter_store::{DETAIL_MAX_BYTES, InMemoryRecoveries, RecoveryStore, RepoId, StoreError};
+use planeter_store::{DETAIL_MAX_BYTES, RecoveryStore, RepoId, StoreError};
 use planeter_store_sqlite::{SqliteDb, SqliteRecoveries};
 
 fn repo() -> RepoId {
@@ -9,7 +9,6 @@ fn repo() -> RepoId {
 
 macro_rules! suite {
     ($($name:ident),* $(,)?) => {
-        mod in_memory { $( #[test] fn $name() { super::$name(&planeter_store::InMemoryRecoveries::new()); } )* }
         mod sqlite { $( #[test] fn $name() { super::$name(&super::sqlite()); } )* }
     };
 }
@@ -152,7 +151,6 @@ fn long_text_is_bounded_on_a_character_boundary(s: &dyn RecoveryStore) {
     assert!(detail.len() < DETAIL_MAX_BYTES + 64, "{}", detail.len());
     assert!(detail.contains("bytes more]"));
     assert!(detail.starts_with("éé"));
-    let _ = InMemoryRecoveries::new();
 }
 
 #[test]

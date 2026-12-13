@@ -1,5 +1,6 @@
-//! RFC 014 D-4: the password rule, its Unicode normalization and the hashes made before the rule existed. (The rehash after a sign-in with
-//! older Argon2id parameters reads the stored hash back from SQLite: `planeter-store-sqlite`'s `tests/password_rehash.rs`.)
+//! RFC 014 D-4: the password rule, its Unicode normalization and the hashes made before the rule existed. The rehash after a sign-in with older
+//! Argon2id parameters, which reads the stored hash back, is the last test. They run over the SQLite stores (`Stores::open_in_memory`); they were
+//! `planeter-auth`'s `tests/password_rule.rs` and this crate's `tests/password_rehash.rs`, which had one copy of the helper pair each.)
 
 use std::sync::Arc;
 
@@ -8,11 +9,12 @@ use planeter_auth::password::{
     normalize_presented,
 };
 use planeter_auth::{
-    Account, AccountStore, Argon2idHasher, AuthError, Authenticator, InMemoryAccountStore,
-    InMemoryCredentialStore, PasswordHash, PasswordHasher, Sha256TokenHasher,
+    Account, AccountStore, Argon2idHasher, AuthError, Authenticator, PasswordHash, PasswordHasher,
+    Sha256TokenHasher,
 };
 use planeter_core::Principal;
 use planeter_store::UserId;
+use planeter_store_sqlite::Stores;
 
 /// Made by the code **before** this rule existed (`Argon2idHasher.hash("correct horse battery staple")`, 2026-11-25, parameters
 /// m = 19456, t = 2, p = 1): it must verify unchanged.
@@ -66,6 +68,7 @@ fn a_huge_input_is_refused_before_it_is_normalized() {
 
 #[test]
 fn composed_and_decomposed_forms_are_one_password() {
+    let stores = Stores::open_in_memory().unwrap();
     // が as U+304C, and as U+304B U+3099.
     let composed = "\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}\u{304c}";
     let decomposed = composed.replace('\u{304c}', "\u{304b}\u{3099}");
@@ -83,7 +86,7 @@ fn composed_and_decomposed_forms_are_one_password() {
 
     // Through the authenticator, with real Argon2id: set one way, sign in the other way, both ways.
     let hasher = Arc::new(Argon2idHasher);
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     for (user, set_with) in [("composed", composed), ("decomposed", decomposed.as_str())] {
         let pw = check_new_password(set_with, user).unwrap();
         accounts
@@ -92,7 +95,7 @@ fn composed_and_decomposed_forms_are_one_password() {
     }
     let auth = Authenticator::new(
         accounts,
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.credentials.clone(),
         hasher,
         Arc::new(Sha256TokenHasher),
     );
@@ -155,7 +158,7 @@ fn a_password_equal_to_the_handle_is_refused_in_any_case_and_any_width() {
 #[test]
 fn a_common_password_is_refused_in_any_case_and_after_normalization() {
     assert!(common_list_len() >= 1000);
-    let list = include_str!("../data/common-passwords.txt");
+    let list = include_str!("../../planeter-auth/data/common-passwords.txt");
     let entry = list
         .lines()
         .find(|l| !l.starts_with('#') && !l.is_empty())
@@ -210,7 +213,7 @@ fn no_error_and_no_debug_text_contains_the_password() {
             panic!("{pw:?} should have been refused");
         }
     }
-    let common = include_str!("../data/common-passwords.txt")
+    let common = include_str!("../../planeter-auth/data/common-passwords.txt")
         .lines()
         .find(|l| !l.starts_with('#') && !l.is_empty())
         .unwrap()
@@ -230,8 +233,9 @@ fn no_error_and_no_debug_text_contains_the_password() {
     assert_eq!(words, ["too_short", "too_long", "is_handle", "too_common"]);
 }
 
-fn authenticator_with(hash: &str, store: Arc<dyn AccountStore>) -> Authenticator {
-    store
+fn authenticator_with(hash: &str, stores: &Stores) -> Authenticator {
+    stores
+        .accounts
         .upsert(Account::local(
             "alice",
             "Alice",
@@ -239,16 +243,23 @@ fn authenticator_with(hash: &str, store: Arc<dyn AccountStore>) -> Authenticator
         ))
         .unwrap();
     Authenticator::new(
-        store,
-        Arc::new(InMemoryCredentialStore::new()),
+        stores.accounts.clone(),
+        stores.credentials.clone(),
         Arc::new(Argon2idHasher),
         Arc::new(Sha256TokenHasher),
     )
 }
 
+fn params_of(hash: &str) -> (u32, u32, u32) {
+    let parsed = argon2::password_hash::PasswordHash::new(hash).unwrap();
+    let p = argon2::Params::try_from(&parsed).unwrap();
+    (p.m_cost(), p.t_cost(), p.p_cost())
+}
+
 #[test]
 fn a_hash_made_before_the_rule_existed_still_verifies() {
-    let auth = authenticator_with(OLD_HASH_ASCII, Arc::new(InMemoryAccountStore::new()));
+    let stores = Stores::open_in_memory().unwrap();
+    let auth = authenticator_with(OLD_HASH_ASCII, &stores);
     assert_eq!(
         auth.authenticate_password("alice", "correct horse battery staple"),
         Ok(Principal::User(UserId::new("alice")))
@@ -259,7 +270,7 @@ fn a_hash_made_before_the_rule_existed_still_verifies() {
     );
     // The hash of composed Japanese text, made by the old code from the raw text, verifies when the same text is typed composed (what
     // a keyboard that sends composed text gives) **and** when it is typed decomposed (which the old code would have refused).
-    let auth = authenticator_with(OLD_HASH_JAPANESE, Arc::new(InMemoryAccountStore::new()));
+    let auth = authenticator_with(OLD_HASH_JAPANESE, &stores);
     let composed = "パスワードは十分に長いです";
     let decomposed = "\u{30cf}\u{309a}\u{30b9}\u{30ef}\u{30fc}\u{30c8}\u{3099}\u{306f}十分に長い\u{3066}\u{3099}\u{3059}";
     assert_ne!(composed, decomposed);
@@ -270,10 +281,71 @@ fn a_hash_made_before_the_rule_existed_still_verifies() {
 
 #[test]
 fn a_presented_password_too_long_to_have_been_set_is_a_wrong_password() {
-    let auth = authenticator_with(OLD_HASH_ASCII, Arc::new(InMemoryAccountStore::new()));
+    let stores = Stores::open_in_memory().unwrap();
+    let auth = authenticator_with(OLD_HASH_ASCII, &stores);
     let huge = "correct horse battery staple".repeat(1000);
     assert_eq!(
         auth.authenticate_password("alice", &huge),
         Err(AuthError::BadCredentials)
     );
+}
+
+// The rehash after a sign-in with older Argon2id parameters, over the SQLite account store (RFC 014 D-4); it was `password_rehash.rs`,
+// with its own copy of the two helpers above (one pair now, RFC 016 stage 1 step D1).
+#[test]
+fn a_hash_with_older_parameters_is_replaced_after_a_correct_sign_in_and_only_then() {
+    use argon2::PasswordHasher as _;
+    // The parameters now: m = 19456 KiB, t = 2, p = 1 (Argon2id, version 0x13).
+    assert_eq!(params_of(OLD_HASH_ASCII), (19456, 2, 1));
+    assert!(!Argon2idHasher.needs_rehash(&PasswordHash(OLD_HASH_ASCII.to_owned())));
+    // A deliberately weaker stored hash of the same password: m = 8 KiB, t = 1, p = 1.
+    let weak = argon2::Argon2::new(
+        argon2::Algorithm::Argon2id,
+        argon2::Version::V0x13,
+        argon2::Params::new(8, 1, 1, None).unwrap(),
+    )
+    .hash_password(
+        b"correct horse battery staple",
+        &argon2::password_hash::SaltString::generate(&mut argon2::password_hash::rand_core::OsRng),
+    )
+    .unwrap()
+    .to_string();
+    assert_eq!(params_of(&weak), (8, 1, 1));
+    assert!(Argon2idHasher.needs_rehash(&PasswordHash(weak.clone())));
+
+    let stores = Stores::open_in_memory().unwrap();
+    let auth = authenticator_with(&weak, &stores);
+    let store = stores.accounts.clone();
+    let stored = |s: &Arc<dyn AccountStore>| {
+        s.get(&UserId::new("alice"))
+            .unwrap()
+            .unwrap()
+            .password
+            .unwrap()
+            .0
+    };
+
+    // A wrong password does not replace it.
+    assert!(
+        auth.authenticate_password("alice", "not the password")
+            .is_err()
+    );
+    assert_eq!(stored(&store), weak);
+    // The right password does, once, with today's parameters, and the new hash verifies.
+    assert!(
+        auth.authenticate_password("alice", "correct horse battery staple")
+            .is_ok()
+    );
+    let fresh = stored(&store);
+    assert_ne!(fresh, weak);
+    assert_eq!(params_of(&fresh), (19456, 2, 1));
+    assert!(Argon2idHasher.verify("correct horse battery staple", &PasswordHash(fresh.clone())));
+    // A second sign-in finds nothing to upgrade and leaves the hash alone.
+    assert!(
+        auth.authenticate_password("alice", "correct horse battery staple")
+            .is_ok()
+    );
+    assert_eq!(stored(&store), fresh);
+    // A hash that is not Argon2 at all is "not outdated": it cannot be verified, so it is not replaced by guessing.
+    assert!(!Argon2idHasher.needs_rehash(&PasswordHash("not a hash".into())));
 }

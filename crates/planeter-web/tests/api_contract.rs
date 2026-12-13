@@ -14,10 +14,7 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use planeter_auth::{
-    Account, AccountStore, Authenticator, InMemoryAccountStore, InMemoryCredentialStore,
-    InMemorySessionStore, InsecureStubHasher, PasswordHasher as _,
-};
+use planeter_auth::{Account, Authenticator, InsecureStubHasher, PasswordHasher as _};
 use planeter_core::read::{
     BranchView, ChangePatchView, FailedConditionView, HistoryEntry, OperationView,
     PatchMessageView, StageView, TagView,
@@ -27,9 +24,9 @@ use planeter_core::{
     ReadService, RefsView, TreeEntryView, TreeView, VerifyView,
 };
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, Owner, RepoId,
-    RepositoryRecord, RepositoryStore, UserId, Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility,
 };
+use planeter_store_sqlite::Stores;
 use planeter_web::catalog::EN;
 use planeter_web::errors::ErrorCode;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, router};
@@ -69,8 +66,9 @@ const EXPECTED_PATHS: [&str; 30] = [
 ];
 
 fn state(trusted: &str) -> AppState {
+    let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("api-contract");
-    let store = Arc::new(InMemoryRepositoryStore::new());
+    let store = stores.repositories.clone();
     // Admission measures `<repo>/.prikk` before any prikk call, so these stand-in repositories carry a
     // store directory; what fails afterwards is prikk itself (`/nonexistent/prikk`).
     std::fs::create_dir_all(root.join("never-opened/.prikk")).unwrap();
@@ -96,14 +94,14 @@ fn state(trusted: &str) -> AppState {
             .with_sandbox(planeter_prikk::Sandbox::Unconfined)
             .with_binary("/nonexistent/prikk"),
     );
-    let membership: Arc<dyn MembershipStore> = Arc::new(InMemoryMembershipStore::new());
+    let membership: Arc<dyn MembershipStore> = stores.memberships.clone();
     let read = Arc::new(ReadService::new(
         hosting,
         membership,
         Arc::new(NullAuditSink),
     ));
     let hasher = Arc::new(InsecureStubHasher);
-    let accounts = Arc::new(InMemoryAccountStore::new());
+    let accounts = stores.accounts.clone();
     accounts
         .upsert(Account {
             created_at: None,
@@ -121,12 +119,12 @@ fn state(trusted: &str) -> AppState {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth: Arc::new(Authenticator::new(
             accounts,
-            Arc::new(InMemoryCredentialStore::new()),
+            stores.credentials.clone(),
             hasher.clone(),
             hasher,
         )),
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: Arc::new(InMemorySessionStore::new()),
+        sessions: stores.sessions.clone(),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

@@ -1,14 +1,14 @@
 //! RFC 004 part 7, T1: the `creating | ready` state of a repository record, and the stage store of an archive creation.
-//! Every property is held on both backends (in memory and SQLite), and the migration of a database made before the column
+//! Every property is held on the SQLite backend (the in-memory one is gone, RFC 016 stage 1 step D1), and the migration of a database made before the column
 //! existed is tested with a real old-shaped table.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use planeter_store::{
-    ClaimError, InMemoryMembershipStore, InMemoryRepositoryStore, InMemoryStageStore,
-    MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, Role,
-    StageLimits, StageRecord, StageRefusal, StageState, StageStore, StoreError, UserId, Visibility,
+    ClaimError, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
+    Role, StageLimits, StageRecord, StageRefusal, StageState, StageStore, StoreError, UserId,
+    Visibility,
 };
 use planeter_store_sqlite::{
     SqliteDb, SqliteMembershipStore, SqliteRepositoryStore, SqliteStageStore,
@@ -28,15 +28,12 @@ fn record(id: &str, owner: Owner, name: &str) -> RepositoryRecord {
 }
 
 fn stores() -> Vec<(&'static str, Arc<dyn RepositoryStore>)> {
-    vec![
-        ("memory", Arc::new(InMemoryRepositoryStore::new())),
-        (
-            "sqlite",
-            Arc::new(SqliteRepositoryStore::new(
-                SqliteDb::open_in_memory().unwrap(),
-            )),
-        ),
-    ]
+    vec![(
+        "sqlite",
+        Arc::new(SqliteRepositoryStore::new(
+            SqliteDb::open_in_memory().unwrap(),
+        )),
+    )]
 }
 
 #[test]
@@ -236,8 +233,7 @@ fn the_database_refuses_a_state_it_does_not_know() {
 #[test]
 fn grants_follow_the_repository_and_forgetting_it_removes_them() {
     let sqlite = SqliteMembershipStore::new(SqliteDb::open_in_memory().unwrap());
-    let memory = InMemoryMembershipStore::new();
-    let stores: Vec<(&str, &dyn MembershipStore)> = vec![("sqlite", &sqlite), ("memory", &memory)];
+    let stores: Vec<(&str, &dyn MembershipStore)> = vec![("sqlite", &sqlite)];
     for (which, s) in stores {
         let (u, r) = (UserId::new("alice"), RepoId::new("r1"));
         s.grant_user(u.clone(), r.clone(), Role::Admin).unwrap();
@@ -281,13 +277,10 @@ fn stage(id: &str, principal: &str, bytes: u64, expires: u64) -> StageRecord {
 }
 
 fn stage_stores() -> Vec<(&'static str, Arc<dyn StageStore>)> {
-    vec![
-        ("memory", Arc::new(InMemoryStageStore::new())),
-        (
-            "sqlite",
-            Arc::new(SqliteStageStore::new(SqliteDb::open_in_memory().unwrap()).unwrap()),
-        ),
-    ]
+    vec![(
+        "sqlite",
+        Arc::new(SqliteStageStore::new(SqliteDb::open_in_memory().unwrap()).unwrap()),
+    )]
 }
 
 const LIMITS: StageLimits = StageLimits {

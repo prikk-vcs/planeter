@@ -1,7 +1,6 @@
 //! The [`RepositoryStore`] trait — persistence of repository records, behind an abstraction so the
 //! backend is swappable (RFC 001 IQ-4: SQLite-first, PostgreSQL path; the concrete engine is deferred
-//! behind this trait). An in-memory implementation lives in [`crate::memory`]; a SQLite backend is the
-//! next increment.
+//! behind this trait). The one implementation is the SQLite backend in `planeter-store-sqlite`.
 
 use std::fmt;
 

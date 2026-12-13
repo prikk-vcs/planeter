@@ -1,7 +1,7 @@
 //! The SQLite backend (RFC 001 IQ-4; M1 pre-tag item 2): [`SqliteDb`] — one bundled-SQLite connection
 //! behind a mutex, with idempotent schema application — and the [`SqliteRepositoryStore`] /
-//! [`SqliteMembershipStore`] implementations over it. Caller-invisible: they implement the same traits
-//! as the in-memory stores and pass the same tests.
+//! [`SqliteMembershipStore`] implementations over it. Caller-invisible: they implement the traits of
+//! `planeter-store`.
 //!
 //! Layering: this crate owns the connection and its own tables; `planeter-auth` applies its own tables
 //! to the same [`SqliteDb`] via [`SqliteDb::apply_schema`] (idempotent `CREATE TABLE IF NOT EXISTS`),
@@ -99,8 +99,8 @@ impl SqliteDb {
         Ok(())
     }
 
-    /// Apply an idempotent schema batch (`CREATE TABLE IF NOT EXISTS …`). Upper crates use this to add
-    /// their own tables to the shared database.
+    /// Apply an idempotent schema batch (`CREATE TABLE IF NOT EXISTS …`): every store of this crate applies
+    /// its own tables to the shared database with it.
     pub(crate) fn apply_schema(&self, sql: &str) -> Result<()> {
         self.lock()?.execute_batch(sql).map_err(backend)
     }
@@ -301,7 +301,7 @@ impl SqliteRepositoryStore {
     fn insert(&self, record: RepositoryRecord, state: &str) -> Result<()> {
         let conn = self.db.lock()?;
         let (kind, handle) = owner_parts(&record.owner);
-        // Explicit conflict checks give the same messages as the in-memory store.
+        // Explicit conflict checks, so the message names what is taken (a bare constraint failure would not).
         let by_id: Option<String> = conn
             .query_row(
                 "SELECT repo_id FROM repositories WHERE repo_id = ?1",
@@ -553,7 +553,7 @@ impl RepositoryStore for SqliteRepositoryStore {
 // MembershipStore
 // ----------------------------------------------------------------------------
 
-/// [`MembershipStore`] over SQLite, with the same writer methods as the in-memory store.
+/// [`MembershipStore`] over SQLite, with the writer methods the tests use to set a world up.
 #[derive(Clone)]
 pub struct SqliteMembershipStore {
     db: SqliteDb,
