@@ -474,3 +474,171 @@ fn a_dependency_is_seen_however_toml_writes_it() {
 fn a_dependency_name_written_with_an_escape_fails_the_gate() {
     declared_deps("[dependencies]\n\"planeter\\u002dweb\" = \"1\"\n");
 }
+
+// ------------------------------------------------------------------------------------------------ RFC 016: the storage engine's crate
+
+/// The one crate that may name the SQLite driver (RFC 016 D-2, Amendment 1 §4). The word is built here so that this file does not hold it:
+/// the rule below is textual, and a gate that names what it forbids would fail itself.
+const ENGINE: &str = "planeter-store-sqlite";
+
+fn driver() -> String {
+    ["rus", "qlite"].concat()
+}
+
+/// Every `*.rs` and `Cargo.toml` under the workspace's `crates/` and `tools/` (never a `target` directory), except those of `skip`.
+fn sources_outside(root: &Path, skip: &str) -> Vec<PathBuf> {
+    fn walk(dir: &Path, skip: &Path, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if name != "target" && name != ".git" && path != skip {
+                    walk(&path, skip, found);
+                }
+            } else if name.ends_with(".rs") || name == "Cargo.toml" {
+                found.push(path);
+            }
+        }
+    }
+    let skip = root.join("crates").join(skip);
+    let mut found = Vec::new();
+    for dir in ["crates", "tools"] {
+        walk(&root.join(dir), &skip, &mut found);
+    }
+    found.sort();
+    found
+}
+
+/// The lines of `text` that hold `word`, in any case, as `(line number, line)`.
+fn lines_naming(text: &str, word: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line.to_lowercase().contains(word))
+        .map(|(i, line)| (i + 1, line.trim().to_owned()))
+        .collect()
+}
+
+#[test]
+fn the_driver_is_named_only_by_the_engine() {
+    let root = workspace_root();
+    let word = driver();
+    let files = sources_outside(&root, ENGINE);
+    // a walk that found nothing would pass everything
+    assert!(
+        files.len() > 100,
+        "the walk found only {} files",
+        files.len()
+    );
+    let mut named = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).unwrap_or_default();
+        for (line, text) in lines_naming(&text, &word) {
+            named.push(format!(
+                "{}:{line}: {text}",
+                file.strip_prefix(&root).unwrap().display()
+            ));
+        }
+    }
+    assert!(
+        named.is_empty(),
+        "RFC 016: `{word}` may be named only by `crates/{ENGINE}` (outside it: Cargo.lock, the root manifest's [workspace.dependencies] and \
+         deny.toml). Named by {} line(s):\n{}",
+        named.len(),
+        named.join("\n")
+    );
+}
+
+#[test]
+fn the_driver_rule_finds_a_planted_name() {
+    let word = driver();
+    let planted = format!(
+        "use {word}::Connection;\nlet x = 1;\n// {}\n",
+        word.to_uppercase()
+    );
+    assert_eq!(lines_naming(&planted, &word).len(), 2);
+    assert!(lines_naming("let sqlite = 1; // the engine\n", &word).is_empty());
+}
+
+/// The tables whose entries a crate's own build needs (not its tests): `[dependencies]`, however TOML writes it.
+fn declared_in(manifest: &str, tables: &[&str]) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in key_paths(manifest) {
+        for pair in path.windows(2) {
+            if tables.contains(&pair[0].as_str()) {
+                names.push(pair[1].clone());
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn manifest_of(root: &Path, dir: &str, name: &str) -> String {
+    let path = root.join(dir).join(name).join("Cargo.toml");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+#[test]
+fn the_engine_depends_on_planeter_store_and_on_no_other_workspace_crate() {
+    let root = workspace_root();
+    let manifest = manifest_of(&root, "crates", ENGINE);
+    let workspace: Vec<String> = declared_deps(&manifest)
+        .into_iter()
+        .filter(|d| d.starts_with("planeter"))
+        .collect();
+    assert_eq!(
+        workspace,
+        ["planeter-store"],
+        "`{ENGINE}` may depend on `planeter-store` and on no other workspace crate (RFC 016 Amendment 1 §4): {workspace:?}"
+    );
+}
+
+#[test]
+fn only_the_binary_lists_the_engine_under_dependencies() {
+    let root = workspace_root();
+    let mut listing = Vec::new();
+    for dir in ["crates", "tools"] {
+        for entry in fs::read_dir(root.join(dir)).unwrap().flatten() {
+            let Ok(text) = fs::read_to_string(entry.path().join("Cargo.toml")) else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if declared_in(&text, &["dependencies"])
+                .iter()
+                .any(|d| d == ENGINE)
+            {
+                listing.push(name);
+            }
+        }
+    }
+    assert_eq!(
+        listing,
+        ["planeter"],
+        "only `planeter` lists `{ENGINE}` under [dependencies] (a crate's tests may list it under [dev-dependencies]): {listing:?}"
+    );
+}
+
+#[test]
+fn the_store_and_the_auth_crate_do_not_list_the_driver() {
+    let root = workspace_root();
+    let word = driver();
+    for name in ["planeter-store", "planeter-auth"] {
+        let manifest = manifest_of(&root, "crates", name);
+        assert!(
+            !declares_dep_on(&manifest, &word),
+            "`{name}` lists `{word}`: only `{ENGINE}` may (RFC 016 D-2)"
+        );
+    }
+}
+
+#[test]
+fn the_engine_joins_the_lower_crates() {
+    assert!(
+        LOWER_CORE.contains(&ENGINE),
+        "`{ENGINE}` must be among the lower crates: none of them may depend on an upper crate"
+    );
+}
