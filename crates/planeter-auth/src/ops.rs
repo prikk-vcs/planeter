@@ -223,11 +223,9 @@ pub trait AccountOps: Send + Sync {
     /// The handles that differ from another's only by case, grouped by key, sorted.
     fn collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountRefusal>;
 
-    /// The handles of existing accounts for which `reserved` (given the handle in ASCII lowercase) says yes, sorted.
-    fn reserved_handles(
-        &self,
-        reserved: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<String>, AccountRefusal>;
+    /// The handles of every existing account, sorted. (`AccountService::reserved_handles` applies the reserved rule to them: the rule is
+    /// the service's, not the engine's.)
+    fn all_handles(&self) -> Result<Vec<String>, AccountRefusal>;
 
     /// One account in full, or `None`; `roles_limit` bounds the roles listed.
     fn show_account(

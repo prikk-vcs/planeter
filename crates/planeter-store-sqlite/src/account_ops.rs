@@ -754,10 +754,7 @@ impl AccountOps for SqliteAccountOps {
         Ok(groups)
     }
 
-    fn reserved_handles(
-        &self,
-        reserved: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<String>, AccountRefusal> {
+    fn all_handles(&self) -> Result<Vec<String>, AccountRefusal> {
         let conn = self
             .db
             .lock()
@@ -769,10 +766,7 @@ impl AccountOps for SqliteAccountOps {
         let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(be)?;
         let mut out = Vec::new();
         for handle in rows {
-            let handle = handle.map_err(be)?;
-            if reserved(&handle.to_ascii_lowercase()) {
-                out.push(handle);
-            }
+            out.push(handle.map_err(be)?);
         }
         Ok(out)
     }

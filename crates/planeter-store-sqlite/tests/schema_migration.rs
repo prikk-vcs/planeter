@@ -493,7 +493,7 @@ fn recent_is_newest_first_and_never_more_than_200() {
 fn no_code_deletes_or_rewrites_an_event() {
     // The store has no delete and no update, and nothing in the crate's source says DELETE or UPDATE of the table.
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut seen = 0;
+    let mut seen: Vec<String> = Vec::new();
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "rs") {
@@ -512,10 +512,21 @@ fn no_code_deletes_or_rewrites_an_event() {
                     n + 1
                 );
             }
-            seen += 1;
+            seen.push(path.file_name().unwrap().to_string_lossy().into_owned());
         }
     }
-    assert!(seen >= 5, "the scan read the crate's sources");
+    // The files that write the account tables and the event table were read (a count alone would pass if three other files went missing),
+    // and the scan read a floor's worth of the crate's sources (it has fifteen at the time of writing).
+    for needed in ["account_ops.rs", "events.rs", "auth.rs"] {
+        assert!(
+            seen.iter().any(|f| f == needed),
+            "the scan did not read {needed}: {seen:?}"
+        );
+    }
+    assert!(
+        seen.len() >= 10,
+        "the scan read the crate's sources: {seen:?}"
+    );
 }
 
 #[test]

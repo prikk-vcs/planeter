@@ -540,9 +540,11 @@ impl AccountService {
     /// of a new handle, sorted. They keep working and are not renamed (a rule that came after the account): `account list --check` reports
     /// them, as it reports handles that differ only by case.
     pub fn reserved_handles(&self) -> Result<Vec<String>, AccountError> {
-        self.ops
-            .reserved_handles(&*self.reserved)
-            .map_err(AccountError::from)
+        let all = self.ops.all_handles().map_err(AccountError::from)?;
+        Ok(all
+            .into_iter()
+            .filter(|handle| (self.reserved)(&handle.to_ascii_lowercase()))
+            .collect())
     }
 
     /// One account in full, or `None`. `roles_limit` bounds the roles listed.
