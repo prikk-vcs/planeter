@@ -245,7 +245,7 @@ impl Stores {
     }
 
     fn core(db: SqliteDb) -> Result<Self, OpenError> {
-        let unopened = SqliteDb::open_in_memory().map_err(OpenError::Database)?;
+        let unopened = SqliteDb::open_empty().map_err(OpenError::Database)?;
         let session_store = SqliteSessionStore::attach(unopened.clone());
         Ok(Self {
             repositories: Arc::new(SqliteRepositoryStore::new(db.clone())),

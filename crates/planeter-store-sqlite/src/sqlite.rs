@@ -48,6 +48,16 @@ impl SqliteDb {
         Self::init(conn, None)
     }
 
+    /// A private in-memory database with **no table at all** (not even this crate's first schema, so that it adds no schema step of its own):
+    /// the one that the stores a caller did not open are over ([`crate::Stores::open_core`]), so that every call of them fails at once.
+    pub(crate) fn open_empty() -> Result<Self> {
+        let conn = Connection::open_in_memory().map_err(backend)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            path: None,
+        })
+    }
+
     fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;\n\
