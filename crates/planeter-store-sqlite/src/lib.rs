@@ -8,12 +8,30 @@
 
 mod account_ops;
 mod auth;
+mod change;
+mod delivery;
 mod events;
+mod key_events;
+mod lease;
+mod recovery;
+mod review;
+mod revision;
 #[cfg(test)]
 mod session_behaviour;
+mod sqlite;
+mod stage;
 
 pub use account_ops::SqliteAccountOps;
 pub use auth::{
     AccountsMigration, RewriteEvent, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
+pub use change::SqliteChangeStore;
+pub use delivery::SqliteDeliveryStore;
 pub use events::SqliteAccountEventStore;
+pub use key_events::SqliteKeyEventStore;
+pub use lease::SqliteLeaseRecords;
+pub use recovery::SqliteRecoveries;
+pub use review::SqliteReviewStore;
+pub use revision::SqliteRevisions;
+pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
+pub use stage::SqliteStageStore;

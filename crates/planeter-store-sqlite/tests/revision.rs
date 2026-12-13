@@ -1,6 +1,7 @@
 //! RFC 004 D-2: the revision counter — starts at 0, bumps by one, is per repository, and survives a reopen.
 
-use planeter_store::{InMemoryRevisions, RepoId, RevisionStore, SqliteDb, SqliteRevisions};
+use planeter_store::{InMemoryRevisions, RepoId, RevisionStore};
+use planeter_store_sqlite::{SqliteDb, SqliteRevisions};
 
 fn exercise(s: &dyn RevisionStore) {
     let (a, b) = (RepoId::new("a"), RepoId::new("b"));

@@ -5,7 +5,8 @@ use rusqlite::params;
 
 use planeter_auth::events::{RECENT_MAX, sanitize_detail};
 use planeter_auth::{AccountEvent, AccountEventKind, AccountEventStore, AuthError, EventBy};
-use planeter_store::SqliteDb;
+
+use crate::sqlite::SqliteDb;
 
 type Result<T> = std::result::Result<T, AuthError>;
 

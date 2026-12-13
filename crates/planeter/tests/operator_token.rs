@@ -24,11 +24,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    Owner, RepoId, RepositoryRecord, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId,
-    Visibility,
-};
+use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
 use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
+use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 /// A secret of the server that no operator command may read, and a password that must be found nowhere.

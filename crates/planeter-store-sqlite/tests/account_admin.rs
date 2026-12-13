@@ -7,7 +7,7 @@ use planeter_auth::{
     AccountError, AccountEventKind, AccountEventStore, AccountService, Argon2idHasher, EventBy,
     RepoRole,
 };
-use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore};
 
 const NOW: u64 = 7_000;

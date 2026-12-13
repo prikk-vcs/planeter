@@ -21,9 +21,9 @@ use planeter_core::{
     FetchError, FetchRequest, HostingService, HttpsFetcher, NullAuditSink, ReadService,
 };
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
-    UserId,
+    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
 };
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, router};
 

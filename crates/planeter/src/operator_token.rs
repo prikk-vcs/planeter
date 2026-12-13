@@ -26,8 +26,9 @@ use planeter_auth::{
     Sha256TokenHasher, TOKEN_NAME_MAX, TokenError, TokenHasher, TokenSpec, mint_token,
 };
 use planeter_core::{RepoScope, ScopeAccess};
-use planeter_store::{RepoId, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId};
+use planeter_store::{RepoId, RepositoryStore, UserId};
 use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps, SqliteCredentialStore};
+use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
 use planeter_web::account_words::{scope_sentence, scope_word};
 use planeter_web::catalog::{Key, T};
 

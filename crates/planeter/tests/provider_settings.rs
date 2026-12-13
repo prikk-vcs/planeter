@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");

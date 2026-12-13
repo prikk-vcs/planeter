@@ -9,7 +9,7 @@
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{RepoId, SqliteDb, UserId};
+use planeter_store::{RepoId, UserId};
 
 use planeter_auth::credential::{
     CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord, TOKENS_MAX,
@@ -24,6 +24,7 @@ use planeter_auth::session::{
 };
 
 use crate::events::EVENTS_SCHEMA;
+use crate::sqlite::SqliteDb;
 
 const AUTH_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (

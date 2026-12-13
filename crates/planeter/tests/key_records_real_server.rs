@@ -24,8 +24,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use planeter_store::{
-    ChangeStore, KeyEventStore, Owner, RepoId, RepositoryRecord, RepositoryStore,
-    SqliteChangeStore, SqliteDb, SqliteKeyEventStore, SqliteRepositoryStore, Visibility,
+    ChangeStore, KeyEventStore, Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility,
+};
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteKeyEventStore, SqliteRepositoryStore,
 };
 
 const REPOS: usize = 30;

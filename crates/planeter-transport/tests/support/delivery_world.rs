@@ -13,8 +13,10 @@ use planeter_core::{HostingService, LeaseManager, new_boot_id};
 use planeter_prikk::{PrikkRepo, Sandbox};
 use planeter_store::{
     ChangeStore, DeliveryStore, InMemoryRepositoryStore, Owner, ProposalPolicy, RepoId,
-    RepositoryRecord, RepositoryStore, RevisionStore, SqliteChangeStore, SqliteDb,
-    SqliteDeliveryStore, SqliteLeaseRecords, SqliteRevisions, UserId, Visibility,
+    RepositoryRecord, RepositoryStore, RevisionStore, UserId, Visibility,
+};
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteLeaseRecords, SqliteRevisions,
 };
 use planeter_transport::delivery::{DeliveryConfig, DeliveryService};
 use planeter_transport::{
@@ -464,7 +466,7 @@ pub fn open_full(
         )
         .with_clock(real_clock),
     );
-    let recoveries = Arc::new(planeter_store::SqliteRecoveries::new(db.clone()).unwrap());
+    let recoveries = Arc::new(planeter_store_sqlite::SqliteRecoveries::new(db.clone()).unwrap());
     let recovery = Arc::new(
         RecoveryService::new(
             hosting.clone(),

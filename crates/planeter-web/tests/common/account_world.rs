@@ -18,9 +18,9 @@ use planeter_auth::{
 };
 use planeter_core::{HostingService, NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_store::{
-    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, SqliteDb,
-    UserId,
+    InMemoryMembershipStore, InMemoryRepositoryStore, MembershipStore, RepositoryStore, UserId,
 };
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };

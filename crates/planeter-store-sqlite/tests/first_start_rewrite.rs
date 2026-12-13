@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use planeter_auth::AuthError;
-use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{RewriteEvent, SqliteAccountStore};
 use rusqlite::Connection;
 

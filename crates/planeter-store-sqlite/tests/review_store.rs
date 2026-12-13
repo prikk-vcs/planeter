@@ -4,9 +4,9 @@
 
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, CommentRecord, DecisionRecord, InMemoryReviewStore,
-    RepoId, ReviewFailPoint, ReviewStore, SqliteChangeStore, SqliteDb, SqliteReviewStore,
-    StoreError,
+    RepoId, ReviewFailPoint, ReviewStore, StoreError,
 };
+use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteReviewStore};
 
 fn pid(n: u64) -> String {
     format!("{n:064x}")

@@ -20,9 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use planeter_store::{
-    Owner, RepoId, RepositoryRecord, RepositoryStore, SqliteDb, SqliteRepositoryStore, Visibility,
-};
+use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, Visibility};
+use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("graceful-{name}"));

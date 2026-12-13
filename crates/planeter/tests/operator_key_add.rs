@@ -27,11 +27,13 @@ use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, DeliveryStore, KeyEventStore, LeaseRecordStore, Owner, RepoId, RepositoryRecord,
-    RepositoryStore, RevisionStore, SqliteChangeStore, SqliteDb, SqliteDeliveryStore,
-    SqliteKeyEventStore, SqliteLeaseRecords, SqliteRepositoryStore, SqliteRevisions, UserId,
-    Visibility,
+    RepositoryStore, RevisionStore, UserId, Visibility,
 };
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore, SqliteLeaseRecords,
+    SqliteRepositoryStore, SqliteRevisions,
+};
 use world::{fixtures, scratch};
 
 macro_rules! need_all {

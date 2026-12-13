@@ -1,4 +1,8 @@
-use super::*;
+//! The lease-holder records' contract, run against the in-memory records and the SQLite records (moved whole from `planeter-store`'s
+//! `lease/tests.rs`; the in-memory half now runs from here until the conformance suite of the next handoff).
+
+use planeter_store::{HolderRecord, InMemoryLeaseRecords, LeaseRecordStore, RepoId};
+use planeter_store_sqlite::{SqliteDb, SqliteLeaseRecords};
 
 fn rec(id: &str, repo: &str, class: &str, since: u64) -> HolderRecord {
     HolderRecord {

@@ -1,9 +1,7 @@
 //! RFC 004 part 4: the recovery records. One suite, run against both implementations.
 
-use planeter_store::{
-    DETAIL_MAX_BYTES, InMemoryRecoveries, RecoveryStore, RepoId, SqliteDb, SqliteRecoveries,
-    StoreError,
-};
+use planeter_store::{DETAIL_MAX_BYTES, InMemoryRecoveries, RecoveryStore, RepoId, StoreError};
+use planeter_store_sqlite::{SqliteDb, SqliteRecoveries};
 
 fn repo() -> RepoId {
     RepoId::new("r1")

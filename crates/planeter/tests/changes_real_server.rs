@@ -20,11 +20,9 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    Owner, RepoId, RepositoryRecord, RepositoryStore, SqliteDb, SqliteRepositoryStore, UserId,
-    Visibility,
-};
+use planeter_store::{Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility};
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
 
 const NAME_CANARY: &str = "CANARY-NAME-4e91";
 const CONTENT_CANARY: &str = "CANARY-CONTENT-7f3a";

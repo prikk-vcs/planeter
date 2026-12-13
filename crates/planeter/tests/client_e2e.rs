@@ -22,10 +22,10 @@ use std::time::{Duration, Instant};
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
-    ChangeStore, Owner, RepoId, RepositoryRecord, RepositoryStore, SqliteChangeStore, SqliteDb,
-    SqliteRepositoryStore, UserId, Visibility,
+    ChangeStore, Owner, RepoId, RepositoryRecord, RepositoryStore, UserId, Visibility,
 };
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteRepositoryStore};
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)

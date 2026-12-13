@@ -14,10 +14,11 @@ use planeter_auth::{
     PasswordHash, RepoRole, Revoked, SoleAdministrator, TokenError, TokenSpec,
 };
 use planeter_core::{RepoScope, Scope};
-use planeter_store::{RepoId, SqliteDb, UserId};
+use planeter_store::{RepoId, UserId};
 
 use crate::auth::{handle_taken, immediate, insert_new_token, prepare};
 use crate::events::{SqliteAccountEventStore, insert_event};
+use crate::sqlite::SqliteDb;
 
 /// The account operations over the server's shared database.
 #[derive(Clone)]

@@ -22,8 +22,11 @@ use planeter_core::{HostingService, LeaseClass, ProcessLock, ProcessLockError};
 use planeter_prikk::PrikkRepo;
 use planeter_store::{
     ChangeStore, DeliveryStore, KeyEvent, KeyEventStore, KeySource, Owner, RepositoryStore,
-    RevisionStore, SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore,
-    SqliteLeaseRecords, SqliteRepositoryStore, SqliteRevisions,
+    RevisionStore,
+};
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore, SqliteLeaseRecords,
+    SqliteRepositoryStore, SqliteRevisions,
 };
 use planeter_transport::{KeySourceView, detail_for_record, repo_keys};
 use planeter_web::catalog::{Key, Lang, T};

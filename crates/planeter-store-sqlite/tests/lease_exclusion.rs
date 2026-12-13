@@ -7,9 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use planeter_core::lease::{Lease, LeaseClass, LeaseError, LeaseManager, new_boot_id};
-use planeter_store::{
-    InMemoryLeaseRecords, LeaseRecordStore, RepoId, SqliteDb, SqliteLeaseRecords,
-};
+use planeter_store::{InMemoryLeaseRecords, LeaseRecordStore, RepoId};
+use planeter_store_sqlite::{SqliteDb, SqliteLeaseRecords};
 
 const R: LeaseClass = LeaseClass::Read;
 const X: LeaseClass = LeaseClass::Export;

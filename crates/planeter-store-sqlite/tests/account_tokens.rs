@@ -9,7 +9,8 @@ use planeter_auth::{
     TokenHasher, TokenSpec, mint_token,
 };
 use planeter_core::{RepoScope, ScopeAccess};
-use planeter_store::{SqliteDb, UserId};
+use planeter_store::UserId;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
 };

@@ -10,8 +10,9 @@ use planeter_auth::{
     TOKENS_MAX, TokenError, TokenHash, TokenHasher, TokenListing, TokenRecord,
 };
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{SqliteDb, UserId};
+use planeter_store::UserId;
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::SqliteDb;
 
 const NOW: u64 = 1_000_000;
 const DAY: u64 = 86_400;

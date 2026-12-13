@@ -41,9 +41,12 @@ use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, DeliveryState, DeliveryStore, Owner, RepoId, RepositoryRecord, RepositoryStore,
-    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteRepositoryStore, UserId, Visibility,
+    UserId, Visibility,
 };
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteDeliveryStore, SqliteRepositoryStore,
+};
 use serde_json::Value;
 use world::{Scenario, fixtures, scratch};
 

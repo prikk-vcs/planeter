@@ -21,3 +21,7 @@ planeter-prikk = { workspace = true }
 # The review view's change set is stored in the spool as JSON (RFC 005 part 6): serde and serde_json are already in the lock (the web and prikk crates use them).
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Test-only: the storage engine the tests build their stores from (RFC 016: `planeter-transport` itself never names it).
+planeter-store-sqlite = { workspace = true }

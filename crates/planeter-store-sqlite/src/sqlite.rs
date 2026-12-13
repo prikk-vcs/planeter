@@ -15,9 +15,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::membership::{MembershipStore, OrgId, OrgRole, Role, Subject, TeamId, UserId};
-use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord, Visibility};
-use crate::store::{RepositoryStore, Result, StoreError};
+use planeter_store::store::Result;
+use planeter_store::{
+    MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    RepositoryStore, Role, StoreError, Subject, TeamId, UserId, Visibility,
+};
 
 /// A shared SQLite database handle (cheap to clone; one connection behind a mutex).
 #[derive(Clone)]
@@ -103,7 +105,8 @@ impl SqliteDb {
         self.lock()?.execute_batch(sql).map_err(backend)
     }
 
-    /// Lock the connection. Public so upper crates' stores can run their own queries.
+    /// Lock the connection. **Still public** (RFC 016 step C found fourteen uses outside the engine, all in the tests of `planeter`:
+    /// `tests/operator_token.rs` and `tests/delivery_real_server.rs`; the architect decides how they go): it was to become `pub(crate)`.
     pub fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn
             .lock()

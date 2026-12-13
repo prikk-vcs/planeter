@@ -1,9 +1,9 @@
 //! RFC 013 D-4: the table of where each trusted key came from — one contract, run over both stores.
 
 use planeter_store::{
-    DETAIL_MAX_CHARS, InMemoryKeyEventStore, KeyEvent, KeyEventStore, KeySource, RepoId, SqliteDb,
-    SqliteKeyEventStore,
+    DETAIL_MAX_CHARS, InMemoryKeyEventStore, KeyEvent, KeyEventStore, KeySource, RepoId,
 };
+use planeter_store_sqlite::{SqliteDb, SqliteKeyEventStore};
 
 fn hex(n: u8) -> String {
     format!("{n:02x}").repeat(32)

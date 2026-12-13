@@ -414,7 +414,7 @@ fn a_kill_in_the_middle_of_a_reaccept_of_a_thousand_patches_leaves_a_stale_lock_
 
     let (mut child, _mark) = spawn_child(&base, &archive, "never");
     // wait for a lock in the live repository while the delivery is re-accepting
-    let db = planeter_store::SqliteDb::open(base.join("state.db")).unwrap();
+    let db = planeter_store_sqlite::SqliteDb::open(base.join("state.db")).unwrap();
     let live_prikk = world::repo_path(&base).join(".prikk");
     let end = Instant::now() + Duration::from_secs(300);
     let mut seen = false;

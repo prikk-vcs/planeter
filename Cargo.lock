@@ -1036,7 +1036,6 @@ name = "planeter-store"
 version = "0.12.2"
 dependencies = [
  "libc",
- "rusqlite",
 ]
 
 [[package]]
@@ -1058,6 +1057,7 @@ dependencies = [
  "planeter-core",
  "planeter-prikk",
  "planeter-store",
+ "planeter-store-sqlite",
  "serde",
  "serde_json",
 ]

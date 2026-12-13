@@ -7,8 +7,9 @@ use planeter_auth::{
     Account, AccountStore, Argon2idHasher, Authenticator, InMemoryCredentialStore, PasswordHash,
     PasswordHasher, Sha256TokenHasher,
 };
-use planeter_store::{SqliteDb, UserId};
+use planeter_store::UserId;
 use planeter_store_sqlite::SqliteAccountStore;
+use planeter_store_sqlite::SqliteDb;
 
 /// Made by the code **before** the rule existed (`Argon2idHasher.hash("correct horse battery staple")`, 2026-11-25, parameters
 /// m = 19456, t = 2, p = 1): it must verify unchanged.

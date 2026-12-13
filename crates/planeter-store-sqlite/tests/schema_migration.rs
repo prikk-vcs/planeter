@@ -10,7 +10,8 @@ use planeter_auth::{
     AccountEvent, AccountEventKind, AccountEventStore, AccountStore, Argon2idHasher, Authenticator,
     CredentialStore, EventBy, LEGACY_TOKEN_NAME, Sha256TokenHasher, TokenHasher,
 };
-use planeter_store::{SqliteDb, UserId};
+use planeter_store::UserId;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountEventStore, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };

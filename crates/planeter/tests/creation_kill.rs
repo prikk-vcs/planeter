@@ -30,11 +30,11 @@ use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
-use planeter_store::{
-    ChangeStore, Owner, RepoId, RepositoryStore, SqliteChangeStore, SqliteDb, SqliteLeaseRecords,
-    SqliteRepositoryStore, SqliteStageStore, StageStore, UserId,
-};
+use planeter_store::{ChangeStore, Owner, RepoId, RepositoryStore, StageStore, UserId};
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{
+    SqliteChangeStore, SqliteDb, SqliteLeaseRecords, SqliteRepositoryStore, SqliteStageStore,
+};
 
 fn can_run() -> bool {
     if !archives::prikk_available() || !sandbox_gate::sandbox_works() {

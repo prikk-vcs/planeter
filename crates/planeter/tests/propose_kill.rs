@@ -37,9 +37,10 @@ use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
 use planeter_core::{RepoScope, Scope, ScopeAccess};
 use planeter_store::{
     ChangeStore, IntentState, Owner, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore,
-    SqliteChangeStore, SqliteDb, SqliteRecoveries, SqliteRepositoryStore, UserId, Visibility,
+    UserId, Visibility,
 };
 use planeter_store_sqlite::SqliteCredentialStore;
+use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteRecoveries, SqliteRepositoryStore};
 
 fn runs(tool: &str) -> bool {
     Command::new(tool)

@@ -12,7 +12,8 @@ use planeter_auth::{
     EventBy, InMemoryCredentialStore, PASSWORD_FORM_USES_PER_HOUR, PasswordHash, PasswordHasher,
     PasswordProof, SessionId, SessionStore, Sha256TokenHasher,
 };
-use planeter_store::{SqliteDb, UserId};
+use planeter_store::UserId;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteSessionStore,
 };

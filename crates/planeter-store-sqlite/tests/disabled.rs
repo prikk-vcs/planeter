@@ -10,7 +10,8 @@ use planeter_auth::{
     SshKeyRecord, TokenHasher, TokenRecord, VerifiedIdentity,
 };
 use planeter_core::{Principal, RepoScope, Scope, ScopeAccess};
-use planeter_store::{RepoId, SqliteDb, UserId};
+use planeter_store::{RepoId, UserId};
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore};
 
 /// `h:<password>` hashes; counts verifications.

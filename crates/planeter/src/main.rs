@@ -25,12 +25,12 @@ use std::sync::Arc;
 
 use planeter_auth::{AccountService, Argon2idHasher, Authenticator, Sha256TokenHasher};
 use planeter_core::{HostingService, NullAuditSink, ReadService};
-use planeter_store::{
-    MembershipStore, RepositoryStore, SqliteDb, SqliteLeaseRecords, SqliteMembershipStore,
-    SqliteRepositoryStore,
-};
+use planeter_store::{MembershipStore, RepositoryStore};
 use planeter_store_sqlite::{
     SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
+};
+use planeter_store_sqlite::{
+    SqliteDb, SqliteLeaseRecords, SqliteMembershipStore, SqliteRepositoryStore,
 };
 use planeter_web::AppState;
 
@@ -295,7 +295,7 @@ async fn main() {
     // creation, which is made before the transport. The table is created idempotently; nothing existing changes.
     let shared_metrics = Arc::new(planeter_transport::Metrics::new());
     let key_events: Arc<dyn planeter_store::KeyEventStore> =
-        match planeter_store::SqliteKeyEventStore::new(db.clone()) {
+        match planeter_store_sqlite::SqliteKeyEventStore::new(db.clone()) {
             Ok(s) => Arc::new(s),
             Err(e) => {
                 eprintln!("planeter: cannot initialise the key records: {e}");
@@ -304,7 +304,7 @@ async fn main() {
         };
 
     let changes_for_keys: Arc<dyn planeter_store::ChangeStore> =
-        match planeter_store::SqliteChangeStore::new(db.clone()) {
+        match planeter_store_sqlite::SqliteChangeStore::new(db.clone()) {
             Ok(c) => Arc::new(c),
             Err(e) => {
                 eprintln!("planeter: cannot initialise the change records: {e}");
@@ -317,7 +317,7 @@ async fn main() {
     // directory, a grant and a lease record, and all of it is removed (and logged) before any of it is looked at.
     let (creation_runtime, import_bound, creation_cfg) = {
         let stage_store: Arc<dyn planeter_store::StageStore> =
-            match planeter_store::SqliteStageStore::new(db.clone()) {
+            match planeter_store_sqlite::SqliteStageStore::new(db.clone()) {
                 Ok(s) => Arc::new(s),
                 Err(e) => {
                     eprintln!("planeter: cannot initialise the stage records: {e}");
@@ -447,7 +447,7 @@ async fn main() {
             None
         }
         Some(spool) => {
-            let revisions = match planeter_store::SqliteRevisions::new(db.clone()) {
+            let revisions = match planeter_store_sqlite::SqliteRevisions::new(db.clone()) {
                 Ok(r) => Arc::new(r),
                 Err(e) => {
                     eprintln!("planeter: cannot initialise the revision counters: {e}");
@@ -496,7 +496,7 @@ async fn main() {
                 }
                 Some(artifacts) => {
                     let changes: Arc<dyn planeter_store::ChangeStore> =
-                        match planeter_store::SqliteChangeStore::new(db.clone()) {
+                        match planeter_store_sqlite::SqliteChangeStore::new(db.clone()) {
                             Ok(c) => Arc::new(c),
                             Err(e) => {
                                 eprintln!("planeter: cannot initialise the change records: {e}");
@@ -536,7 +536,7 @@ async fn main() {
                     propose_cost = Some((pcfg.max_artifact_bytes, pcfg.max_objects));
                     // Recovery (RFC 004 part 4): the records of its runs, and the procedure itself.
                     let recoveries: Arc<dyn planeter_store::RecoveryStore> =
-                        match planeter_store::SqliteRecoveries::new(db.clone()) {
+                        match planeter_store_sqlite::SqliteRecoveries::new(db.clone()) {
                             Ok(r) => Arc::new(r),
                             Err(e) => {
                                 eprintln!("planeter: cannot initialise the recovery records: {e}");
@@ -642,7 +642,7 @@ async fn main() {
                     // RFC 005 part 6: comments and decisions, over the same database. The limits are per principal
                     // per proposal per hour and are computed from the records.
                     let review_store: Arc<dyn planeter_store::ReviewStore> =
-                        match planeter_store::SqliteReviewStore::new(db.clone()) {
+                        match planeter_store_sqlite::SqliteReviewStore::new(db.clone()) {
                             Ok(r) => Arc::new(r),
                             Err(e) => {
                                 eprintln!("planeter: cannot initialise the review records: {e}");
@@ -685,7 +685,7 @@ async fn main() {
                     // RFC 008: landing by delivery, on exactly when proposals are (it re-accepts their retained files). A server that
                     // was killed in the middle of one comes back with it finished (or its stage discarded) before the first request.
                     let delivery_store: Arc<dyn planeter_store::DeliveryStore> =
-                        match planeter_store::SqliteDeliveryStore::new(db.clone()) {
+                        match planeter_store_sqlite::SqliteDeliveryStore::new(db.clone()) {
                             Ok(d) => Arc::new(d),
                             Err(e) => {
                                 eprintln!("planeter: cannot initialise the delivery records: {e}");

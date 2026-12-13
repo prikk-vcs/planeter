@@ -24,7 +24,7 @@ use planeter_auth::{
     DisplayNameError, EventBy, RepoRole, check_display_name,
 };
 use planeter_core::creation::{HandleError, check_new_handle};
-use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{SqliteAccountEventStore, SqliteAccountOps};
 use planeter_web::account_words::{state_word, yes_no};
 use planeter_web::catalog::{Key, T};

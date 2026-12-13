@@ -4,9 +4,9 @@
 
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, InMemoryChangeStore,
-    IntentState, RepoId, RevisionRecord, SqliteChangeStore, SqliteDb, StoreError, pack_ids,
-    unpack_ids,
+    IntentState, RepoId, RevisionRecord, StoreError, pack_ids, unpack_ids,
 };
+use planeter_store_sqlite::{SqliteChangeStore, SqliteDb};
 
 /// The clock of the usage tests.
 const NOW: u64 = 500;

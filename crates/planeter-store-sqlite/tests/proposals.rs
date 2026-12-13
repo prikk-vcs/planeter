@@ -3,9 +3,10 @@
 //! of the two words is refused rather than defaulted.
 
 use planeter_store::{
-    Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, SqliteDb,
-    SqliteRepositoryStore, StoreError, UnknownProposalPolicy, Visibility,
+    Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, StoreError,
+    UnknownProposalPolicy, Visibility,
 };
+use planeter_store_sqlite::{SqliteDb, SqliteRepositoryStore};
 use std::path::PathBuf;
 
 fn record(id: &str, owner: Owner, name: &str) -> RepositoryRecord {

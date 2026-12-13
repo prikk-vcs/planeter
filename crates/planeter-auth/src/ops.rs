@@ -4,12 +4,12 @@
 //! name, the password rule's hash, the token rules, the time) and then calls one method of [`AccountOps`] for the act that needs the data.
 //! Each method is **one whole operation**: the engine runs it in one transaction (`BEGIN IMMEDIATE`), writes its event in that same
 //! transaction, and answers what the act did. A refusal is a closed [`AccountRefusal`] that changed nothing; the service maps it to the
-//! same [`AccountError`](crate::AccountError) it always had.
+//! same [`AccountError`] it always had.
 //!
 //! **What an operation takes is what the service computed before the transaction** (a hash made while no lock is held, the
 //! case-folded key, the escaped reason, the time as the database stores it), and **what it returns is what the transaction did**
 //! (how many sign-ins ended, the display name that was shown back, the token's id). The events are built by the engine inside the
-//! transaction from what it read or did, with the same pure helpers as before ([`AccountEvent`], [`EventDetail`], [`crate::text`]):
+//! transaction from what it read or did, with the same pure helpers as before ([`AccountEvent`], [`EventDetail`](crate::events::EventDetail), [`crate::text`]):
 //! **no function of the service runs inside a transaction.**
 //!
 //! The names follow §2.5 of the RFC where an operation matches one of its catalogue; the contracts (what a retry does, what a race

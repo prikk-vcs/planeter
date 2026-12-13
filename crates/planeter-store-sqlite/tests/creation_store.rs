@@ -8,8 +8,10 @@ use std::sync::Arc;
 use planeter_store::{
     ClaimError, InMemoryMembershipStore, InMemoryRepositoryStore, InMemoryStageStore,
     MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, Role,
-    SqliteDb, SqliteMembershipStore, SqliteRepositoryStore, SqliteStageStore, StageLimits,
-    StageRecord, StageRefusal, StageState, StageStore, StoreError, UserId, Visibility,
+    StageLimits, StageRecord, StageRefusal, StageState, StageStore, StoreError, UserId, Visibility,
+};
+use planeter_store_sqlite::{
+    SqliteDb, SqliteMembershipStore, SqliteRepositoryStore, SqliteStageStore,
 };
 
 fn record(id: &str, owner: Owner, name: &str) -> RepositoryRecord {

@@ -12,7 +12,7 @@ use planeter_auth::{
     EventBy, EventDetail, RepoRole, Sha256TokenHasher, TokenHasher, TokenSpec,
 };
 use planeter_core::ScopeAccess;
-use planeter_store::SqliteDb;
+use planeter_store_sqlite::SqliteDb;
 use planeter_store_sqlite::{
     SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore, SqliteCredentialStore,
 };
