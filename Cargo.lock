@@ -1040,6 +1040,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "planeter-store-sqlite"
+version = "0.12.2"
+dependencies = [
+ "planeter-auth",
+ "planeter-core",
+ "planeter-store",
+ "rusqlite",
+]
+
+[[package]]
 name = "planeter-transport"
 version = "0.12.2"
 dependencies = [

@@ -5,6 +5,7 @@ members = [
     "crates/planeter-store",
     "crates/planeter-core",
     "crates/planeter-auth",
+    "crates/planeter-store-sqlite",
     "crates/planeter-web",
     "crates/planeter-transport",
     "crates/planeter-ci",
@@ -45,6 +46,7 @@ planeter-i18n = { path = "crates/planeter-i18n", version = "0.12.2" }
 planeter-prikk = { path = "crates/planeter-prikk", version = "0.12.2" }
 planeter-registry = { path = "crates/planeter-registry", version = "0.12.2" }
 planeter-store = { path = "crates/planeter-store", version = "0.12.2" }
+planeter-store-sqlite = { path = "crates/planeter-store-sqlite", version = "0.12.2" }
 planeter-transport = { path = "crates/planeter-transport", version = "0.12.2" }
 planeter-web = { path = "crates/planeter-web", version = "0.12.2" }
 

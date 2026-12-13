@@ -1,0 +1,17 @@
+[package]
+name = "planeter-store-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+description = "planeter's SQLite storage engine: every statement, schema step and pragma behind the store and account interfaces; the one crate that names the SQLite driver (RFC 016)."
+
+[dependencies]
+planeter-store = { workspace = true }
+planeter-core = { workspace = true }
+planeter-auth = { workspace = true }
+# Bundled SQLite (the root's [workspace.dependencies]): the one crate of the workspace that names it (RFC 016 D-2; `tools/boundary-check`).
+rusqlite = { workspace = true }

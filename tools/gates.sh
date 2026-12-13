@@ -33,7 +33,7 @@
 #            sets); **the shared target is for this script's own fresh worktrees only** (see below). **A review's green is not a release's evidence.**
 #   release  a release candidate and the tag commit: **a clean worktree and an empty target, always** (a `CARGO_TARGET_DIR` in the
 #            environment is refused), fmt, floor, pin, clippy, the test build, the workspace tests with prikk three times and once without it,
-#            deny, audit (fresh database), ENF-2, doc, the 1.89.0 check, the publish dry run (its own target), **`package-keys`** (no file of any of the eleven packages is named like a
+#            deny, audit (fresh database), ENF-2, doc, the 1.89.0 check, the publish dry run (its own target), **`package-keys`** (no file of any of the twelve packages is named like a
 #            private key or holds one: `cargo package --list` of each), the check of **the sheet the owner
 #            reads**, which `--sheet` must name (a release is not tagged on a sheet nobody named: without it the script says so and starts
 #            nothing), and CI read as in the review tier; everything it made is removed at the end, the target included.

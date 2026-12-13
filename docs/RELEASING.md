@@ -1,7 +1,7 @@
 # Releasing planeter
 
 planeter releases an **application**: a bare version tag → `release.yml` → attested binaries + a
-container image → a GitHub release. The `planeter-*` crates (nine until 0.4.0; `planeter-client` joined in 0.5.0, ten; `planeter-i18n` joined after it, eleven) are **also** published to crates.io
+container image → a GitHub release. The `planeter-*` crates (nine until 0.4.0; `planeter-client` joined in 0.5.0, ten; `planeter-i18n` joined after it, eleven; `planeter-store-sqlite`, the storage engine of RFC 016, joined in 0.13.0, twelve) are **also** published to crates.io
 after the release run is green, as an install path (`cargo install planeter`); `planeter-runner` is not
 published until M4. **Tagging and publishing are owner-authorized.**
 
@@ -44,7 +44,7 @@ published until M4. **Tagging and publishing are owner-authorized.**
    * **docs** (`tools/gates.sh --tier docs --base EVIDENCE`; for a diff of documents only, on the evidence of a commit whose release tier is green and verified): it **refuses**, saying why and starting nothing, unless `git diff --name-only EVIDENCE..COMMIT` names only files under `docs/` and `rfcs/` and the root `CHANGELOG.md`, `README.md` and `ROADMAP.md` (and unless EVIDENCE is an ancestor of COMMIT); it reads CI for the commit, and runs fmt, floor-check, pin-check, deny, audit, doc, the sheet step, `package-keys` and **the test binaries that read those files** (derived: test sources that open a path under `docs/` or `rfcs/`, or the CHANGELOG, README or ROADMAP). **It is not a release tier and says so**: a tag commit may use it only when its diff from the evidence commit is documents only; one Rust file in the diff and it refuses and the release tier is run.
    * **release** (a release candidate and the tag commit): a **clean worktree and an empty target, always** (a shared target is refused), the
      pinned compiler **and** the 1.89.0 check, fmt, floor, pin, clippy, the test build, the workspace tests with prikk **three times in a row** and
-     once without it, deny, audit, ENF-2, doc, the publish dry run, **`package-keys`** (for each of the eleven published crates, `cargo package --list`: the step fails if a listed file is named `*.pem`, `*.key`, `*.seed` or `*.p12` or holds `PRIVATE KEY-----`; a crate is never taken back from crates.io, so a private key, however throw-away, must not be in one; the two Rust files that held a test key as a string in earlier releases read it from a fixture the package leaves out since IS-76, so the step has no file it names and says every time, and any file fails it; a person still reads the package lists by eye, the step catches the one class that must never ship; **the file is `tools/package-keys/check.sh`, and CI's `build` job and the review and docs tiers run it too** since 0.12.0, whose release tier was the first to find a key in a package (`planeter-web`'s `tests/way_back.rs`) and was run twice because of it), the check of **the sheet the owner reads**, which `--sheet FILE` must name (the script
+     once without it, deny, audit, ENF-2, doc, the publish dry run, **`package-keys`** (for each of the twelve published crates since 0.13.0, eleven before, `cargo package --list`: the step fails if a listed file is named `*.pem`, `*.key`, `*.seed` or `*.p12` or holds `PRIVATE KEY-----`; a crate is never taken back from crates.io, so a private key, however throw-away, must not be in one; the two Rust files that held a test key as a string in earlier releases read it from a fixture the package leaves out since IS-76, so the step has no file it names and says every time, and any file fails it; a person still reads the package lists by eye, the step catches the one class that must never ship; **the file is `tools/package-keys/check.sh`, and CI's `build` job and the review and docs tiers run it too** since 0.12.0, whose release tier was the first to find a key in a package (`planeter-web`'s `tests/way_back.rs`) and was run twice because of it), the check of **the sheet the owner reads**, which `--sheet FILE` must name (the script
      refuses to start without it), and CI read as in the review tier; it removes everything it
      made, the 20 GiB included. A release candidate is built clean because the claim "this commit builds from nothing" can only be shown by an
      empty directory. **The publish dry run is also a job of CI, by dispatch** (`gh workflow run ci.yml` from `main`; job `publish-dry-run`, which runs on a dispatch only), for when the development machine cannot run it.
@@ -532,14 +532,14 @@ crates.io requires every intra-workspace dependency to carry a version, and reje
 dependencies are not yet published — so publish in dependency order, each with the workspace version:
 
 ```sh
-for c in planeter-i18n planeter-prikk planeter-store planeter-core planeter-auth planeter-ci planeter-registry \
+for c in planeter-i18n planeter-prikk planeter-store planeter-core planeter-auth planeter-store-sqlite planeter-ci planeter-registry \
          planeter-transport planeter-web planeter \
          planeter-client; do
   cargo publish -p "$c" --locked
 done
 ```
 
-That is the order cargo itself computes (**`planeter-i18n`, the shared language registry, comes first: `planeter-web` and `planeter-client` depend on it** — eleven crates from the release after 0.5.0, which had ten; `planeter-web` depends on `planeter-transport`, so transport comes first; `planeter-client` depends only on `planeter-i18n`; it is last here so a failure leaves the server's crates complete). **Before the first
+That is the order cargo itself computes (**`planeter-store-sqlite`, the SQLite storage engine, joined in 0.13.0 and comes after `planeter-auth`: it lists `planeter-store`, `planeter-core` and `planeter-auth`, and only `planeter` lists it; twelve crates from then**; **`planeter-i18n`, the shared language registry, comes first: `planeter-web` and `planeter-client` depend on it** — eleven crates from the release after 0.5.0, which had ten; `planeter-web` depends on `planeter-transport`, so transport comes first; `planeter-client` depends only on `planeter-i18n`; it is last here so a failure leaves the server's crates complete). **Before the first
 real publish, dry-run the whole set at once:** `cargo publish --workspace --exclude planeter-runner --dry-run --locked` packages every crate,
 builds each from its package against the others' packages, and uploads nothing (cargo 1.90 or later; it replaces dry-running only the leaves, which
 was all that could be done when a crate's internal dependencies were unpublished). `planeter-runner` stays unpublished (`publish = false`).

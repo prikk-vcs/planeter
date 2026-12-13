@@ -161,7 +161,7 @@ jobs:
           retention-days: 30
 
   publish-dry-run:
-    # The release publishes eleven crates in order and a crate is never taken back, so a package that does not build from its own files would
+    # The release publishes twelve crates in order and a crate is never taken back, so a package that does not build from its own files would
     # leave a half release. By dispatch only: it compiles every crate again from its package. It publishes nothing (`--dry-run`) and holds no
     # registry token. The command is the release tier's (`tools/gates.sh`, step `publish-dry-run`).
     if: github.event_name == 'workflow_dispatch'
@@ -178,7 +178,7 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Publish dry run (the eleven crates, each built from its package; nothing is published)
+      - name: Publish dry run (the twelve crates, each built from its package; nothing is published)
         run: cargo publish --workspace --exclude planeter-runner --dry-run --locked
 
   msrv:

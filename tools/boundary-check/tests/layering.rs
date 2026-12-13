@@ -12,6 +12,7 @@ const LOWER_CORE: &[&str] = &[
     "planeter-store",
     "planeter-core",
     "planeter-auth",
+    "planeter-store-sqlite",
 ];
 
 /// Upper (surface) crates: allowed to depend downward, never depended on by lower/core.
@@ -583,7 +584,8 @@ fn manifest_of(root: &Path, dir: &str, name: &str) -> String {
 }
 
 #[test]
-fn the_engine_depends_on_planeter_store_and_on_no_other_workspace_crate() {
+fn the_engine_depends_on_the_store_the_core_and_auth_and_on_no_other_workspace_crate() {
+    // RFC 016 Correction 1 to Amendment 1: the account records and interfaces stay in `planeter-auth`, so the engine implements them there.
     let root = workspace_root();
     let manifest = manifest_of(&root, "crates", ENGINE);
     let workspace: Vec<String> = declared_deps(&manifest)
@@ -592,8 +594,8 @@ fn the_engine_depends_on_planeter_store_and_on_no_other_workspace_crate() {
         .collect();
     assert_eq!(
         workspace,
-        ["planeter-store"],
-        "`{ENGINE}` may depend on `planeter-store` and on no other workspace crate (RFC 016 Amendment 1 §4): {workspace:?}"
+        ["planeter-auth", "planeter-core", "planeter-store"],
+        "`{ENGINE}` may depend on `planeter-store`, `planeter-core` and `planeter-auth` and on no other workspace crate (RFC 016 Correction 1): {workspace:?}"
     );
 }
 
@@ -636,9 +638,17 @@ fn the_store_and_the_auth_crate_do_not_list_the_driver() {
 }
 
 #[test]
-fn the_engine_joins_the_lower_crates() {
+fn the_engine_joins_the_lower_crates_and_no_lower_crate_lists_it() {
     assert!(
         LOWER_CORE.contains(&ENGINE),
         "`{ENGINE}` must be among the lower crates: none of them may depend on an upper crate"
     );
+    let root = workspace_root();
+    for name in LOWER_CORE {
+        let manifest = manifest_of(&root, "crates", name);
+        assert!(
+            !declares_dep_on(&manifest, ENGINE),
+            "`{name}` lists `{ENGINE}` (in any dependency table): the engine is above every crate it implements; its tests live in it"
+        );
+    }
 }

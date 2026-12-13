@@ -330,7 +330,7 @@ check "...and it left nothing behind" "$start" "$(state)"
 # --- package-keys (release tier): no file of a package is named like a private key or holds one. A fake `cargo package --list` and a fake crates tree.
 pk="$tmp/pk"
 mkdir -p "$pk/bin" "$pk/root/crates" "$pk/lists"
-for c in planeter-i18n planeter-prikk planeter-store planeter-core planeter-auth planeter-ci planeter-registry planeter-transport planeter-web planeter planeter-client; do
+for c in planeter-i18n planeter-prikk planeter-store planeter-core planeter-auth planeter-store-sqlite planeter-ci planeter-registry planeter-transport planeter-web planeter planeter-client; do
   mkdir -p "$pk/root/crates/$c/src" "$pk/root/crates/$c/tests"
   echo "fn main() {}" > "$pk/root/crates/$c/src/lib.rs"
   printf 'src/lib.rs\n' > "$pk/lists/$c"
