@@ -53,7 +53,7 @@ artifact) are accepted by the prikk owner, so 008 is gated on RFC 154 shipping; 
 | 012 | [Web UI foundations: language, plain words, accessibility and inclusion](accepted/012-web-ui-foundations.md) | T14, before RFC 005's UI | **accepted** (2026-10-20) |
 | 013 | [Maintainer keys after creation: adding, rotating by addition](accepted/013-maintainer-keys.md) | B1 (trust) | **accepted** (2026-11-22; D-3 has a decision gate on prikk's 0.59.0 design and is not to be built) |
 | 014 | [Accounts and sign-in: who a person is, how they prove it, what they can manage themselves](accepted/014-accounts-and-sign-in.md) | B1 (identity) | **accepted** (2026-11-25; three steps, 0.10.0–0.12.0; step 1 first) |
-| 016 | [Storage: one interface of whole operations, and more than one database behind it](accepted/016-storage.md) | B1 (operations) | **accepted** (2026-12-04; **Amendment 1 proposed 2026-12-13**: [`proposed/016-storage-amendment-1.md`](proposed/016-storage-amendment-1.md), for the owner's acceptance; stage 1 then stage 2, PostgreSQL, before RFC 014 step 3; 015 is kept for organizations) |
+| 016 | [Storage: one interface of whole operations, and more than one database behind it](accepted/016-storage.md) | B1 (operations) | **accepted** (2026-12-04; **Amendment 1 accepted 2026-12-13** (in the file; stage 1 as it will be built); stage 1 then stage 2, PostgreSQL, before RFC 014 step 3; 015 is kept for organizations) |
 
 ## Current state
 
