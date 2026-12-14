@@ -99,7 +99,7 @@ request that breaks the base and the quota gets the base's.
 ## The life of an intent
 
 ```
-                 open_or_resume_intent                                  complete_intent_with_revision
+                 open_or_resume_intent                                           record_revision
    (none) ───────────────────────────────▶ open ───── exit 0, derived, recorded ──────────────▶ complete
                                               │  ▲                                                (revision_id)
                     prikk refused,            │  │ the same artifact sent again
@@ -116,6 +116,7 @@ request that breaks the base and the quota gets the base's.
   (an accepted patch cannot be removed), leaves the intent **open** and the repository **not** flagged: a corrected re-send derives
   from the first attempt's list and records one revision.
 * An accept that **added nothing** (`no_new_content`) closes the intent and records nothing.
+* **A proposal closed (or landed) while a push to it is being accepted** is never given a revision after that. The proposal is read again under the write lease, before the accept starts (a closed one is `422 proposal_not_open` at once, and nothing reaches prikk); and the record that follows the accept checks it in the same transaction that writes the revision (`record_revision` is `ProposalNotOpen`), so a close that comes in between wins: the intent is **abandoned**, the repository is **not** flagged, the artifact is kept under the usual retention, and the pusher is told `422 proposal_not_open`. What prikk accepted stays pending in the repository (an accepted patch cannot be removed), named by no revision, exactly as after an incomplete accept whose intent was given up. The number of a revision is given by the record, not worked out before the accept.
 * **A killed or failed accept leaves unreached patch and blob objects, no pending prefix.** Since prikk 0.56.0 the claims are written last and `sync pending` lists a patch only once a claim names it, so a partly done accept shows nothing there. What it leaves is content nothing reaches (`PRIKK-DOCTOR-UNREACHED-CONTENT`, an `info` finding; `verify`'s `unreached_objects`): harmless, `doctor` reports no error, recovery counts it as clean, and a resend completes and records exactly one revision.
 * **Refused or incomplete?** An accept that exits 1 (not a lock conflict) is *refused* only on positive evidence that it changed nothing: the pending set is as it was **and** the *store signature* (the sorted `(path, size, mtime in ns)` of every regular file under `.prikk`, leaving out `*.lock`, taken under the same lease before the accept) is as it was. Anything else, or a signature that cannot be read, is *incomplete* (flag set, intent kept, artifact kept, recovery applies).
 * The flag `needs_recovery` is set by anything that may have changed the repository without a record: killed, past its deadline,
