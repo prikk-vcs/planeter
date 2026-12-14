@@ -51,23 +51,16 @@ fn a_creating_repository_is_invisible_to_every_read() {
             s.resolve(&alice, "app").unwrap().is_none(),
             "{which}: resolve"
         );
-        assert!(
-            s.list_by_owner(&alice).unwrap().is_empty(),
-            "{which}: list_by_owner"
+        assert_eq!(
+            s.count_owned(&alice).unwrap(),
+            1,
+            "{which}: count_owned holds the place"
         );
         assert_eq!(s.creating().unwrap().len(), 1, "{which}: creating lists it");
         assert_eq!(
             s.known_ids().unwrap(),
             vec![RepoId::new("r1")],
             "{which}: known_ids"
-        );
-        // It cannot be renamed while it is being created.
-        assert!(
-            matches!(
-                s.rename(&RepoId::new("r1"), alice.clone(), "other".into()),
-                Err(StoreError::NotFound)
-            ),
-            "{which}: rename"
         );
     }
 }
@@ -102,7 +95,7 @@ fn a_reservation_holds_the_name_and_ready_makes_the_repository_visible() {
             Some(RepoId::new("r1")),
             "{which}"
         );
-        assert_eq!(s.list_by_owner(&alice).unwrap().len(), 1, "{which}");
+        assert_eq!(s.count_owned(&alice).unwrap(), 1, "{which}");
         assert!(
             s.creating().unwrap().is_empty(),
             "{which}: nothing left creating"
@@ -167,12 +160,6 @@ fn count_owned_counts_ready_and_creating_and_only_the_owners() {
             s.count_owned(&Owner::Org("alice".into())).unwrap(),
             0,
             "{which}"
-        );
-        // Another owner's listing never shows these.
-        assert_eq!(
-            s.list_by_owner(&alice).unwrap().len(),
-            1,
-            "{which}: only the ready one"
         );
     }
 }

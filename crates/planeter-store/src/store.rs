@@ -5,7 +5,7 @@
 use std::fmt;
 
 use crate::key_events::KeyEvent;
-use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord};
+use crate::model::{Owner, RepoId, RepositoryRecord};
 
 /// The answer of [`RepositoryStore::reserve`]: **one flat enum** (RFC 016 Amendment 1 R-1). Of racing callers the loser of a name, of an id or of
 /// the owner's last place is told so by one of these, never by a backend failure.
@@ -124,28 +124,13 @@ pub trait RepositoryStore: Send + Sync {
     /// Resolve an `owner/name` (the URL identity) to a repository id.
     fn resolve(&self, owner: &Owner, name: &str) -> Result<Option<RepoId>>;
 
-    /// Rename and/or transfer a repository: change its `owner`/`name` while leaving `repo_id` and `path`
-    /// **unchanged** (no bytes move — RFC 001 D-5). Fails [`StoreError::NotFound`] if the id is unknown,
-    /// or [`StoreError::Conflict`] if the target `owner/name` is taken.
-    fn rename(&self, repo_id: &RepoId, new_owner: Owner, new_name: String) -> Result<()>;
-
-    /// Record (or update) the prikk on-disk format version this repo is hosted in (RFC 009).
-    fn set_prikk_format_version(&self, repo_id: &RepoId, version: String) -> Result<()>;
-
-    /// Set who may propose a change to this repository (RFC 005 D-9). Fails [`StoreError::NotFound`] if the id
-    /// is unknown.
-    fn set_proposals(&self, repo_id: &RepoId, policy: ProposalPolicy) -> Result<()>;
-
     /// Remove a record in either state (the caller removes the on-disk repository separately — **first**, so that a
     /// record never outlives its directory's absence while a directory outlives its record).
     fn delete(&self, repo_id: &RepoId) -> Result<()>;
 
-    /// All **ready** records owned by `owner`, in name order.
-    fn list_by_owner(&self, owner: &Owner) -> Result<Vec<RepositoryRecord>>;
-
     /// Reserve a name for a repository that is being created (RFC 004 part 7, T1): the record is stored in the state
-    /// `creating`. A `creating` repository is **invisible**: [`RepositoryStore::get`], [`RepositoryStore::resolve`] and
-    /// [`RepositoryStore::list_by_owner`] answer exactly as for an absent one, so no gate, route or listing can reach it.
+    /// `creating`. A `creating` repository is **invisible**: [`RepositoryStore::get`] and [`RepositoryStore::resolve`]
+    /// answer exactly as for an absent one, so no gate, route or listing can reach it.
     /// The name is taken from this moment (a second reservation or a [`RepositoryStore::create`] of the same
     /// `owner/name` is [`Reservation::NameTaken`], or fails [`StoreError::Conflict`] for `create`), checked before any byte of the repository is
     /// written.

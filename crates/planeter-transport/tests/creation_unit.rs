@@ -53,20 +53,8 @@ impl RepositoryStore for Repos {
     fn resolve(&self, o: &Owner, n: &str) -> Result<Option<RepoId>, StoreError> {
         self.inner.resolve(o, n)
     }
-    fn rename(&self, id: &RepoId, o: Owner, n: String) -> Result<(), StoreError> {
-        self.inner.rename(id, o, n)
-    }
-    fn set_prikk_format_version(&self, id: &RepoId, v: String) -> Result<(), StoreError> {
-        self.inner.set_prikk_format_version(id, v)
-    }
-    fn set_proposals(&self, id: &RepoId, p: ProposalPolicy) -> Result<(), StoreError> {
-        self.inner.set_proposals(id, p)
-    }
     fn delete(&self, id: &RepoId) -> Result<(), StoreError> {
         self.inner.delete(id)
-    }
-    fn list_by_owner(&self, o: &Owner) -> Result<Vec<RepositoryRecord>, StoreError> {
-        self.inner.list_by_owner(o)
     }
     fn reserve(
         &self,

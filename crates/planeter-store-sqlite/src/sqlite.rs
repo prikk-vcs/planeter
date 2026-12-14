@@ -452,70 +452,6 @@ impl RepositoryStore for SqliteRepositoryStore {
         Ok(id.map(RepoId::new))
     }
 
-    fn rename(&self, repo_id: &RepoId, new_owner: Owner, new_name: String) -> Result<()> {
-        let conn = self.db.lock()?;
-        let (kind, handle) = owner_parts(&new_owner);
-        let exists: Option<String> = conn
-            .query_row(
-                "SELECT repo_id FROM repositories WHERE repo_id = ?1 AND state = 'ready'",
-                params![repo_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(backend)?;
-        if exists.is_none() {
-            return Err(StoreError::NotFound);
-        }
-        let taken: Option<String> = conn
-            .query_row(
-                "SELECT repo_id FROM repositories WHERE owner_kind = ?1 AND owner = ?2 AND name = ?3",
-                params![kind, handle, new_name],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(backend)?;
-        if taken.is_some_and(|t| t != repo_id.as_str()) {
-            return Err(StoreError::Conflict(Rule::RepositoryName));
-        }
-        // repo_id and path are intentionally left unchanged (RFC 001 D-5).
-        conn.execute(
-            "UPDATE repositories SET owner_kind = ?1, owner = ?2, name = ?3 WHERE repo_id = ?4",
-            params![kind, handle, new_name, repo_id.as_str()],
-        )
-        .map_err(backend)?;
-        Ok(())
-    }
-
-    fn set_prikk_format_version(&self, repo_id: &RepoId, version: String) -> Result<()> {
-        let conn = self.db.lock()?;
-        let n = conn
-            .execute(
-                "UPDATE repositories SET prikk_format_version = ?1 WHERE repo_id = ?2",
-                params![version, repo_id.as_str()],
-            )
-            .map_err(backend)?;
-        if n == 0 {
-            Err(StoreError::NotFound)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn set_proposals(&self, repo_id: &RepoId, policy: ProposalPolicy) -> Result<()> {
-        let conn = self.db.lock()?;
-        let n = conn
-            .execute(
-                "UPDATE repositories SET proposals = ?1 WHERE repo_id = ?2",
-                params![policy.as_str(), repo_id.as_str()],
-            )
-            .map_err(backend)?;
-        if n == 0 {
-            Err(StoreError::NotFound)
-        } else {
-            Ok(())
-        }
-    }
-
     fn delete(&self, repo_id: &RepoId) -> Result<()> {
         let conn = self.db.lock()?;
         let n = conn
@@ -529,24 +465,6 @@ impl RepositoryStore for SqliteRepositoryStore {
         } else {
             Ok(())
         }
-    }
-
-    fn list_by_owner(&self, owner: &Owner) -> Result<Vec<RepositoryRecord>> {
-        let conn = self.db.lock()?;
-        let (kind, handle) = owner_parts(owner);
-        let mut stmt = conn
-            .prepare(&format!(
-                "{SELECT_REPO} WHERE owner_kind = ?1 AND owner = ?2 AND {READY} ORDER BY name"
-            ))
-            .map_err(backend)?;
-        let rows = stmt
-            .query_map(params![kind, handle], Self::row_to_record)
-            .map_err(backend)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(Self::decode(row.map_err(backend)?)?);
-        }
-        Ok(out)
     }
 
     fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
@@ -823,48 +741,9 @@ mod tests {
             s.create(record("r1", Owner::User("bob".into()), "other")),
             Err(StoreError::Conflict(_))
         ));
-        // Rename/transfer keeps id + path (D-5).
-        let before = s.get(&RepoId::new("r1")).unwrap().unwrap();
-        s.rename(&RepoId::new("r1"), Owner::Org("acme".into()), "core".into())
-            .unwrap();
-        let after = s.get(&RepoId::new("r1")).unwrap().unwrap();
-        assert_eq!(after.repo_id, before.repo_id);
-        assert_eq!(after.path, before.path);
-        assert_eq!(after.owner, Owner::Org("acme".into()));
-        assert!(
-            s.resolve(&Owner::User("alice".into()), "app")
-                .unwrap()
-                .is_none()
-        );
-        // Rename into a taken name conflicts.
-        s.create(record("r3", Owner::Org("acme".into()), "lib"))
-            .unwrap();
-        assert!(matches!(
-            s.rename(&RepoId::new("r3"), Owner::Org("acme".into()), "core".into()),
-            Err(StoreError::Conflict(_))
-        ));
-        // Format version, list, delete, NotFound.
-        s.set_prikk_format_version(&RepoId::new("r1"), "7".into())
-            .unwrap();
-        assert_eq!(
-            s.get(&RepoId::new("r1"))
-                .unwrap()
-                .unwrap()
-                .prikk_format_version
-                .as_deref(),
-            Some("7")
-        );
-        assert_eq!(
-            s.list_by_owner(&Owner::Org("acme".into())).unwrap().len(),
-            2
-        );
         s.delete(&RepoId::new("r1")).unwrap();
         assert!(matches!(
             s.delete(&RepoId::new("r1")),
-            Err(StoreError::NotFound)
-        ));
-        assert!(matches!(
-            s.set_prikk_format_version(&RepoId::new("ghost"), "7".into()),
             Err(StoreError::NotFound)
         ));
     }

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use planeter_core::HostingService;
 use planeter_store::{
     Advance, ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, Owner,
-    ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, StageLimits, Start, StoreError,
+    RepoId, RepositoryRecord, RepositoryStore, StageLimits, Start, StoreError,
 };
 use planeter_transport::delivery::{DeliveryConfig, DeliveryError, DeliveryService};
 use world::*;
@@ -262,19 +262,7 @@ impl RepositoryStore for Unreadable {
     fn resolve(&self, _: &Owner, _: &str) -> StoreResult<Option<RepoId>> {
         down()
     }
-    fn rename(&self, _: &RepoId, _: Owner, _: String) -> StoreResult<()> {
-        down()
-    }
-    fn set_prikk_format_version(&self, _: &RepoId, _: String) -> StoreResult<()> {
-        down()
-    }
-    fn set_proposals(&self, _: &RepoId, _: ProposalPolicy) -> StoreResult<()> {
-        down()
-    }
     fn delete(&self, _: &RepoId) -> StoreResult<()> {
-        down()
-    }
-    fn list_by_owner(&self, _: &Owner) -> StoreResult<Vec<RepositoryRecord>> {
         down()
     }
     fn reserve(

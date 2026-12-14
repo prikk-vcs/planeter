@@ -58,7 +58,7 @@ fn the_proposals_parser_accepts_the_two_words_and_refuses_everything_else() {
 }
 
 #[test]
-fn the_proposals_setting_defaults_to_members_is_settable_and_survives_reopen() {
+fn the_proposals_setting_defaults_to_members_is_stored_and_survives_reopen() {
     let dir = std::env::temp_dir().join(format!("planeter-proposals-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -71,12 +71,10 @@ fn the_proposals_setting_defaults_to_members_is_settable_and_survives_reopen() {
             s.get(&RepoId::new("r1")).unwrap().unwrap().proposals,
             ProposalPolicy::Members
         );
-        s.set_proposals(&RepoId::new("r1"), ProposalPolicy::AnyAuthenticated)
-            .unwrap();
-        assert!(matches!(
-            s.set_proposals(&RepoId::new("nope"), ProposalPolicy::Members),
-            Err(StoreError::NotFound)
-        ));
+        s.delete(&RepoId::new("r1")).unwrap();
+        let mut open = record("r1", Owner::User("alice".into()), "app");
+        open.proposals = ProposalPolicy::AnyAuthenticated;
+        s.create(open).unwrap();
     }
     let s = SqliteRepositoryStore::new(SqliteDb::open(&path).unwrap());
     assert_eq!(

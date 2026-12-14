@@ -1781,7 +1781,7 @@ pub fn a_recovery_run_is_read_as_one_snapshot(world: &dyn World, race: Race) {
 
 /// **The orders** (R-2, T2.10). Records go in in an order that is not the documented one; every listing that has an order comes back in it:
 /// stages (`expired`, `all`: stage id), deliveries (`non_final`: created, then id; `all`: id), repositories (`creating`, `known_ids`: repository
-/// id; `list_by_owner`: name), key events (recorded, key id), recovery runs (`recent`: newest first, steps by number).
+/// id), key events (recorded, key id), recovery runs (`recent`: newest first, steps by number).
 pub fn listings_come_in_their_documented_order(world: &dyn World) {
     let h = world.fresh(1);
     let h = &h[0];
@@ -1854,11 +1854,6 @@ pub fn listings_come_in_their_documented_order(world: &dyn World) {
     for id in ["c", "a", "b"] {
         h.repositories.mark_ready(&RepoId::new(id), &[]).unwrap();
     }
-    assert_eq!(
-        rids(h.repositories.list_by_owner(&owner).unwrap()),
-        ["b", "a", "c"],
-        "repositories: list_by_owner (alpha, mid, zeta)"
-    );
 
     let r = RepoId::new("a");
     for (n, (tag, at)) in [("k2", 30), ("k1", 20), ("k3", 20)].into_iter().enumerate() {

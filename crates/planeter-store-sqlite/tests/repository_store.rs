@@ -51,60 +51,12 @@ fn duplicate_owner_name_conflicts() {
 }
 
 #[test]
-fn rename_and_transfer_keep_repo_id_and_path() {
+fn the_format_version_is_kept_and_delete_removes_the_record() {
     let s = store();
-    s.create(record("r1", Owner::User("alice".into()), "app"))
-        .unwrap();
-    let before = s.get(&RepoId::new("r1")).unwrap().unwrap();
-
-    // rename + transfer to an org
-    s.rename(&RepoId::new("r1"), Owner::Org("acme".into()), "core".into())
-        .unwrap();
-    let after = s.get(&RepoId::new("r1")).unwrap().unwrap();
-
-    assert_eq!(after.repo_id, before.repo_id); // id unchanged
-    assert_eq!(after.path, before.path); // no bytes move
-    assert_eq!(after.owner, Owner::Org("acme".into()));
-    assert_eq!(after.name, "core");
-
-    // old owner/name no longer resolves; the new one does
-    assert!(
-        s.resolve(&Owner::User("alice".into()), "app")
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        s.resolve(&Owner::Org("acme".into()), "core").unwrap(),
-        Some(RepoId::new("r1"))
-    );
-}
-
-#[test]
-fn rename_into_a_taken_name_conflicts() {
-    let s = store();
-    s.create(record("r1", Owner::User("alice".into()), "app"))
-        .unwrap();
-    s.create(record("r2", Owner::User("alice".into()), "lib"))
-        .unwrap();
-    let err = s
-        .rename(
-            &RepoId::new("r2"),
-            Owner::User("alice".into()),
-            "app".into(),
-        )
-        .unwrap_err();
-    assert!(matches!(err, StoreError::Conflict(_)));
-}
-
-#[test]
-fn set_format_version_delete_and_list() {
-    let s = store();
-    s.create(record("r1", Owner::User("alice".into()), "app"))
-        .unwrap();
+    let mut with_version = record("r1", Owner::User("alice".into()), "app");
+    with_version.prikk_format_version = Some("6".into());
+    s.create(with_version).unwrap();
     s.create(record("r2", Owner::Org("acme".into()), "core"))
-        .unwrap();
-
-    s.set_prikk_format_version(&RepoId::new("r1"), "6".into())
         .unwrap();
     assert_eq!(
         s.get(&RepoId::new("r1"))
@@ -114,9 +66,7 @@ fn set_format_version_delete_and_list() {
             .as_deref(),
         Some("6")
     );
-
-    let alice = s.list_by_owner(&Owner::User("alice".into())).unwrap();
-    assert_eq!(alice.len(), 1);
+    assert_eq!(s.count_owned(&Owner::User("alice".into())).unwrap(), 1);
 
     s.delete(&RepoId::new("r1")).unwrap();
     assert!(s.get(&RepoId::new("r1")).unwrap().is_none());
