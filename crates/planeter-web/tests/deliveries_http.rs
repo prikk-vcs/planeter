@@ -5,6 +5,8 @@
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
+#[path = "common/wait_until.rs"]
+mod wait_until;
 #[path = "../../planeter-transport/tests/support/delivery_world.rs"]
 mod world;
 
@@ -32,7 +34,7 @@ use planeter_store::{
     MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, Role, Subject, UserId,
     Visibility,
 };
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{SqliteMembershipStore, Stores};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 use world::*;
 
@@ -60,6 +62,8 @@ struct Site {
     router: Router,
     svc: Services,
     state: AppState,
+    /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
+    grants: SqliteMembershipStore,
 }
 
 fn site(name: &str, hook: Option<Hook>) -> Site {
@@ -202,6 +206,7 @@ fn site_adopting(
         router: router(state.clone()),
         svc,
         state,
+        grants: mem.membership_setup(),
     }
 }
 
@@ -902,6 +907,87 @@ async fn a_confirmation_that_meets_an_accept_is_busy_and_stays_reported() {
     assert_eq!(view(&s, "tok-alice", &id).await.json()["state"], "reported");
     drop(lease);
     assert_eq!(confirm(&s, "tok-alice", &id).await.json()["state"], "done");
+}
+
+// ------------------------------------------------------------------------------------------------ the grant, read again under the lease
+
+/// RFC 016 Amendment 1 R-3: **no act begins after a revocation is committed.** A confirmation is held by the stand-in right after it took the write
+/// lease (so the request is certainly past the door), and the deliverer's grant is revoked there, through the real store. The confirmation is
+/// refused **with the answer the door gives a revoked deliverer**, **nothing is moved** (the live repository's tip is as it was) and the delivery
+/// is as a refused request leaves it: `reported`, its stage kept (it expires, or is given up, as any checked delivery). The control is the same
+/// confirmation with the grant kept: carried out, as always.
+#[tokio::test]
+async fn a_confirmation_whose_grant_is_revoked_while_it_waits_for_the_lease_is_refused_as_at_the_door()
+ {
+    need_prikk!();
+    let fx = fixtures();
+    let s = site("revoked-under-lease", None);
+    let repo = RepoId::new(REPO);
+    let dave = || Subject::User(UserId::new("dave"));
+    let id = start(&s, "tok-dave", &fx.d1).await.json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(view(&s, "tok-dave", &id).await.json()["state"], "reported");
+    let tip = s.svc.live_tip();
+
+    // The door's answer to a deliverer whose grant was revoked **before** the request (unchanged).
+    s.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+    let at_the_door = confirm(&s, "tok-dave", &id).await;
+    assert_eq!(
+        code(&at_the_door),
+        (403, "forbidden".into()),
+        "{}",
+        at_the_door.text()
+    );
+    let at_the_door = code(&at_the_door);
+    s.grants
+        .grant_repo_role(dave(), repo.clone(), Role::Maintain)
+        .unwrap();
+    assert_eq!(s.svc.live_tip(), tip);
+
+    // The revocation, committed while the confirmation is held under the lease.
+    s.svc.gate.arm("delivery install");
+    let request = confirm(&s, "tok-dave", &id);
+    let revoke = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            s.svc.gate.reached()
+        })
+        .await;
+        s.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+        s.svc.gate.release();
+    };
+    let (refused, ()) = tokio::join!(request, revoke);
+    assert_eq!(
+        code(&refused),
+        at_the_door,
+        "the answer the door gives a revoked deliverer: {}",
+        refused.text()
+    );
+    assert_eq!(s.svc.live_tip(), tip, "nothing was moved");
+    let row = s.svc.deliveries.get(&id).unwrap().unwrap();
+    assert_eq!(
+        row.state,
+        planeter_store::DeliveryState::Reported,
+        "the delivery is as a refused request leaves it"
+    );
+
+    // The control: the grant kept, the confirmation held under the lease and let go: carried out.
+    s.grants
+        .grant_repo_role(dave(), repo.clone(), Role::Maintain)
+        .unwrap();
+    s.svc.gate.arm("delivery install");
+    let request = confirm(&s, "tok-dave", &id);
+    let hold = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            s.svc.gate.reached()
+        })
+        .await;
+        s.svc.gate.release();
+    };
+    let (done, ()) = tokio::join!(request, hold);
+    assert_eq!(done.json()["state"], "done", "{}", done.text());
+    assert_ne!(s.svc.live_tip(), tip, "the install moved the repository");
 }
 
 // ------------------------------------------------------------------------------------------------ the contract

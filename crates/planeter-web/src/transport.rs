@@ -24,8 +24,8 @@ use serde::Serialize;
 
 use planeter_core::Principal;
 use planeter_transport::{
-    CacheStatus, ExportService, FetchError, FetchRecord, Kind, Offer, Outcome, ProposeError,
-    ProposeMeta, ProposeService, RefClass, Submitter,
+    CacheStatus, Denied, ExportService, FetchError, FetchRecord, Kind, Offer, Outcome,
+    ProposeError, ProposeMeta, ProposeService, RefClass, Submitter,
 };
 
 use crate::api::{
@@ -157,6 +157,17 @@ pub(crate) fn limits(
     None
 }
 
+/// **The door's read check, as one function** (the first check and the re-check call this one): the repository the principal may read, whichever
+/// kind of owner the handle is.
+fn read_access(
+    read: &planeter_core::ReadService,
+    principal: &Principal,
+    owner: &str,
+    name: &str,
+) -> Result<planeter_store::RepositoryRecord, planeter_core::ReadError> {
+    try_both_owners(owner, |o| read.readable_record(principal, o, name))
+}
+
 /// The record of a repository the caller may read: the one read gate, existence-neutral.
 pub(crate) async fn readable(
     state: &AppState,
@@ -170,17 +181,58 @@ pub(crate) async fn readable(
         owner.to_owned(),
         name.to_owned(),
     );
-    offload(move || try_both_owners(&owner, |o| read.readable_record(&principal, o, &name)))
+    offload(move || read_access(&read, &principal, &owner, &name))
         .await
         .map_err(|_| Failure::Internal)?
         .map_err(Failure::Read)
 }
 
+/// The re-check of a read, handed to the export (RFC 016 Amendment 1 R-3): **the same function as the door's** ([`read_access`]), asked again with the same principal, right after the lease is held.
+pub(crate) type Again = Arc<dyn Fn() -> Result<(), Denied> + Send + Sync>;
+
+pub(crate) fn read_recheck(
+    state: &AppState,
+    principal: &Principal,
+    owner: &str,
+    name: &str,
+) -> Again {
+    let (read, principal, owner, name) = (
+        Arc::clone(&state.read),
+        principal.clone(),
+        owner.to_owned(),
+        name.to_owned(),
+    );
+    Arc::new(move || {
+        read_access(&read, &principal, &owner, &name)
+            .map(|_| ())
+            .map_err(Denied::new)
+    })
+}
+
+/// A refusal of [`read_recheck`], answered **exactly as the door answers a refused read** (`error_response` of the same failure).
+pub(crate) fn read_denied(state: &AppState, denied: &Denied) -> Response {
+    use planeter_core::ReadError;
+    let again = match denied.value::<ReadError>() {
+        Some(ReadError::NotFound) => ReadError::NotFound,
+        Some(ReadError::NoSuchPath) => ReadError::NoSuchPath,
+        Some(ReadError::Unavailable(s)) => ReadError::Unavailable(s.clone()),
+        Some(ReadError::TooLarge) => ReadError::TooLarge,
+        // A backend failure, and any variant this crate does not know: an internal fault, as `error_response` says.
+        Some(ReadError::Backend(s)) => ReadError::Backend(s.clone()),
+        Some(_) | None => ReadError::Backend(String::new()),
+    };
+    error_response(state, Failure::Read(again))
+}
+
 /// A refusal of the export service, as a response: the named code, the hint that is true for the cause, and
 /// `Retry-After` for `busy`. Counts the refusal.
 fn fetch_failure(state: &AppState, export: &ExportService, e: &FetchError) -> Response {
-    export.metrics().refusal(e.reason());
+    // The re-check's refusal is answered as the door answers it, and counted as the door counts it (not at all).
+    if !matches!(e, FetchError::Rechecked(_)) {
+        export.metrics().refusal(e.reason());
+    }
     match e {
+        FetchError::Rechecked(denied) => read_denied(state, denied),
         FetchError::Busy { retry_after } => {
             let mut resp = code_response(state, ErrorCode::Busy);
             if let Ok(v) = HeaderValue::from_str(&retry_after.as_secs().max(1).to_string()) {
@@ -497,6 +549,7 @@ pub(crate) async fn fetch_handler(
     serve_planned(
         &state,
         &export,
+        &principal,
         record,
         (&owner, &name),
         kind,
@@ -538,6 +591,7 @@ pub(crate) async fn have_handler(
     serve_planned(
         &state,
         &rt.export,
+        &principal,
         record,
         (&owner, &name),
         Kind::Have,
@@ -561,6 +615,7 @@ pub struct HaveQuery {
 async fn serve_planned(
     state: &AppState,
     export: &Arc<ExportService>,
+    principal: &Principal,
     record: planeter_store::RepositoryRecord,
     (owner, name): (&str, &str),
     kind: Kind,
@@ -571,6 +626,8 @@ async fn serve_planned(
     let state = state.clone();
     let export = Arc::clone(export);
     let (owner, name) = (owner.to_owned(), name.to_owned());
+    // The door's own read check, asked again by the request that makes the artifact, under the lease (RFC 016 Amendment 1 R-3).
+    let again = read_recheck(&state, principal, &owner, &name);
     // The metrics and the log line name the repository by its opaque id (no owner or name beyond the access log).
     let repo_label = record.repo_id.as_str().to_owned();
     // The planned request: validated ref and the ETag of the current state, without any export.
@@ -611,14 +668,20 @@ async fn serve_planned(
     // starved by exports), then serve from the spool. A have-list is a read: a hit is served as it is, a miss is admitted
     // against the read memory budget by its row of the cost table (RFC 011).
     let artifact = if kind == Kind::Have {
-        match have_artifact(&state, &export, &record, ref_name.clone()).await {
+        match have_artifact(&state, &export, &record, ref_name.clone(), &again).await {
             Ok(a) => a,
             Err(resp) => return *resp,
         }
     } else {
-        let (job_export, record, ref_name) =
-            (Arc::clone(&export), record.clone(), ref_name.clone());
-        match offload(move || job_export.artifact(&record, kind, ref_name.as_deref())).await {
+        let (job_export, record, ref_name, again) = (
+            Arc::clone(&export),
+            record.clone(),
+            ref_name.clone(),
+            Arc::clone(&again),
+        );
+        match offload(move || job_export.artifact(&record, kind, ref_name.as_deref(), &*again))
+            .await
+        {
             Ok(Ok(a)) => a,
             Ok(Err(e)) => return fetch_failure(&state, &export, &e),
             Err(_) => return error_response(&state, Failure::Internal),
@@ -705,6 +768,7 @@ async fn have_artifact(
     export: &Arc<ExportService>,
     record: &planeter_store::RepositoryRecord,
     ref_name: Option<String>,
+    again: &Again,
 ) -> Result<planeter_transport::Artifact, Box<Response>> {
     let failed = |e: FetchError| Box::new(fetch_failure(state, export, &e));
     let internal = || Box::new(error_response(state, Failure::Internal));
@@ -724,11 +788,16 @@ async fn have_artifact(
         Ok(Err(_)) => return Err(failed(FetchError::Unavailable)),
         Err(_) => return Err(internal()),
     };
-    let (job_export, record, ref_name) = (Arc::clone(export), record.clone(), ref_name);
+    let (job_export, record, ref_name, again) = (
+        Arc::clone(export),
+        record.clone(),
+        ref_name,
+        Arc::clone(again),
+    );
     let produced = state
         .gate
         .run_weighted(cost, "have", move || {
-            job_export.artifact(&record, Kind::Have, ref_name.as_deref())
+            job_export.artifact(&record, Kind::Have, ref_name.as_deref(), &*again)
         })
         .await;
     match produced {
@@ -916,6 +985,8 @@ fn propose_failure(state: &AppState, e: &ProposeError) -> Response {
             ],
         ),
         ProposeError::Declaration(_) => code(ErrorCode::Internal),
+        // Answered by the handler as the door answers (never reaches here).
+        ProposeError::Rechecked(_) => code(ErrorCode::Internal),
         ProposeError::Refused { text } => detailed(
             state,
             ErrorCode::AcceptRefused,
@@ -998,6 +1069,27 @@ fn propose_access_both(
     }
 }
 
+/// **The propose door's answer to a refused access**, one function for the first check and the re-check under the lease (RFC 016 Amendment 1
+/// R-3): a hidden and an absent repository are one `404`, a reader who may not propose is told only that (`403`, counted as `forbidden`).
+fn propose_denied(
+    state: &AppState,
+    runtime: Option<&TransportRuntime>,
+    refused: &planeter_core::ProposeAccess,
+) -> Response {
+    match refused {
+        planeter_core::ProposeAccess::NotFound => {
+            error_response(state, Failure::Read(planeter_core::ReadError::NotFound))
+        }
+        planeter_core::ProposeAccess::NotPermitted => {
+            if let Some(rt) = runtime {
+                rt.export.metrics().refusal("forbidden");
+            }
+            code_response(state, ErrorCode::Forbidden)
+        }
+        _ => error_response(state, Failure::Internal),
+    }
+}
+
 pub(crate) async fn propose_handler(
     State(state): State<AppState>,
     Path((owner, name)): Path<(String, String)>,
@@ -1029,16 +1121,7 @@ pub(crate) async fn propose_handler(
     };
     let (record, can_write) = match access {
         Err(_) => return error_response(&state, Failure::Internal),
-        Ok(Err(planeter_core::ProposeAccess::NotFound)) => {
-            return error_response(&state, Failure::Read(planeter_core::ReadError::NotFound));
-        }
-        Ok(Err(planeter_core::ProposeAccess::NotPermitted)) => {
-            if let Some(rt) = &runtime {
-                rt.export.metrics().refusal("forbidden");
-            }
-            return code_response(&state, ErrorCode::Forbidden);
-        }
-        Ok(Err(_)) => return error_response(&state, Failure::Internal),
+        Ok(Err(refused)) => return propose_denied(&state, runtime.as_deref(), &refused),
         Ok(Ok(found)) => found,
     };
     let Some(rt) = runtime else {
@@ -1228,6 +1311,21 @@ pub(crate) async fn propose_handler(
 
     // The accept: admitted against the same byte budget as reads (a write is never light), under the write lease.
     let cost = propose.config().accept_cost(artifact_len);
+    // The door's own check (`propose_access_both`), asked again with the same principal right after the write lease is held (RFC 016
+    // Amendment 1 R-3): the upload and the wait for the lease are a window in which the grant can be revoked.
+    let again = {
+        let (read, principal, owner, name) = (
+            Arc::clone(&state.read),
+            principal.clone(),
+            owner.clone(),
+            name.clone(),
+        );
+        move || -> Result<(), Denied> {
+            propose_access_both(&read, &principal, &owner, &name)
+                .map(|_| ())
+                .map_err(Denied::new)
+        }
+    };
     let result = {
         let (propose, record, who, meta, plan) = (
             Arc::clone(&propose),
@@ -1239,12 +1337,18 @@ pub(crate) async fn propose_handler(
         state
             .gate
             .run_weighted_heavy(cost, "propose", move || {
-                propose.accept(&record, &who, &meta, &plan, uploaded)
+                propose.accept(&record, &who, &meta, &plan, uploaded, &again)
             })
             .await
     };
     let proposed = match result {
         Ok(Ok(p)) => p,
+        Ok(Err(ProposeError::Rechecked(denied))) => {
+            return match denied.value::<planeter_core::ProposeAccess>() {
+                Some(refused) => propose_denied(&state, Some(&rt), refused),
+                None => error_response(&state, Failure::Internal),
+            };
+        }
         Ok(Err(e)) => return propose_failure(&state, &e),
         Err(crate::gate::AdmitError::TooLarge { .. }) => {
             export.metrics().refusal("over_budget");
@@ -1587,6 +1691,39 @@ fn record_json(r: &planeter_store::RecoveryRecord) -> RecordJson {
 /// The repository's record if the caller may administer it, else the response to give: `404` for a stranger (the
 /// read gate, identical for a hidden and an absent repository), `403` for a reader who may not administer. The
 /// request is authenticated by bearer token only, like every request that changes something.
+/// **The administrator's check, as one function** (the door and the re-check under the lease call this one): either kind of owner.
+fn admin_access_both(
+    read: &planeter_core::ReadService,
+    principal: &Principal,
+    owner: &str,
+    name: &str,
+) -> Result<planeter_store::RepositoryRecord, planeter_core::ProposeAccess> {
+    match read.admin_access(
+        principal,
+        &planeter_store::Owner::User(owner.to_owned()),
+        name,
+    ) {
+        Err(planeter_core::ProposeAccess::NotFound) => read.admin_access(
+            principal,
+            &planeter_store::Owner::Org(owner.to_owned()),
+            name,
+        ),
+        other => other,
+    }
+}
+
+/// **The recovery door's answer to a refused access**, one function for the first check and the re-check under the lease (RFC 016 Amendment 1
+/// R-3): a backend failure is internal, a hidden and an absent repository are one `404`, and a reader who may not administer is told only that.
+fn admin_denied(state: &AppState, refused: &planeter_core::ProposeAccess) -> Response {
+    match refused {
+        planeter_core::ProposeAccess::Backend(_) => error_response(state, Failure::Internal),
+        planeter_core::ProposeAccess::NotFound => {
+            error_response(state, Failure::Read(planeter_core::ReadError::NotFound))
+        }
+        _ => code_response_with_keys(state, ErrorCode::Forbidden, ErrorCode::FORBIDDEN_ADMIN),
+    }
+}
+
 // The error is the response to send, which is large by nature and sent once.
 #[allow(clippy::result_large_err)]
 async fn admin_gate(
@@ -1619,37 +1756,11 @@ async fn admin_gate(
             owner.to_owned(),
             name.to_owned(),
         );
-        offload(move || {
-            match read.admin_access(
-                &principal,
-                &planeter_store::Owner::User(owner.clone()),
-                &name,
-            ) {
-                Err(planeter_core::ProposeAccess::NotFound) => {
-                    read.admin_access(&principal, &planeter_store::Owner::Org(owner), &name)
-                }
-                other => other,
-            }
-        })
-        .await
+        offload(move || admin_access_both(&read, &principal, &owner, &name)).await
     };
     let record = match access {
-        Err(_) | Ok(Err(planeter_core::ProposeAccess::Backend(_))) => {
-            return Err(error_response(state, Failure::Internal));
-        }
-        Ok(Err(planeter_core::ProposeAccess::NotFound)) => {
-            return Err(error_response(
-                state,
-                Failure::Read(planeter_core::ReadError::NotFound),
-            ));
-        }
-        Ok(Err(_)) => {
-            return Err(code_response_with_keys(
-                state,
-                ErrorCode::Forbidden,
-                ErrorCode::FORBIDDEN_ADMIN,
-            ));
-        }
+        Err(_) => return Err(error_response(state, Failure::Internal)),
+        Ok(Err(refused)) => return Err(admin_denied(state, &refused)),
         Ok(Ok(r)) => r,
     };
     let Some(rt) = runtime else {
@@ -1744,15 +1855,36 @@ pub(crate) async fn recovery_run_handler(
         return code_response_with_keys(&state, ErrorCode::Forbidden, ErrorCode::FORBIDDEN_ADMIN);
     };
     let lang = crate::catalog::negotiate_from_headers(&headers);
+    // The door's own check (`admin_access_both`), asked again with the same principal right after the write lease is held (RFC 016 Amendment 1
+    // R-3).
+    let again = {
+        let (read, principal, owner, name) = (
+            Arc::clone(&state.read),
+            principal.clone(),
+            owner.clone(),
+            name.clone(),
+        );
+        move || -> Result<(), Denied> {
+            admin_access_both(&read, &principal, &owner, &name)
+                .map(|_| ())
+                .map_err(Denied::new)
+        }
+    };
     let ran = {
         let (recovery, record) = (Arc::clone(&recovery), record.clone());
         state
             .gate
-            .run(move || recovery.recover(&record, &actor, &parsed.abandon_intents))
+            .run(move || recovery.recover(&record, &actor, &parsed.abandon_intents, &again))
             .await
     };
     let result = match ran {
         Ok(Ok(r)) => r,
+        Ok(Err(planeter_transport::RecoveryError::Rechecked(denied))) => {
+            return match denied.value::<planeter_core::ProposeAccess>() {
+                Some(refused) => admin_denied(&state, refused),
+                None => error_response(&state, Failure::Internal),
+            };
+        }
         Ok(Err(planeter_transport::RecoveryError::UnknownIntent(_))) => {
             return code_response(&state, ErrorCode::UnknownIntent);
         }

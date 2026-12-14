@@ -4,8 +4,12 @@
 
 #[path = "common/exec_wait.rs"]
 mod exec_wait;
+#[path = "../../planeter-transport/tests/support/lease_gate.rs"]
+mod lease_gate;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
+#[path = "common/wait_until.rs"]
+mod wait_until;
 #[allow(dead_code)]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,10 +30,10 @@ use planeter_core::{
     ScopeAccess, new_boot_id,
 };
 use planeter_store::{
-    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, UserId,
-    Visibility,
+    MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
+    Subject, UserId, Visibility,
 };
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{SqliteMembershipStore, Stores};
 use planeter_transport::{ExportConfig, ExportService, Kind, Metrics, Spool};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 
@@ -117,6 +121,10 @@ struct Fx {
     open_path: PathBuf,
     metrics: Arc<Metrics>,
     store: Arc<dyn planeter_store::RepositoryStore>,
+    /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
+    grants: SqliteMembershipStore,
+    /// The stand-in that holds a lease at the moment the test chooses.
+    gate: Arc<lease_gate::LeaseGate>,
 }
 
 struct Opts {
@@ -234,13 +242,39 @@ fn fixture(name: &str, o: Opts) -> Fx {
             },
         })
         .unwrap();
+    // bob may read the private `app` (a grant a test can revoke).
+    stores
+        .membership_setup()
+        .grant_repo_role(
+            Subject::User(UserId::new("bob")),
+            RepoId::new("r-app"),
+            Role::Read,
+        )
+        .unwrap();
+    stores
+        .credential_setup()
+        .add_token(TokenRecord {
+            id: String::new(),
+            name: String::new(),
+            created_at: None,
+            last_used_at: None,
+            hash: TokenHasher::hash(&*hasher, "tok-bob"),
+            user: UserId::new("bob"),
+            scope: Scope {
+                access: ScopeAccess::ReadOnly,
+                repos: RepoScope::All,
+                expires_at: None,
+            },
+        })
+        .unwrap();
     let auth = Arc::new(Authenticator::new(accounts, creds, hasher.clone(), hasher));
 
     let spool_dir = base.join("spool");
     let spool = Spool::open(&spool_dir, 512 << 20).unwrap();
     let revisions = stores.revisions.clone();
+    let gate = lease_gate::LeaseGate::new(stores.leases.clone());
     let leases = Arc::new(LeaseManager::new(
-        stores.leases.clone(),
+        gate.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(3),
@@ -294,6 +328,8 @@ fn fixture(name: &str, o: Opts) -> Fx {
         open_path,
         metrics,
         store,
+        grants: stores.membership_setup(),
+        gate,
     }
 }
 
@@ -2367,7 +2403,7 @@ async fn a_have_list_hit_is_served_without_admission_and_a_miss_is_admitted_by_i
     // Warm the spool outside the gate (the service itself), then ask over HTTP: a hit, served as it is.
     let record = fx.store.get(&RepoId::new("r-open")).unwrap().unwrap();
     fx.export
-        .artifact(&record, Kind::Have, Some("heads/main"))
+        .artifact(&record, Kind::Have, Some("heads/main"), &|| Ok(()))
         .expect("the service produces it");
     let hit = call(&fx.router, HAVE_MAIN, &[]).await;
     assert_eq!(
@@ -2438,5 +2474,93 @@ async fn advertisements_are_all_answered_while_a_writer_creates_and_removes_file
         "{} of {asked} advertisements were refused: {:?}",
         refused.len(),
         &refused[..refused.len().min(5)]
+    );
+}
+
+// ================================================================================================ RFC 016 handoff 4b F2: the grant, read again under the lease
+
+/// RFC 016 Amendment 1 R-3: **no act begins after a revocation is committed.** A reader of the private `app` is held by the stand-in right after the
+/// export took its lease (so the request is certainly past the door), and their grant is revoked there, through the real store. The export is
+/// refused **with the answer the door gives a revoked reader** (the one `404`), **no object is made** (nothing in the spool, nothing counted as
+/// exported) and no byte is sent. The control is the same request with the grant kept: the archive is made and served as always.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_export_whose_grant_is_revoked_while_it_waits_for_the_lease_makes_nothing_and_is_refused_as_at_the_door()
+ {
+    if skip() {
+        return;
+    }
+    let fx = fixture("revoked-under-lease", Opts::default());
+    const APP_ARCHIVE: &str = "/api/v1/repos/alice/app/transport/fetch?kind=archive";
+    let bob = [("authorization", "Bearer tok-bob")];
+    let app = RepoId::new("r-app");
+    let record = fx.store.get(&app).unwrap().unwrap();
+    let grant = || Subject::User(UserId::new("bob"));
+
+    // The door's answer to a reader whose grant was revoked **before** the request (unchanged).
+    fx.grants.revoke_repo_role(grant(), app.clone()).unwrap();
+    let at_the_door = call(&fx.router, APP_ARCHIVE, &bob).await;
+    assert_eq!(at_the_door.status, StatusCode::NOT_FOUND);
+    let at_the_door = (at_the_door.status, at_the_door.code());
+    fx.grants
+        .grant_repo_role(grant(), app.clone(), Role::Read)
+        .unwrap();
+    assert!(
+        fx.export
+            .peek(&record, Kind::Archive, None)
+            .unwrap()
+            .is_none()
+    );
+
+    // The revocation, committed while the request is held under the lease.
+    fx.gate.arm("archive export");
+    let request = call(&fx.router, APP_ARCHIVE, &bob);
+    let revoke = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            fx.gate.reached()
+        })
+        .await;
+        fx.grants.revoke_repo_role(grant(), app.clone()).unwrap();
+        fx.gate.release();
+    };
+    let (refused, ()) = tokio::join!(request, revoke);
+    assert_eq!(
+        (refused.status, refused.code()),
+        at_the_door,
+        "the answer the door gives a revoked reader"
+    );
+    assert!(
+        refused.body.len() < 400,
+        "no byte of an artifact was sent: {} bytes",
+        refused.body.len()
+    );
+    assert!(
+        fx.export
+            .peek(&record, Kind::Archive, None)
+            .unwrap()
+            .is_none(),
+        "no object was made"
+    );
+
+    // The control: the grant kept, the request held under the lease and let go: the archive is made and served.
+    fx.grants
+        .grant_repo_role(grant(), app.clone(), Role::Read)
+        .unwrap();
+    fx.gate.arm("archive export");
+    let request = call(&fx.router, APP_ARCHIVE, &bob);
+    let hold = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            fx.gate.reached()
+        })
+        .await;
+        fx.gate.release();
+    };
+    let (served, ()) = tokio::join!(request, hold);
+    assert_eq!(served.status, StatusCode::OK);
+    assert!(served.body.len() > 400, "the archive is served");
+    assert!(
+        fx.export
+            .peek(&record, Kind::Archive, None)
+            .unwrap()
+            .is_some()
     );
 }

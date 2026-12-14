@@ -52,7 +52,7 @@ fn child_entry() {
     let s = open(&base, Some(hook));
     let (id, report) = deliver(&s, &archive).expect("the delivery is staged");
     if report.is_acceptable() {
-        let _ = s.delivery.confirm(&alice(), &s.record, &id);
+        let _ = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     }
     // a point that was never reached: the parent sees no mark and fails
 }
@@ -191,7 +191,9 @@ fn converged(base: &Path, sc: &Scenario, want: After, old_tip: &str, old_hash: &
     let again = if want == After::New { &sc.d2 } else { &sc.d };
     let (id, report) = deliver(&s, again).unwrap();
     assert!(report.is_acceptable(), "{ctx}: {report:?}");
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert!(s.live().verify().unwrap().verdict.ok, "{ctx}");
 }
 
@@ -305,7 +307,9 @@ fn canary_child() {
     }
     let (id, report) = deliver(&s, &sc_d).unwrap();
     assert!(report.is_acceptable());
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
 }
 
 #[test]

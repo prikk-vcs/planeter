@@ -34,6 +34,7 @@ use planeter_store::{RepositoryRecord, RevisionStore};
 use crate::artifacts::{Digest, Spool, StoreError};
 use crate::fingerprint::{files_digest, fingerprint};
 use crate::metrics::{CacheStatus, Metrics};
+use crate::refusal::{Denied, Recheck};
 
 /// What a fetch asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,6 +116,10 @@ pub enum FetchError {
     TooLargeForSpool,
     /// The repository's state could not be read (its files, its counter, its refs).
     Unavailable,
+    /// **The caller's re-check refused, under the lease** (RFC 016 Amendment 1 R-3): the grant was revoked while the request waited for the lease.
+    /// Nothing was exported; the web layer answers the value as the door answers it. It is the leader's own answer: the requests that wait for
+    /// the same export are told [`FetchError::Busy`] and ask again.
+    Rechecked(Denied),
 }
 
 impl FetchError {
@@ -132,6 +137,7 @@ impl FetchError {
             FetchError::Ceiling => "export_ceiling",
             FetchError::TooLargeForSpool => "spool_too_small",
             FetchError::Unavailable => "unavailable",
+            FetchError::Rechecked(_) => "rechecked",
         }
     }
 }
@@ -671,11 +677,17 @@ impl ExportService {
     /// The artifact for a request: from the spool if the current state was exported and the object is intact,
     /// otherwise exported, verified and spooled (single flight). `ref_name` must be the normalised one from
     /// [`ExportService::plan`].
+    ///
+    /// **`recheck` is the web layer's own authorization, asked again right after the lease is held** (RFC 016 Amendment 1 R-3; see
+    /// [`crate::refusal`]), by the request that makes the artifact (the flight's leader), before the state is read again and before any object is
+    /// made: a refusal is [`FetchError::Rechecked`] and nothing is exported. A request that finds the object in the spool, or waits for another's
+    /// export, takes no lease and is a read as every read is.
     pub fn artifact(
         &self,
         record: &RepositoryRecord,
         kind: Kind,
         ref_name: Option<&str>,
+        recheck: Recheck<'_>,
     ) -> Result<Artifact, FetchError> {
         let fp = self.state(record)?;
         let key = self.key(record, kind, ref_name, &fp);
@@ -706,8 +718,15 @@ impl ExportService {
                 key: key.clone(),
                 flight,
             };
-            let result = self.export(record, &key);
-            guard.finish(result.clone());
+            let result = self.export(record, &key, recheck);
+            // The refusal is this request's own: the ones that wait for the export are not refused by another's grant; they ask again.
+            let shared = match &result {
+                Err(FetchError::Rechecked(_)) => Err(FetchError::Busy {
+                    retry_after: self.config.lease_wait,
+                }),
+                other => other.clone(),
+            };
+            guard.finish(shared);
             return result;
         }
         // A follower waits for the leader's result (its failure too), within a bound.
@@ -761,7 +780,12 @@ impl ExportService {
     }
 
     /// The leader's work: slot, X lease, export, release X, verify, adopt, index.
-    fn export(&self, record: &RepositoryRecord, key: &CacheKey) -> Result<Artifact, FetchError> {
+    fn export(
+        &self,
+        record: &RepositoryRecord,
+        key: &CacheKey,
+        recheck: Recheck<'_>,
+    ) -> Result<Artifact, FetchError> {
         let waited = Instant::now();
         // A have-list only reads: the R lease, and no export slot (the read gate's memory admission bounds it).
         let have = key.kind == Kind::Have;
@@ -800,6 +824,9 @@ impl ExportService {
             }
         };
         let lease_wait = waited.elapsed();
+        // **The grant, asked again under the lease, before any object is made** (RFC 016 Amendment 1 R-3). Every time, once. The lease and the
+        // slot go back with this return.
+        let _ = &recheck; // SHIM (red): the real call is the next commit
         // The state can have changed while this request waited: the artifact is keyed by what X now holds.
         let fp = self.state(record)?;
         let key = CacheKey {

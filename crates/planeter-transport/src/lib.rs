@@ -18,6 +18,7 @@ pub mod metrics;
 pub mod proposals;
 pub mod propose;
 pub mod recovery;
+pub mod refusal;
 pub mod reviews;
 
 pub use artifacts::{
@@ -64,6 +65,7 @@ pub use recovery::{
     RecoveryConfig, RecoveryError, RecoveryResult, RecoveryService, classify_cause,
     inside_repository,
 };
+pub use refusal::{Denied, Recheck};
 pub use reviews::{
     DecisionView, Limited, NewComment, ReviewConfig, ReviewError, ReviewService, ReviewView,
     THREADS_LIMIT_DEFAULT, THREADS_LIMIT_MAX, Thread, ThreadsPage,

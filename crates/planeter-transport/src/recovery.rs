@@ -43,6 +43,7 @@ use planeter_store::{ChangeStore, IntentRecord, RecoveryStore, RepoId, Repositor
 
 use crate::export::ExportService;
 use crate::metrics::Metrics;
+use crate::refusal::{Denied, Recheck};
 
 /// The flag causes that are ours (`ProposeService::incomplete` writes the first five, `reconcile_at_start` the sixth, the delivery
 /// engine the last: an install that stopped between its exchange and its end, RFC 008).
@@ -473,6 +474,9 @@ pub enum RecoveryError {
     UnknownIntent(String),
     /// A store or the host failed before anything changed.
     Unavailable,
+    /// **The caller's re-check refused, under the lease** (RFC 016 Amendment 1 R-3): the administrator's grant was revoked while the run waited
+    /// for the lease. Nothing was repaired, unlocked or abandoned; the web layer answers the value as the door answers it.
+    Rechecked(Denied),
 }
 
 // ------------------------------------------------------------------------------------------------ gathered facts
@@ -1012,11 +1016,29 @@ impl RecoveryService {
     /// (`actor` other than `automatic`) may go on despite a flag that is not ours or an unusual number of open
     /// intents, may run `doctor`'s named idempotent repairs, and abandons the intents named in `abandon`; an automatic
     /// run does none of these. Every other disagreement stops both.
+    ///
+    /// **`recheck` is the web layer's own authorization of the administrator, asked again right after the write lease is held** (RFC 016
+    /// Amendment 1 R-3; see [`crate::refusal`]), before the witnesses are read again: a refusal is [`RecoveryError::Rechecked`], the lease is
+    /// released and nothing is run. The run's record was begun before (with its first witnesses and the lease step, which only read) and is
+    /// ended `stopped`, as for any run that stops. The unattended run ([`RecoveryService::auto`], the start-up's) has no person and asks nothing:
+    /// it does not pass through here.
     pub fn recover(
         &self,
         record: &RepositoryRecord,
         actor: &str,
         abandon: &[String],
+        recheck: Recheck<'_>,
+    ) -> Result<RecoveryResult, RecoveryError> {
+        self.run(record, actor, abandon, Some(recheck))
+    }
+
+    /// The run, with the re-check of a person's act or, for the unattended run, none.
+    fn run(
+        &self,
+        record: &RepositoryRecord,
+        actor: &str,
+        abandon: &[String],
+        recheck: Option<Recheck<'_>>,
     ) -> Result<RecoveryResult, RecoveryError> {
         let admin = actor != "automatic";
         let repo = &record.repo_id;
@@ -1048,7 +1070,7 @@ impl RecoveryService {
             seq: 0,
             now: self.now_unix,
         };
-        let result = self.run_steps(record, &driver, &mut rec, admin, abandon);
+        let result = self.run_steps(record, &driver, &mut rec, admin, abandon, recheck);
         let (outcome, plan, stopped) = match result {
             Ok(v) => v,
             Err(e) => {
@@ -1094,6 +1116,7 @@ impl RecoveryService {
         rec: &mut Recorder<'_>,
         admin: bool,
         abandon: &[String],
+        recheck: Option<Recheck<'_>>,
     ) -> Result<(Outcome, Plan, Option<String>), RecoveryError> {
         let repo = &record.repo_id;
         let dir = record.path.to_string_lossy().into_owned();
@@ -1142,6 +1165,11 @@ impl RecoveryService {
                 }
             };
         rec.end(s, "ok", "write lease taken for the run");
+        // **The administrator's grant, asked again under the lease, before the witnesses are read again** (RFC 016 Amendment 1 R-3). Every time,
+        // once; the unattended run has no person and no re-check. The lease goes back with this return.
+        if let Some(recheck) = recheck {
+            let _ = &recheck; // SHIM (red): the real call is the next commit
+        }
 
         // 3. the witnesses again, under the lease (another run may have finished first; a holder may have appeared).
         let s = rec.begin("witnesses-under-lease")?;
@@ -1482,7 +1510,7 @@ impl RecoveryService {
             self.metrics.recovery("left_to_administrator");
             return None;
         }
-        self.recover(record, "automatic", &[]).ok()
+        self.run(record, "automatic", &[], None).ok()
     }
 
     /// At start-up, after `reconcile_at_start`: every flagged repository gets one unattended try. Returns the

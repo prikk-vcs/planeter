@@ -20,7 +20,7 @@ use crate::key_events::insert as insert_key_event;
 use planeter_store::store::Result;
 use planeter_store::{
     KeyEvent, MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    RepositoryStore, Reservation, Role, Rule, StoreError, Subject, TeamId, UserId, Visibility,
+    RepositoryStore, Reservation, Role, StoreError, Subject, TeamId, UserId, Visibility,
 };
 
 /// A shared SQLite database handle (cheap to clone; one connection behind a mutex).
@@ -585,6 +585,23 @@ impl SqliteMembershipStore {
         Ok(())
     }
 
+    /// Take away the direct grant of `subject` on `repo_id` (a no-op when there is none). A writer for tests, like the others here: the
+    /// accounts' own operation (`AccountOps::revoke_role`) needs an account record, which a test world that only sets grants does not have.
+    pub fn revoke_repo_role(&self, subject: Subject, repo_id: RepoId) -> Result<()> {
+        let (kind, id) = match &subject {
+            Subject::User(u) => ("user", u.as_str().to_owned()),
+            Subject::Team(t) => ("team", t.as_str().to_owned()),
+        };
+        self.db
+            .lock()?
+            .execute(
+                "DELETE FROM repo_grants WHERE subject_kind = ?1 AND subject = ?2 AND repo_id = ?3",
+                params![kind, id, repo_id.as_str()],
+            )
+            .map_err(backend)?;
+        Ok(())
+    }
+
     pub fn create_team(&self, team: TeamId, org: OrgId) -> Result<()> {
         self.db
             .lock()?
@@ -691,6 +708,7 @@ impl MembershipStore for SqliteMembershipStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use planeter_store::Rule;
 
     fn record(id: &str, owner: Owner, name: &str) -> RepositoryRecord {
         RepositoryRecord {

@@ -1608,7 +1608,14 @@ async fn a_cursor_with_a_time_above_i64_max_is_a_malformed_cursor() {
         },
     );
     w.propose("r-open", "p1", "olivia", &[1], 100);
-    comment(&w, "open", "p1", Some("tok-bob"), serde_json::json!({"body": "c0"})).await;
+    comment(
+        &w,
+        "open",
+        "p1",
+        Some("tok-bob"),
+        serde_json::json!({"body": "c0"}),
+    )
+    .await;
     let uri = |after: &str| format!("{}?after={after}", base("open", "p1"));
     let letters = api_get(&w, &uri("nonsense"), None).await;
     assert_eq!(letters.status, StatusCode::BAD_REQUEST);
@@ -1624,12 +1631,7 @@ async fn a_cursor_with_a_time_above_i64_max_is_a_malformed_cursor() {
     // The largest time that fits, and a real cursor, are as before: the first is past every comment, the second is the paging's own.
     let r = api_get(&w, &uri(&format!("{}.m-x", i64::MAX as u64)), None).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert!(
-        r.json()["comments"]["items"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(r.json()["comments"]["items"].as_array().unwrap().is_empty());
     let all = api_get(&w, &base("open", "p1"), None).await;
     assert_eq!(all.json()["comments"]["items"].as_array().unwrap().len(), 1);
 }

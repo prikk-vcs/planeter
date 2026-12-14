@@ -37,7 +37,9 @@ fn new_world(name: &str) -> (Services, std::path::PathBuf) {
 fn install(s: &Services, archive: &Path) -> planeter_transport::Installed {
     let (id, report) = deliver(s, archive).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap()
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap()
 }
 
 type Expect = (&'static str, Result<(), &'static str>);
@@ -192,7 +194,10 @@ fn a_delivery_lands_one_proposal_keeps_two_and_leaves_the_repository_the_deliver
     assert_eq!(report.trusted_keys.len(), 2);
     assert_eq!(s.live_tip(), old_tip, "a report moves nothing");
 
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(done.new_tip, sc.d_tip);
     assert_eq!((done.reaccepted, done.skipped), (3, 0));
 
@@ -245,7 +250,10 @@ fn a_delivery_lands_one_proposal_keeps_two_and_leaves_the_repository_the_deliver
         report2.proposals_stay,
         sorted(vec![sc.p2.clone(), sc.p3.clone()])
     );
-    let done2 = s.delivery.confirm(&alice(), &s.record, &id2).unwrap();
+    let done2 = s
+        .delivery
+        .confirm(&alice(), &s.record, &id2, &|| Ok(()))
+        .unwrap();
     assert_eq!(done2.reaccepted, 3);
     assert_ne!(s.live_tip(), tip_of_d);
     assert_eq!(s.pending(), sc.stays);
@@ -266,7 +274,10 @@ fn a_proposal_whose_retained_artifact_is_gone_is_listed_and_kept() {
     assert!(s.artifacts.remove(&digest).unwrap());
     let (id, report) = deliver(&s, &sc.d).unwrap();
     assert_eq!(report.proposals_cannot_be_kept, vec![sc.p2.clone()]);
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!((done.reaccepted, done.skipped), (2, 1));
     assert!(open_ids(&s).contains(&sc.p2), "kept and readable");
     // P2's patch is not in the new repository (it could not be accepted again); P3's second patch is
@@ -299,6 +310,8 @@ fn a_second_delivery_is_busy_while_one_is_in_flight_and_the_engine_takes_the_use
         &planeter_store::UserId,
         &planeter_store::RepositoryRecord,
         &str,
+        // …and, for a person's act, the authorization asked again under the lease (RFC 016 Amendment 1 R-3)
+        &dyn Fn() -> Result<(), planeter_transport::Denied>,
     ) -> Result<planeter_transport::Installed, DeliveryError> = DeliveryService::confirm;
     let (id, report) = deliver(&s, &fx.d1).unwrap();
     assert!(report.is_acceptable());
@@ -341,8 +354,8 @@ fn two_confirmations_of_one_delivery_install_it_once() {
     let (id, report) = deliver(&s, &sc.d).unwrap();
     assert!(report.is_acceptable());
     let results: Vec<_> = std::thread::scope(|scope| {
-        let a = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id));
-        let b = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id));
+        let a = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(())));
+        let b = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(())));
         vec![a.join().unwrap(), b.join().unwrap()]
     });
     let oks = results.iter().filter(|r| r.is_ok()).count();
@@ -387,13 +400,16 @@ fn a_confirmation_waits_for_an_accept_and_stays_reported_when_the_lease_does_not
             Duration::from_secs(1),
         )
         .unwrap();
-    let busy = s.delivery.confirm(&alice(), &s.record, &id);
+    let busy = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert!(matches!(busy, Err(DeliveryError::Busy { .. })), "{busy:?}");
     // nothing was touched and the delivery can still be confirmed
     let view = s.delivery.view(&alice(), &id).unwrap();
     assert_eq!(view.state, DeliveryState::Reported);
     drop(lease);
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(done.new_tip, sc.d_tip);
     assert!(
         s.metrics
@@ -431,7 +447,7 @@ fn an_accept_waits_while_a_confirmation_holds_the_lease() {
     let sc = scenario(&s, fx);
     let (id, _) = deliver(&s, &sc.d).unwrap();
     std::thread::scope(|scope| {
-        let confirming = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id));
+        let confirming = scope.spawn(|| s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(())));
         while !inside.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -452,7 +468,9 @@ fn an_accept_waits_while_a_confirmation_holds_the_lease() {
         let mut up = s.propose.start_upload(artifact.len() as u64).unwrap();
         up.write(artifact).unwrap();
         let up = up.finish().unwrap();
-        let r = s.propose.accept(&s.record, &who, &meta, &plan, up);
+        let r = s
+            .propose
+            .accept(&s.record, &who, &meta, &plan, up, &|| Ok(()));
         assert!(
             matches!(r, Err(planeter_transport::ProposeError::Busy { .. })),
             "{r:?}"
@@ -479,7 +497,7 @@ fn a_confirmation_that_finds_the_repository_moved_fails_and_touches_nothing() {
         )
         .unwrap();
     let before = tree_hash(&s.record.path);
-    let r = s.delivery.confirm(&alice(), &s.record, &id);
+    let r = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert_eq!(
         r.as_ref().err(),
         Some(&DeliveryError::Failed("moved".into())),
@@ -506,24 +524,26 @@ fn only_the_user_who_started_a_delivery_may_see_or_confirm_it_and_only_once_repo
         Some(DeliveryError::NotFound)
     );
     assert_eq!(
-        s.delivery.confirm(&bob, &s.record, &id).err(),
+        s.delivery.confirm(&bob, &s.record, &id, &|| Ok(())).err(),
         Some(DeliveryError::NotFound)
     );
     assert_eq!(
         s.delivery.view(&alice(), "not-an-id").err(),
         Some(DeliveryError::NotFound)
     );
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     // confirmed already: not confirmable again
     assert!(matches!(
-        s.delivery.confirm(&alice(), &s.record, &id),
+        s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(())),
         Err(DeliveryError::NotConfirmable(DeliveryState::Done))
     ));
     // a refused report cannot be confirmed
     let (id2, report) = deliver(&s, &fx.d1).unwrap();
     assert_eq!(report.reason.as_deref(), Some("nothing_to_deliver"));
     assert!(matches!(
-        s.delivery.confirm(&alice(), &s.record, &id2),
+        s.delivery.confirm(&alice(), &s.record, &id2, &|| Ok(())),
         Err(DeliveryError::NotConfirmable(DeliveryState::Failed))
     ));
 }
@@ -539,7 +559,9 @@ fn a_delivery_whose_day_is_over_expires_and_a_flagged_repository_refuses_a_deliv
     assert!(report.is_acceptable());
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
-        s.delivery.confirm(&alice(), &s.record, &id).err(),
+        s.delivery
+            .confirm(&alice(), &s.record, &id, &|| Ok(()))
+            .err(),
         Some(DeliveryError::Expired)
     );
     assert_eq!(
@@ -617,7 +639,10 @@ fn timings_of_a_small_and_a_63_mib_delivery_end_to_end() {
     let stage = t.elapsed();
     assert!(report.is_acceptable());
     let t = Instant::now();
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     let confirm = t.elapsed();
     eprintln!(
         "TIMING small: archive {} bytes; stage+report {stage:?}; confirm {confirm:?} (exchange window {:?}, {} revisions accepted again)",
@@ -658,7 +683,10 @@ fn timings_of_a_small_and_a_63_mib_delivery_end_to_end() {
     let stage = t.elapsed();
     assert!(report.is_acceptable(), "{report:?}");
     let t = Instant::now();
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     let confirm = t.elapsed();
     eprintln!(
         "TIMING large: archive {size} bytes; stage+report {stage:?}; confirm {confirm:?} (exchange window {:?}, {} revision of {} bytes accepted again; the same artifact's first accept took {first_accept:?})",
@@ -688,7 +716,10 @@ fn under_the_real_sandbox_the_whole_road_works_with_the_ceilings_of_the_cost_mod
     let sc = scenario(&s, fx);
     let (id, report) = deliver(&s, &sc.d).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    let done = s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    let done = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(done.reaccepted, 3);
     assert_eq!(s.live_tip(), sc.d_tip);
     assert_eq!(s.pending(), sc.stays);
@@ -837,7 +868,7 @@ fn a_reaccept_that_fails_stops_flags_the_repository_never_rolls_back_and_the_res
         |_| {},
     );
     let (id, _) = deliver(&s, &sc.d).unwrap();
-    let r = s.delivery.confirm(&alice(), &s.record, &id);
+    let r = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert_eq!(
         r.err(),
         Some(DeliveryError::Incomplete {
@@ -916,7 +947,7 @@ fn a_delivered_repository_that_fails_publication_trust_is_failed_flagged_and_kep
     );
     let (id, report) = deliver(&s, &fx.d1).unwrap();
     assert!(report.is_acceptable());
-    let r = s.delivery.confirm(&alice(), &s.record, &id);
+    let r = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert_eq!(
         r.err(),
         Some(DeliveryError::Failed("publication_trust".into()))
@@ -965,7 +996,7 @@ fn an_unfinished_install_is_completed_by_resume_without_a_restart_and_stray_dire
     assert!(
         broken
             .delivery
-            .confirm(&alice(), &broken.record, &id)
+            .confirm(&alice(), &broken.record, &id, &|| Ok(()))
             .is_err()
     );
     assert_eq!(
@@ -1064,7 +1095,7 @@ fn a_recovery_run_that_clears_the_flag_completes_the_delivery_without_a_restart(
     assert!(
         broken
             .delivery
-            .confirm(&alice(), &broken.record, &id)
+            .confirm(&alice(), &broken.record, &id, &|| Ok(()))
             .is_err()
     );
     drop(broken);
@@ -1074,7 +1105,10 @@ fn a_recovery_run_that_clears_the_flag_completes_the_delivery_without_a_restart(
         s.deliveries.get(&id).unwrap().unwrap().state,
         DeliveryState::Reaccepting
     );
-    let result = s.recovery.recover(&s.record, "administrator", &[]).unwrap();
+    let result = s
+        .recovery
+        .recover(&s.record, "administrator", &[], &|| Ok(()))
+        .unwrap();
     assert_eq!(
         result.outcome,
         planeter_transport::RecoveryOutcome::Recovered

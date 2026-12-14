@@ -42,6 +42,7 @@ use planeter_store::{
 use crate::artifacts::{AcceptDir, ArtifactStore, Digest, StoreError, UploadWriter};
 use crate::export::ExportService;
 use crate::metrics::{Metrics, ProposeOutcome, ProposeRecord};
+use crate::refusal::{Denied, Recheck};
 
 /// How many blocks of one ref the declaration's "is it held" check reads (`prikk log --limit`): a declared patch sealed longer ago
 /// is still held. Unchanged by IS-55 (the observation of proposals reads fewer, [`crate::proposals::ProposalConfig::observation_blocks`]); the cap of
@@ -367,6 +368,9 @@ pub enum ProposeError {
     },
     /// Something other than the accept failed before anything changed (the stores, the disk).
     Unavailable,
+    /// **The caller's re-check refused, under the lease** (RFC 016 Amendment 1 R-3): the grant was revoked while the body was uploaded or the lease
+    /// waited for. Nothing was journalled, accepted or flagged; the web layer answers the value as the door answers it.
+    Rechecked(Denied),
 }
 
 impl ProposeError {
@@ -390,6 +394,7 @@ impl ProposeError {
             ProposeError::Refused { .. } => "accept_refused",
             ProposeError::Incomplete { cause, .. } => cause.reason(),
             ProposeError::Unavailable => "unavailable",
+            ProposeError::Rechecked(_) => "rechecked",
         }
     }
 }
@@ -780,6 +785,11 @@ impl ProposeService {
 
     /// Take the uploaded artifact through the accept (see the module documentation). `who` and `meta` are those of
     /// [`ProposeService::check`], whose `plan` is passed back.
+    ///
+    /// **`recheck` is the web layer's own authorization, asked again right after the write lease is held** (RFC 016 Amendment 1 R-3; see
+    /// [`crate::refusal`]): the door asked it before the body was read, and the upload and the wait for the lease are a window in which the grant can
+    /// be revoked. A refusal is [`ProposeError::Rechecked`]: the lease is released, nothing is journalled, accepted or flagged, and the uploaded
+    /// artifact is removed as for any refused push. (An artifact already recorded is answered before the lease and does nothing, so it asks nothing.)
     pub fn accept(
         &self,
         record: &RepositoryRecord,
@@ -787,9 +797,13 @@ impl ProposeService {
         meta: &ProposeMeta,
         plan: &Plan,
         uploaded: Uploaded,
+        recheck: Recheck<'_>,
     ) -> Result<Proposed, ProposeError> {
-        let result = self.accept_inner(record, who, meta, plan, &uploaded);
-        if let Err(e) = &result {
+        let result = self.accept_inner(record, who, meta, plan, &uploaded, recheck);
+        // A refusal of the re-check is counted by the web layer as the door counts its own.
+        if let Err(e) = &result
+            && !matches!(e, ProposeError::Rechecked(_))
+        {
             self.metrics.refusal(e.reason());
             // The write lease was released when `accept_inner` returned; the child is gone.
             if matches!(e, ProposeError::Incomplete { .. })
@@ -811,6 +825,7 @@ impl ProposeService {
         meta: &ProposeMeta,
         plan: &Plan,
         up: &Uploaded,
+        recheck: Recheck<'_>,
     ) -> Result<Proposed, ProposeError> {
         let repo = &record.repo_id;
         let digest = up.digest.as_str().to_owned();
@@ -871,6 +886,10 @@ impl ProposeService {
             Err(e) => return Err(Self::unavailable("cannot take the write lease", e)),
         };
         let lease_wait = waited.elapsed();
+
+        // **The grant, asked again under the lease, before anything is journalled, derived or run** (RFC 016 Amendment 1 R-3). Every time, once.
+        // The lease goes back with this return.
+        let _ = &recheck; // SHIM (red): the real call is the next commit
 
         // **Under the lease, before anything reaches prikk**, the proposal is read again (RFC 016 Amendment 1 §3): a push to a proposal that was
         // closed or landed while this one waited for the lease is refused at once, with the answer of the early check, and nothing is journalled

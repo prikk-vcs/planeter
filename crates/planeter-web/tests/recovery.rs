@@ -3,8 +3,12 @@
 //! recorded. These tests use real prikk (they self-skip without it) and stale locks written exactly as prikk writes
 //! them; the real-binary kill tests are in `crates/planeter/tests/propose_kill.rs`.
 
+#[path = "../../planeter-transport/tests/support/lease_gate.rs"]
+mod lease_gate;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
+#[path = "common/wait_until.rs"]
+mod wait_until;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,7 +31,7 @@ use planeter_store::{
     ProposalPolicy, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
     Subject, UserId, Visibility,
 };
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{SqliteMembershipStore, Stores};
 use planeter_transport::{
     ExportConfig, ExportService, Metrics, ProcessInfo, ProcessTable, RecoveryConfig,
     RecoveryOutcome, RecoveryService, Spool,
@@ -208,6 +212,10 @@ struct W {
     records: Arc<dyn planeter_store::LeaseRecordStore>,
     export: Arc<ExportService>,
     store: Arc<dyn planeter_store::RepositoryStore>,
+    /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
+    grants: SqliteMembershipStore,
+    /// The stand-in that holds a lease at the moment the test chooses.
+    gate: Arc<lease_gate::LeaseGate>,
 }
 
 fn repo_id() -> RepoId {
@@ -263,6 +271,11 @@ fn world(name: &str, o: Opts) -> W {
         .membership_setup()
         .grant_repo_role(Subject::User(UserId::new("dave")), repo_id(), Role::Write)
         .unwrap();
+    // erin administers the forge by a grant a test can revoke.
+    stores
+        .membership_setup()
+        .grant_repo_role(Subject::User(UserId::new("erin")), repo_id(), Role::Admin)
+        .unwrap();
     let read = Arc::new(ReadService::new(
         hosting.clone(),
         membership.clone() as Arc<dyn MembershipStore>,
@@ -275,6 +288,7 @@ fn world(name: &str, o: Opts) -> W {
         ("tok-bob", "bob", ScopeAccess::Write),
         ("tok-carol", "carol", ScopeAccess::Write),
         ("tok-dave", "dave", ScopeAccess::Write),
+        ("tok-erin", "erin", ScopeAccess::Full),
     ] {
         stores
             .credential_setup()
@@ -300,8 +314,9 @@ fn world(name: &str, o: Opts) -> W {
         hasher,
     ));
     let records = stores.leases.clone();
+    let gate = lease_gate::LeaseGate::new(records.clone() as Arc<dyn LeaseRecordStore>);
     let leases = Arc::new(LeaseManager::new(
-        records.clone() as Arc<dyn LeaseRecordStore>,
+        gate.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(1),
@@ -377,6 +392,8 @@ fn world(name: &str, o: Opts) -> W {
         records,
         export,
         store,
+        grants: stores.membership_setup(),
+        gate,
     }
 }
 
@@ -713,7 +730,7 @@ fn a_healthy_flagged_repository_is_only_cleared_after_a_fresh_verify_and_a_secon
     w.changes
         .set_needs_recovery(&repo_id(), FLAG, now())
         .unwrap();
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered);
     let names: Vec<String> = w.steps_of_last().into_iter().map(|(n, _)| n).collect();
     assert!(
@@ -722,7 +739,7 @@ fn a_healthy_flagged_repository_is_only_cleared_after_a_fresh_verify_and_a_secon
     );
     assert!(!w.flagged());
     // Not flagged any more: nothing to do (and nothing is touched).
-    let again = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let again = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(again.outcome, RecoveryOutcome::NothingToDo);
     // `auto` leaves a healthy repository alone altogether.
     assert!(w.svc.auto(&w.record).is_none());
@@ -755,7 +772,10 @@ fn a_verify_that_fails_leaves_the_flag_set_and_says_so_in_the_record() {
     // Verify passes again: a second run clears the flag.
     std::fs::write(&ctrl, "pass").unwrap();
     assert_eq!(
-        w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+        w.svc
+            .recover(&w.record, "alice", &[], &|| Ok(()))
+            .unwrap()
+            .outcome,
         RecoveryOutcome::Recovered
     );
     assert!(!w.flagged());
@@ -822,7 +842,7 @@ fn a_live_foreign_process_leaves_the_flag_set_changes_nothing_and_names_the_comm
     // Neither the unattended run nor an administrator's goes on.
     let fp = w.fingerprint();
     assert!(w.svc.auto(&w.record).is_none());
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert!(r.stopped.unwrap().contains("foreign_process"));
     assert!(w.flagged());
@@ -985,7 +1005,7 @@ fn a_lock_of_an_unknown_kind_or_outside_the_repository_is_evidence_we_do_not_hav
     assert!(plan.locks.iter().any(|l| !l.expected));
     assert!(plan.blockers[0].detail.contains("something-new"));
     assert!(w.svc.auto(&w.record).is_none());
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(
         r.outcome,
         RecoveryOutcome::Stopped,
@@ -1022,7 +1042,7 @@ fn an_unreadable_unlock_output_stops_with_prikks_text_kept_and_changes_nothing()
         plan.blockers[0].detail
     );
     assert!(w.svc.auto(&w.record).is_none());
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert!(w.flagged());
     assert_eq!(w.records.list().unwrap().len(), 1);
@@ -1056,7 +1076,7 @@ fn a_doctor_unlock_or_verify_that_prints_more_than_its_cap_is_unknown_and_change
             w.svc.auto(&w.record).is_none(),
             "{mode}: nothing unattended"
         );
-        let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+        let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
         assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{mode}");
         assert!(w.flagged(), "{mode}: the flag stays set");
         assert_eq!(
@@ -1083,7 +1103,10 @@ fn a_doctor_unlock_or_verify_that_prints_more_than_its_cap_is_unknown_and_change
     // With a verify that answers, a second run recovers.
     std::fs::write(&ctrl, "pass").unwrap();
     assert_eq!(
-        w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+        w.svc
+            .recover(&w.record, "alice", &[], &|| Ok(()))
+            .unwrap()
+            .outcome,
         RecoveryOutcome::Recovered
     );
 }
@@ -1110,7 +1133,7 @@ fn a_live_lease_holder_is_not_now_and_a_record_of_this_boot_is_a_live_holder() {
         plan.blockers.iter().any(|b| b.code == "lease_held"),
         "{plan:?}"
     );
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::NotNow, "{r:?}");
     assert!(w.flagged());
     assert_eq!(locks_listed(&w.repo_path), 2);
@@ -1171,7 +1194,7 @@ fn a_flag_that_is_not_ours_is_left_to_an_administrator_who_may_go_on() {
         "the server does not clear a flag it did not set"
     );
     assert!(w.flagged());
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert_eq!(
         w.recoveries.recent(&repo_id(), 1).unwrap()[0].actor,
@@ -1205,7 +1228,7 @@ fn too_many_open_intents_are_left_to_an_administrator_and_a_run_never_abandons_o
         vec!["too_many_open_intents"]
     );
     assert!(w.svc.auto(&w.record).is_none());
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered);
     assert_eq!(
         w.changes.open_intents(&repo_id()).unwrap().len(),
@@ -1258,7 +1281,10 @@ fn an_unattended_run_never_repairs_and_stays_flagged() {
         "the server leaves it to an administrator"
     );
     // Even asked to run as the server's own actor, the run stops before any repair.
-    let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+    let r = w
+        .svc
+        .recover(&w.record, "automatic", &[], &|| Ok(()))
+        .unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert!(w.flagged());
     assert_eq!(locks_listed(&w.repo_path), 2, "no lock was cleared");
@@ -1279,7 +1305,7 @@ fn an_administrators_run_executes_exactly_the_named_repair_writes_its_step_first
         return;
     }
     let (w, ctrl) = warned("doctor-admin");
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert!(!w.flagged());
     assert_eq!(locks_listed(&w.repo_path), 0);
@@ -1356,7 +1382,7 @@ fn a_doctor_that_is_still_dirty_after_the_repair_stops_with_the_flag_set_and_the
     let (w, ctrl) = standin_world("doctor-stuck");
     w.killed_accept();
     std::fs::write(&ctrl, "doctor-warn-stuck").unwrap();
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert!(r.stopped.unwrap().contains("not clean after the repairs"));
     assert!(w.flagged());
@@ -1415,7 +1441,7 @@ fn a_repair_off_the_allow_list_is_never_run_and_shows_only_as_text() {
             .collect::<Vec<_>>(),
         vec![("doctor_problems", false)]
     );
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert!(
         standin_log(&ctrl).iter().all(|l| !l.starts_with("REPAIR")),
@@ -1454,7 +1480,10 @@ fn one_problem_without_a_repair_or_a_forbidden_repair_beside_an_allowed_one_refu
         );
         assert!(w.svc.auto(&w.record).is_none(), "{mode}");
         assert_eq!(
-            w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+            w.svc
+                .recover(&w.record, "alice", &[], &|| Ok(()))
+                .unwrap()
+                .outcome,
             RecoveryOutcome::Stopped,
             "{mode}"
         );
@@ -1480,7 +1509,7 @@ fn a_verify_that_reports_unreached_objects_is_still_a_pass_and_recovery_clears_t
     let (w, ctrl) = standin_world("verify-unreached");
     w.killed_accept();
     std::fs::write(&ctrl, "verify-unreached").unwrap();
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert!(!w.flagged());
     let steps = w.steps_of_last();
@@ -1567,7 +1596,10 @@ fn only_an_unreached_object_warning_that_names_no_repair_is_let_through() {
         assert!(w.svc.auto(&w.record).is_none(), "{mode}");
         if !overridable {
             assert_eq!(
-                w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+                w.svc
+                    .recover(&w.record, "alice", &[], &|| Ok(()))
+                    .unwrap()
+                    .outcome,
                 RecoveryOutcome::Stopped,
                 "{mode}"
             );
@@ -1607,7 +1639,7 @@ fn the_note_beside_a_repairable_warning_stays_an_administrators_decision() {
         vec!["--repair-wal-tail"]
     );
     assert!(w.svc.auto(&w.record).is_none(), "never unattended");
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert_eq!(
         standin_log(&ctrl),
@@ -1631,8 +1663,8 @@ fn recovery_run_twice_at_once_is_serialized_and_recovers_once() {
     let (a, b) = {
         let (s1, r1) = (w.svc.clone(), w.record.clone());
         let (s2, r2) = (w.svc.clone(), w.record.clone());
-        let h1 = std::thread::spawn(move || s1.recover(&r1, "alice", &[]).unwrap());
-        let h2 = std::thread::spawn(move || s2.recover(&r2, "dave", &[]).unwrap());
+        let h1 = std::thread::spawn(move || s1.recover(&r1, "alice", &[], &|| Ok(())).unwrap());
+        let h2 = std::thread::spawn(move || s2.recover(&r2, "dave", &[], &|| Ok(())).unwrap());
         (h1.join().unwrap(), h2.join().unwrap())
     };
     // Exactly one run recovers. The other one either finds the work done, or looks while the first one holds the repository's lease and
@@ -1976,7 +2008,10 @@ fn a_lock_that_is_a_link_to_somewhere_else_is_not_the_repositorys_and_a_reposito
     );
     assert!(!plan.may_run_unattended);
     assert_eq!(
-        w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+        w.svc
+            .recover(&w.record, "alice", &[], &|| Ok(()))
+            .unwrap()
+            .outcome,
         RecoveryOutcome::Stopped
     );
     assert!(w.flagged());
@@ -2050,7 +2085,10 @@ fn a_prikk_that_only_changed_into_the_repository_is_found_by_its_working_directo
     );
     assert!(w.svc.auto(&w.record).is_none());
     assert_eq!(
-        w.svc.recover(&w.record, "alice", &[]).unwrap().outcome,
+        w.svc
+            .recover(&w.record, "alice", &[], &|| Ok(()))
+            .unwrap()
+            .outcome,
         RecoveryOutcome::Stopped
     );
     assert_eq!(
@@ -2198,12 +2236,15 @@ fn a_process_that_cannot_be_inspected_is_a_stated_warning_that_stops_an_unattend
     assert!(!plan.may_run_unattended);
     assert!(w.svc.auto(&w.record).is_none(), "the server does not guess");
     assert_eq!(
-        w.svc.recover(&w.record, "automatic", &[]).unwrap().outcome,
+        w.svc
+            .recover(&w.record, "automatic", &[], &|| Ok(()))
+            .unwrap()
+            .outcome,
         RecoveryOutcome::Stopped
     );
     assert!(w.flagged());
     // An administrator who knows the host goes on.
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     let rec = &w.recoveries.recent(&repo_id(), 1).unwrap()[0];
     assert!(
@@ -2311,7 +2352,11 @@ fn a_process_that_is_gone_at_the_next_look_does_not_stop_an_unattended_run_at_an
             let r = if by_auto {
                 w.svc.auto(&w.record)
             } else {
-                Some(w.svc.recover(&w.record, "automatic", &[]).unwrap())
+                Some(
+                    w.svc
+                        .recover(&w.record, "automatic", &[], &|| Ok(()))
+                        .unwrap(),
+                )
             };
             let r = r.unwrap_or_else(|| panic!("{name} {code}: left to an administrator"));
             assert_eq!(
@@ -2364,7 +2409,10 @@ fn a_process_that_stays_still_stops_an_unattended_run_after_a_bounded_wait() {
 
         table.at(1, usize::MAX);
         let since = Instant::now();
-        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        let r = w
+            .svc
+            .recover(&w.record, "automatic", &[], &|| Ok(()))
+            .unwrap();
         check(0, since, "the first look");
         assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
         assert_eq!(codes(&r.plan), vec![code]);
@@ -2377,7 +2425,10 @@ fn a_process_that_stays_still_stops_an_unattended_run_after_a_bounded_wait() {
         // It appears when the lease has been taken: the first look agrees, the look under the lease does not.
         table.at(2, usize::MAX);
         let since = Instant::now();
-        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        let r = w
+            .svc
+            .recover(&w.record, "automatic", &[], &|| Ok(()))
+            .unwrap();
         check(1, since, "the look under the lease");
         assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
         assert_eq!(codes(&r.plan), vec![code]);
@@ -2422,7 +2473,10 @@ fn nothing_is_waited_for_when_something_other_than_a_process_is_also_in_the_way(
         assert!(w.svc.auto(&w.record).is_none(), "{code}");
         assert_eq!(table.looks(), 1, "{code}: auto looked once");
         table.at(1, usize::MAX);
-        let r = w.svc.recover(&w.record, "automatic", &[]).unwrap();
+        let r = w
+            .svc
+            .recover(&w.record, "automatic", &[], &|| Ok(()))
+            .unwrap();
         assert_eq!(r.outcome, RecoveryOutcome::Stopped, "{code}");
         assert_eq!(table.looks(), 1, "{code}: the run looked once");
         assert!(w.flagged(), "{code}");
@@ -2443,14 +2497,14 @@ fn an_administrators_run_and_a_plan_that_is_only_read_look_once() {
     );
     assert_eq!(table.looks(), 1, "a plan");
     table.at(1, usize::MAX);
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Stopped);
     assert_eq!(table.looks(), 1, "an administrator's run does not wait");
     // One that cannot be inspected does not stop an administrator, who is not kept waiting for it either: the first
     // look, the look under the lease and the plan of the result.
     let (w, table) = passing_world("admin-uninspected", "processes_uninspected");
     table.at(1, usize::MAX);
-    let r = w.svc.recover(&w.record, "alice", &[]).unwrap();
+    let r = w.svc.recover(&w.record, "alice", &[], &|| Ok(())).unwrap();
     assert_eq!(r.outcome, RecoveryOutcome::Recovered, "{r:?}");
     assert_eq!(table.looks(), 3);
 }
@@ -2504,4 +2558,96 @@ fn a_plan_expected_to_be_clean_is_asked_again_only_while_processes_are_all_that_
             "{said}"
         );
     }
+}
+
+// ------------------------------------------------------------------------------------------------ RFC 016 handoff 4b F2: the grant, read again under the lease
+
+async fn erin_runs(w: &W) -> (StatusCode, serde_json::Value) {
+    call(&w.router, "POST", RECOVERY, Some("tok-erin"), "{}", &[]).await
+}
+
+/// RFC 016 Amendment 1 R-3: **no act begins after a revocation is committed.** An administrator's run is held by the stand-in right after it took
+/// the write lease (so the request is certainly past the door), and their grant is revoked there, through the real store. The run is refused
+/// **with the answer the door gives a revoked administrator**; **nothing is run**: the flag stays, the stale locks stay, the intent stays open, the
+/// dead lease record stays, and the repository's state is as it was. The run's record was begun before the lease (the first witnesses, which only
+/// read, and the lease step) and is ended `stopped`, as for any run that stops. The control is the same run with the grant kept: recovered.
+#[tokio::test]
+async fn a_run_whose_administrator_is_revoked_while_it_waits_for_the_lease_is_refused_as_at_the_door_and_runs_nothing()
+ {
+    if skip_sandboxed() {
+        return;
+    }
+    let w = world("revoked-under-lease", Opts::default());
+    w.killed_accept();
+    let erin = || Subject::User(UserId::new("erin"));
+
+    // The door's answer to an administrator whose grant was revoked **before** the request (unchanged).
+    w.grants.revoke_repo_role(erin(), repo_id()).unwrap();
+    let (status, v) = erin_runs(&w).await;
+    let at_the_door = (status, v["code"].as_str().map(str::to_owned));
+    assert_eq!(
+        at_the_door,
+        (StatusCode::FORBIDDEN, Some("forbidden".to_owned())),
+        "{v}"
+    );
+    assert!(w.recoveries.recent(&repo_id(), 5).unwrap().is_empty());
+    w.grants
+        .grant_repo_role(erin(), repo_id(), Role::Admin)
+        .unwrap();
+
+    // The revocation, committed while the run is held under the lease.
+    let fp = w.fingerprint();
+    w.gate.arm("recovery");
+    let request = erin_runs(&w);
+    let revoke = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            w.gate.reached()
+        })
+        .await;
+        w.grants.revoke_repo_role(erin(), repo_id()).unwrap();
+        w.gate.release();
+    };
+    let ((status, v), ()) = tokio::join!(request, revoke);
+    assert_eq!(
+        (status, v["code"].as_str().map(str::to_owned)),
+        at_the_door,
+        "the answer the door gives a revoked administrator: {v}"
+    );
+    assert!(w.flagged(), "the flag stays");
+    assert_eq!(locks_listed(&w.repo_path), 2, "no lock was cleared");
+    assert_eq!(w.changes.open_intents(&repo_id()).unwrap().len(), 1);
+    assert_eq!(
+        w.records.list().unwrap().len(),
+        1,
+        "the dead lease record stays"
+    );
+    assert_eq!(fp, w.fingerprint(), "the state is as it was");
+    let runs = w.recoveries.recent(&repo_id(), 5).unwrap();
+    assert_eq!(runs.len(), 1, "the run's record was begun, and only that");
+    assert_eq!(runs[0].outcome.as_deref(), Some("stopped"));
+    let names: Vec<&str> = runs[0].steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["witnesses", "lease"],
+        "it only read, then took the lease"
+    );
+
+    // The control: the grant kept, the run held under the lease and let go: it recovers, as always.
+    w.grants
+        .grant_repo_role(erin(), repo_id(), Role::Admin)
+        .unwrap();
+    w.gate.arm("recovery");
+    let request = erin_runs(&w);
+    let hold = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            w.gate.reached()
+        })
+        .await;
+        w.gate.release();
+    };
+    let ((status, v), ()) = tokio::join!(request, hold);
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["outcome"], "recovered", "{v}");
+    assert!(!w.flagged());
+    assert_eq!(locks_listed(&w.repo_path), 0);
 }

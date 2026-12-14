@@ -5,8 +5,12 @@
 //! The keyed "client" repository builds artifacts with `sync build` against the forge's `sync have`, exactly as a
 //! client does; the forge is a keyless repository that adopted the client's key by an archive import.
 
+#[path = "../../planeter-transport/tests/support/lease_gate.rs"]
+mod lease_gate;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
+#[path = "common/wait_until.rs"]
+mod wait_until;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -29,7 +33,7 @@ use planeter_store::{
     RepositoryRecord, RepositoryStore, RevisionStore, RevisionTarget, Role, Subject, UserId,
     Visibility,
 };
-use planeter_store_sqlite::Stores;
+use planeter_store_sqlite::{SqliteMembershipStore, Stores};
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, Metrics, ProposalConfig, ProposalService,
     ProposeConfig, ProposeService, RecoveryConfig, RecoveryService, Spool,
@@ -356,6 +360,10 @@ struct World {
     recovery: Arc<RecoveryService>,
     recoveries: Arc<dyn planeter_store::RecoveryStore>,
     artifacts: Arc<ArtifactStore>,
+    /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
+    grants: SqliteMembershipStore,
+    /// The stand-in that holds a lease at the moment the test chooses.
+    gate: Arc<lease_gate::LeaseGate>,
 }
 
 fn world(name: &str, o: Opts) -> World {
@@ -470,8 +478,9 @@ fn world(name: &str, o: Opts) -> World {
     let artifacts_dir = base.join("artifacts");
     let artifacts = Arc::new(ArtifactStore::open(&artifacts_dir).unwrap());
     let revisions = stores.revisions.clone();
+    let gate = lease_gate::LeaseGate::new(stores.leases.clone());
     let leases = Arc::new(LeaseManager::new(
-        stores.leases.clone(),
+        gate.clone(),
         new_boot_id(),
         now,
         Duration::from_secs(3),
@@ -579,6 +588,8 @@ fn world(name: &str, o: Opts) -> World {
         recovery,
         recoveries,
         artifacts,
+        grants: stores.membership_setup(),
+        gate,
     }
 }
 
@@ -2025,7 +2036,10 @@ async fn a_run_that_dies_after_changing_the_repository_is_incomplete_and_a_resen
     // The real procedure (RFC 004 part 4) clears the flag. Re-sending the SAME artifact resumes the intent,
     // completes, and records exactly one revision, derived from the first attempt's list.
     let record = w.store.get(&repo).unwrap().unwrap();
-    let recovered = w.recovery.recover(&record, "alice", &[]).unwrap();
+    let recovered = w
+        .recovery
+        .recover(&record, "alice", &[], &|| Ok(()))
+        .unwrap();
     assert_eq!(
         recovered.outcome,
         planeter_transport::RecoveryOutcome::Recovered,
@@ -4717,7 +4731,12 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
     assert_eq!(intents.len(), 1);
     let run = w
         .recovery
-        .recover(&record, "alice", &[intents[0].intent_id.clone()])
+        .recover(
+            &record,
+            "alice",
+            &[intents[0].intent_id.clone()],
+            &|| Ok(()),
+        )
         .unwrap();
     assert_eq!(
         run.outcome,
@@ -4804,4 +4823,95 @@ async fn a_push_that_nobody_closes_during_its_accept_is_recorded_as_always() {
     assert_eq!(pushed.status, StatusCode::OK, "{}", text(&pushed));
     assert_eq!(pushed.json()["revision"]["seq"], 2);
     assert_eq!(w.changes.revisions_of(&id).unwrap().len(), 2);
+}
+
+// ------------------------------------------------------------------------------------------------ RFC 016 handoff 4b F2: the grant, read again under the lease
+
+/// RFC 016 Amendment 1 R-3: **no act begins after a revocation is committed.** The door asks for the grant before the body is uploaded and before the
+/// lease is waited for; this test revokes it **in that window** (the request is held after it took the write lease's slot, by the stand-in, so it is
+/// certainly past the door and the upload), through the real store. The push is refused **with the answer the door gives a revoked person**, nothing
+/// reaches prikk (the pending set and the intents are as before) and no proposal or revision is made. The control is the same push with no
+/// revocation, which is accepted as always.
+#[tokio::test]
+async fn a_push_whose_grant_is_revoked_while_it_waits_for_the_lease_is_refused_as_at_the_door() {
+    if skip_sandboxed() {
+        return;
+    }
+    let mut w = world("revoked-under-lease", Opts::default());
+    w.client.commit(1);
+    let art = w.client.artifact(&w.forge, "a1");
+    let repo = RepoId::new("r-forge");
+    let dave = || Subject::User(UserId::new("dave"));
+
+    // The door's answer to a person whose grant was revoked **before** the request (unchanged: refused at the door).
+    w.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+    let at_the_door = propose_as(&w, "forge", "tok-dave", titled("x"), &art).await;
+    assert!(
+        pending(&w.forge).is_empty() && w.changes.open_intents(&repo).unwrap().is_empty(),
+        "refused at the door: nothing reached prikk"
+    );
+    let at_the_door = (at_the_door.status, at_the_door.code());
+    assert_eq!(
+        at_the_door,
+        (StatusCode::FORBIDDEN, "forbidden".to_owned()),
+        "a reader of a public repository who may not propose"
+    );
+    w.grants
+        .grant_repo_role(dave(), repo.clone(), Role::Write)
+        .unwrap();
+
+    // The control: the grant stays, the request is held under the lease and let go: the push is accepted as always.
+    w.gate.arm("sync accept");
+    let push = propose_as(&w, "forge", "tok-dave", titled("control"), &art);
+    let hold = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            w.gate.reached()
+        })
+        .await;
+        w.gate.release();
+    };
+    let (kept, ()) = tokio::join!(push, hold);
+    assert_eq!(kept.status, StatusCode::CREATED, "{}", text(&kept));
+    let (pending_after_control, intents_after_control, changes_after_control) = (
+        pending(&w.forge),
+        w.changes.open_intents(&repo).unwrap().len(),
+        w.changes.list_changes(&repo, None).unwrap().len(),
+    );
+
+    // The revocation: committed while the request is held under the lease. A different artifact, so that the answer of "already recorded" (which
+    // asks nothing, before the lease) is not what is looked at.
+    w.client.commit(2);
+    let art2 = w.client.artifact(&w.forge, "a2");
+    w.gate.arm("sync accept");
+    let push = propose_as(&w, "forge", "tok-dave", titled("revoked"), &art2);
+    let revoke = async {
+        wait_until::wait_until(Duration::from_secs(60), "the lease was granted", || {
+            w.gate.reached()
+        })
+        .await;
+        w.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+        w.gate.release();
+    };
+    let (refused, ()) = tokio::join!(push, revoke);
+    assert_eq!(
+        (refused.status, refused.code()),
+        at_the_door,
+        "the answer the door gives a revoked person: {}",
+        text(&refused)
+    );
+    assert_eq!(
+        pending(&w.forge),
+        pending_after_control,
+        "nothing reached prikk"
+    );
+    assert_eq!(
+        w.changes.open_intents(&repo).unwrap().len(),
+        intents_after_control,
+        "no intent was journalled"
+    );
+    assert_eq!(
+        w.changes.list_changes(&repo, None).unwrap().len(),
+        changes_after_control
+    );
+    assert!(!w.changes.repo_flags(&repo).unwrap().needs_recovery);
 }

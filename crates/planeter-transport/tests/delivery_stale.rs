@@ -79,8 +79,9 @@ impl SecondConfirm {
                 && !self.ran.swap(true, Ordering::SeqCst)
             {
                 armed.store(true, Ordering::SeqCst);
-                let first =
-                    catch_unwind(AssertUnwindSafe(|| delivery.confirm(&alice(), record, id)));
+                let first = catch_unwind(AssertUnwindSafe(|| {
+                    delivery.confirm(&alice(), record, id, &|| Ok(()))
+                }));
                 assert!(first.is_err(), "the first confirm was to stop: {first:?}");
                 armed.store(false, Ordering::SeqCst);
                 (self.after_first)();
@@ -115,7 +116,7 @@ fn second_confirm(name: &str, after_first: Arc<dyn Fn() + Send + Sync>, expect_c
             .set((Arc::clone(&s.delivery), s.record.clone(), id.clone()))
             .is_ok()
     );
-    let second = s.delivery.confirm(&alice(), &s.record, &id);
+    let second = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert!(ran.load(Ordering::SeqCst), "the first confirm ran");
     assert!(
         dir.join("previous/.prikk").is_dir(),
@@ -198,7 +199,7 @@ fn when_neither_rename_works_nothing_is_removed_and_the_next_start_completes() {
     let before = prikk_tree(&s.record.path);
     let dir = dir_of(&s, &id);
 
-    let answer = s.delivery.confirm(&alice(), &s.record, &id);
+    let answer = s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()));
     assert!(
         dir.join("previous/.prikk").is_dir(),
         "the only copy of the live repository is still there ({answer:?})"
@@ -312,7 +313,7 @@ fn a_start_that_cannot_read_the_repository_leaves_the_row_and_its_directory() {
     });
     let (s, id) = reported("stale-record", Some(hook));
     let died = catch_unwind(AssertUnwindSafe(|| {
-        s.delivery.confirm(&alice(), &s.record, &id)
+        s.delivery.confirm(&alice(), &s.record, &id, &|| Ok(()))
     }));
     assert!(died.is_err());
     let dir = dir_of(&s, &id);

@@ -25,7 +25,7 @@ use planeter_core::Principal;
 use planeter_store::{DeliveryState, RepositoryRecord, StartRefusal, UserId};
 use planeter_transport::creation::cost_model;
 use planeter_transport::delivery::{DeliveryError, DeliveryService, DeliveryUpload, Report};
-use planeter_transport::{DeliveryView, FOLLOWED_REF};
+use planeter_transport::{DeliveryView, Denied, FOLLOWED_REF};
 
 use crate::api::{
     AppState, Failure, code_response, code_response_with_keys, error_response,
@@ -398,6 +398,8 @@ fn failure_response(state: &AppState, e: &DeliveryError, max_archive: u64) -> Re
         DeliveryError::TimedOut | DeliveryError::CeilingExceeded | DeliveryError::Unavailable => {
             retry_after(code_response(state, ErrorCode::Unavailable), 30)
         }
+        // answered by the handler as the door answers (never reaches here)
+        DeliveryError::Rechecked(_) => code_response(state, ErrorCode::Internal),
         // not an HTTP error: the caller shows the delivery (state `failed`) instead
         DeliveryError::Failed(_) | DeliveryError::Incomplete { .. } => {
             let _ = max_archive;
@@ -410,9 +412,54 @@ fn failure_response(state: &AppState, e: &DeliveryError, max_archive: u64) -> Re
 
 struct Door {
     record: RepositoryRecord,
+    /// The caller as the door resolved them: asked again, with the same value, under the lease (RFC 016 Amendment 1 R-3).
+    principal: Principal,
     user: UserId,
     rt: Arc<TransportRuntime>,
     svc: Arc<DeliveryService>,
+}
+
+/// **The delivery door's check, as one function** (the door and the re-check under the lease call this one): either kind of owner.
+fn merge_access_both(
+    read: &planeter_core::ReadService,
+    principal: &Principal,
+    owner: &str,
+    name: &str,
+) -> Result<RepositoryRecord, planeter_core::ProposeAccess> {
+    match read.merge_access(
+        principal,
+        &planeter_store::Owner::User(owner.to_owned()),
+        name,
+    ) {
+        Err(planeter_core::ProposeAccess::NotFound) => read.merge_access(
+            principal,
+            &planeter_store::Owner::Org(owner.to_owned()),
+            name,
+        ),
+        other => other,
+    }
+}
+
+/// **The delivery door's answer to a refused access**, one function for the first check and the re-check under the lease (RFC 016 Amendment 1
+/// R-3): a backend failure is internal, a hidden and an absent repository are one `404`, and a reader who may not deliver is told only that
+/// (`403`, counted as `forbidden`).
+fn merge_denied(
+    state: &AppState,
+    runtime: Option<&TransportRuntime>,
+    refused: &planeter_core::ProposeAccess,
+) -> Response {
+    match refused {
+        planeter_core::ProposeAccess::Backend(_) => error_response(state, Failure::Internal),
+        planeter_core::ProposeAccess::NotFound => {
+            error_response(state, Failure::Read(planeter_core::ReadError::NotFound))
+        }
+        _ => {
+            if let Some(rt) = runtime {
+                rt.export.metrics().refusal("forbidden");
+            }
+            code_response_with_keys(state, ErrorCode::Forbidden, ErrorCode::FORBIDDEN_DELIVER)
+        }
+    }
 }
 
 /// Who, where, and whether deliveries are on: the rate limits, the one read gate and the `MergeSeal` check (a stranger and a hidden
@@ -443,40 +490,11 @@ async fn door(
             owner.to_owned(),
             name.to_owned(),
         );
-        offload(move || {
-            match read.merge_access(
-                &principal,
-                &planeter_store::Owner::User(owner.clone()),
-                &name,
-            ) {
-                Err(planeter_core::ProposeAccess::NotFound) => {
-                    read.merge_access(&principal, &planeter_store::Owner::Org(owner), &name)
-                }
-                other => other,
-            }
-        })
-        .await
+        offload(move || merge_access_both(&read, &principal, &owner, &name)).await
     };
     let record = match access {
-        Err(_) | Ok(Err(planeter_core::ProposeAccess::Backend(_))) => {
-            return Err(error_response(state, Failure::Internal));
-        }
-        Ok(Err(planeter_core::ProposeAccess::NotFound)) => {
-            return Err(error_response(
-                state,
-                Failure::Read(planeter_core::ReadError::NotFound),
-            ));
-        }
-        Ok(Err(_)) => {
-            if let Some(rt) = &runtime {
-                rt.export.metrics().refusal("forbidden");
-            }
-            return Err(code_response_with_keys(
-                state,
-                ErrorCode::Forbidden,
-                ErrorCode::FORBIDDEN_DELIVER,
-            ));
-        }
+        Err(_) => return Err(error_response(state, Failure::Internal)),
+        Ok(Err(refused)) => return Err(merge_denied(state, runtime.as_deref(), &refused)),
         Ok(Ok(r)) => r,
     };
     let Some(rt) = runtime else {
@@ -498,6 +516,7 @@ async fn door(
     };
     Ok(Door {
         record,
+        principal,
         user,
         rt,
         svc,
@@ -568,6 +587,7 @@ pub(crate) async fn start_handler(
         user,
         rt,
         svc,
+        ..
     } = door;
     let max = svc.config().max_archive_bytes;
     // Before a byte of the body: the repository's state and a delivery in flight.
@@ -792,6 +812,7 @@ pub(crate) async fn confirm_handler(
 ) -> Response {
     let Door {
         record,
+        principal,
         user,
         rt,
         svc,
@@ -818,6 +839,16 @@ pub(crate) async fn confirm_handler(
     }
     let bytes = current.report.as_ref().map_or(0, |r| r.archive_bytes);
     let cost = cost_model::admission_cost(bytes);
+    // The door's own check (`merge_access_both`), asked again with the same principal right after the write lease is held (RFC 016 Amendment 1
+    // R-3).
+    let again = {
+        let (read, owner, name) = (Arc::clone(&state.read), owner.clone(), name.clone());
+        move || -> Result<(), Denied> {
+            merge_access_both(&read, &principal, &owner, &name)
+                .map(|_| ())
+                .map_err(Denied::new)
+        }
+    };
     let work = {
         let (state, svc, user, record, id) = (
             state.clone(),
@@ -830,7 +861,7 @@ pub(crate) async fn confirm_handler(
             state
                 .gate
                 .run_weighted_heavy(cost, "delivery-confirm", move || {
-                    svc.confirm(&user, &record, &id)
+                    svc.confirm(&user, &record, &id, &again)
                 })
                 .await
         })
@@ -846,6 +877,13 @@ pub(crate) async fn confirm_handler(
             // the request worked; the delivery did not (its view says so), or it stopped after its exchange and will be finished
             Ok(Ok(Err(DeliveryError::Failed(_)))) => {}
             Ok(Ok(Err(DeliveryError::Incomplete { .. }))) => status = StatusCode::ACCEPTED,
+            // The re-check refused under the lease: answered as the door answers (the delivery is as it was, `reported`).
+            Ok(Ok(Err(DeliveryError::Rechecked(denied)))) => {
+                return match denied.value::<planeter_core::ProposeAccess>() {
+                    Some(refused) => merge_denied(&state, Some(&rt), refused),
+                    None => error_response(&state, Failure::Internal),
+                };
+            }
             Ok(Ok(Err(e))) => {
                 rt.export.metrics().refusal(e.reason());
                 return failure_response(&state, &e, max);

@@ -4,6 +4,9 @@
 
 #![allow(dead_code)]
 
+#[path = "lease_gate.rs"]
+pub mod lease_gate;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -362,6 +365,8 @@ pub struct Services {
     pub artifacts: Arc<ArtifactStore>,
     pub export: Arc<ExportService>,
     pub leases: Arc<LeaseManager>,
+    /// The stand-in that holds a lease at the moment a test chooses (RFC 016 Amendment 1 R-3).
+    pub gate: Arc<lease_gate::LeaseGate>,
     pub metrics: Arc<Metrics>,
     pub propose: Arc<ProposeService>,
     pub recovery: Arc<RecoveryService>,
@@ -426,8 +431,9 @@ pub fn open_full(
     let deliveries = db.deliveries.clone();
     let changes = db.changes.clone();
     let revisions = db.revisions.clone();
+    let gate = lease_gate::LeaseGate::new(db.leases.clone());
     let leases = Arc::new(LeaseManager::new(
-        db.leases.clone(),
+        gate.clone(),
         new_boot_id(),
         real_clock,
         Duration::from_secs(1),
@@ -520,6 +526,7 @@ pub fn open_full(
         artifacts,
         export,
         leases,
+        gate,
         metrics,
         propose,
         recovery,
@@ -581,7 +588,7 @@ impl Services {
         up.write(artifact).unwrap();
         let up = up.finish().unwrap();
         self.propose
-            .accept(&self.record, &who, &meta, &plan, up)
+            .accept(&self.record, &who, &meta, &plan, up, &|| Ok(()))
             .unwrap()
     }
 }

@@ -64,7 +64,9 @@ fn a_delivery_to_a_repository_at_format_8_leaves_it_at_format_8() {
     assert_eq!(format_of(&s.record.path, &base), 8);
     let (id, report) = deliver(&s, &fixtures().d1).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(
         format_of(&s.record.path, &base),
         8,
@@ -81,7 +83,9 @@ fn a_delivery_to_a_repository_at_format_9_leaves_it_at_format_9() {
     assert_eq!(format_of(&s.record.path, &base), 9);
     let (id, report) = deliver(&s, &fixtures().d1).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(format_of(&s.record.path, &base), 9);
     assert!(s.live().verify().unwrap().verdict.ok);
 }
@@ -93,7 +97,9 @@ fn a_delivery_to_a_repository_at_format_10_leaves_it_at_format_10() {
     assert_eq!(format_of(&s.record.path, &base), 10);
     let (id, report) = deliver(&s, &fixtures().d1).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
-    s.delivery.confirm(&alice(), &s.record, &id).unwrap();
+    s.delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap();
     assert_eq!(format_of(&s.record.path, &base), 10);
     // the second witness of the trust chain is in the installed repository, and the repository verifies
     assert!(s.record.path.join(".prikk/anchor").is_dir());
@@ -161,7 +167,10 @@ fn a_stage_that_changed_format_after_the_report_is_refused_at_the_confirmation_a
     let (id, report) = deliver(&s, &fx.d1).unwrap();
     assert!(report.is_acceptable(), "{report:?}");
     // the stage is now format 10 (the seam), the live repository 8: the re-check under the lease says so
-    let err = s.delivery.confirm(&alice(), &s.record, &id).unwrap_err();
+    let err = s
+        .delivery
+        .confirm(&alice(), &s.record, &id, &|| Ok(()))
+        .unwrap_err();
     assert!(
         matches!(&err, planeter_transport::DeliveryError::Failed(w) if w == "format_differs"),
         "{err:?}"

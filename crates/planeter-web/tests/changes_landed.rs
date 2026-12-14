@@ -261,7 +261,7 @@ fn land(s: &Site, archive: &Path) {
     let _ = report;
     s.svc
         .delivery
-        .confirm(&alice(), &s.svc.record, &id)
+        .confirm(&alice(), &s.svc.record, &id, &|| Ok(()))
         .unwrap();
 }
 

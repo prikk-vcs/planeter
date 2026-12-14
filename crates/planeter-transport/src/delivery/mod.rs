@@ -73,6 +73,7 @@ use crate::metrics::Metrics;
 use crate::proposals::FOLLOWED_REF;
 use crate::propose::{ProposeConfig, SlotGuard, Slots};
 use crate::recovery::RecoveryService;
+use crate::refusal::{Denied, Recheck};
 
 pub use rule::{
     Acceptable, LiveFacts, RefFacts, Refusal, StagedFacts, check_format, decide, offending_ref,
@@ -158,6 +159,10 @@ pub enum DeliveryError {
     Incomplete { delivery_id: String },
     /// Something the caller cannot fix (logged).
     Unavailable,
+    /// **The caller's re-check refused, under the lease** (RFC 016 Amendment 1 R-3): the grant was revoked while the confirmation waited for the
+    /// lease. The delivery is as a refused request leaves it (`reported`, its stage kept until it expires or is cancelled); the web layer
+    /// answers the value as the door answers it.
+    Rechecked(Denied),
 }
 
 impl DeliveryError {
@@ -176,6 +181,7 @@ impl DeliveryError {
             DeliveryError::CeilingExceeded => "ceiling",
             DeliveryError::Incomplete { .. } => "delivery_unfinished",
             DeliveryError::Unavailable => "unavailable",
+            DeliveryError::Rechecked(_) => "rechecked",
         }
     }
 }
@@ -1395,11 +1401,16 @@ impl DeliveryService {
     // -------------------------------------------------------------------------------- confirm
 
     /// Carry out a reported, acceptable delivery of `principal` (RFC 008 D-7). **The one place that writes.**
+    ///
+    /// **`recheck` is the web layer's own authorization, asked again right after the write lease is held** (RFC 016 Amendment 1 R-3; see
+    /// [`crate::refusal`]), before the delivery's row is read again: a refusal is [`DeliveryError::Rechecked`], the lease is released and nothing
+    /// is moved. The completion of an interrupted delivery ([`DeliveryService::resume`] and the start-up's) has no person and asks nothing.
     pub fn confirm(
         &self,
         principal: &UserId,
         record: &RepositoryRecord,
         delivery_id: &str,
+        recheck: Recheck<'_>,
     ) -> Result<Installed, DeliveryError> {
         if !delivery_id_ok(delivery_id) {
             return Err(DeliveryError::NotFound);
@@ -1463,6 +1474,9 @@ impl DeliveryService {
             }
             Err(e) => return Err(unavailable("cannot take the write lease", e)),
         };
+        // **The grant, asked again under the lease, before the row is read again** (RFC 016 Amendment 1 R-3). Every time, once. The lease goes
+        // back with this return; the delivery is `reported` as it was.
+        let _ = &recheck; // SHIM (red): the real call is the next commit
         // The row once more, under the lease: a confirmation that held the lease before this one has said what became of the delivery.
         // (A cancellation or the expiry takes no lease: each change of state below is conditional for that.)
         let row = self
@@ -1476,7 +1490,7 @@ impl DeliveryService {
         let dir = self.dir_of(delivery_id);
         // Re-check under the lease: the live tip is the one the report saw, the staged archive is the one that was checked, and the
         // rule still holds. Nothing has been touched yet: a failure here is `failed` and the live repository is as it was.
-        let recheck = (|| -> Result<(), String> {
+        let live_check = (|| -> Result<(), String> {
             let on_disk = dir.join("in").join(ARCHIVE_FILE);
             let digest = digest_of(&on_disk).map_err(|_| "unavailable".to_owned())?;
             if digest != row.archive_digest {
@@ -1521,7 +1535,7 @@ impl DeliveryService {
                 Err(r) => Err(r.code().to_owned()),
             }
         })();
-        if let Err(word) = recheck {
+        if let Err(word) = live_check {
             self.advance(
                 delivery_id,
                 DeliveryState::Reported,
