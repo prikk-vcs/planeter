@@ -139,6 +139,14 @@ fn usage_is_one_snapshot() {
 }
 
 #[test]
+fn a_recovery_run_is_read_as_one_snapshot() {
+    conformance::a_recovery_run_is_read_as_one_snapshot(
+        &Engine::new("recovery-snapshot"),
+        Race::new(Way::TwoHandles),
+    );
+}
+
+#[test]
 fn decisions_on_answers_each_pair_once_in_order() {
     conformance::decisions_on_answers_each_pair_once_in_order(
         &Engine::new("decisions-on-order"),

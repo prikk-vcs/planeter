@@ -72,11 +72,20 @@ fn steps_of(conn: &rusqlite::Connection, id: &str) -> Result<Vec<RecoveryStep>> 
     rows.map(|r| r.map_err(backend)).collect()
 }
 
-fn run_from(
-    conn: &rusqlite::Connection,
-    row: (String, String, String, i64, Option<i64>, Option<String>),
-) -> Result<RecoveryRecord> {
-    let steps = steps_of(conn, &row.0)?;
+type RunRow = (String, String, String, i64, Option<i64>, Option<String>);
+
+fn run_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+    ))
+}
+
+fn run_from(row: RunRow, steps: Vec<RecoveryStep>) -> Result<RecoveryRecord> {
     Ok(RecoveryRecord {
         recovery_id: row.0,
         repo_id: RepoId::new(row.1),
@@ -169,46 +178,74 @@ impl RecoveryStore for SqliteRecoveries {
     }
 
     fn get(&self, id: &str) -> Result<Option<RecoveryRecord>> {
-        let conn = self.db.lock()?;
-        let row = conn
+        // **One snapshot** (RFC 016 Amendment 1 R-2): the run and its steps are read in one read transaction, so a writer that is adding steps
+        // is seen as of one moment, never between the two reads.
+        let mut conn = self.db.lock()?;
+        let tx = conn.transaction().map_err(backend)?;
+        let row = tx
             .query_row(
                 &format!("{SELECT_RUN} WHERE recovery_id = ?1"),
                 params![id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                    ))
-                },
+                run_row,
             )
             .optional()
             .map_err(backend)?;
-        row.map(|row| run_from(&conn, row)).transpose()
+        row.map(|row| {
+            let steps = steps_of(&tx, &row.0)?;
+            run_from(row, steps)
+        })
+        .transpose()
     }
 
     fn recent(&self, repo: &RepoId, limit: usize) -> Result<Vec<RecoveryRecord>> {
-        let conn = self.db.lock()?;
-        let mut stmt = conn
-            .prepare(&format!("{SELECT_RUN} WHERE repo_id = ?1 ORDER BY started_at DESC, recovery_id DESC LIMIT ?2"))
-            .map_err(backend)?;
-        let rows: Vec<_> = stmt
-            .query_map(params![repo.as_str(), to_db(limit as u64)?], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
+        // One read transaction, **two queries**: the runs, and the steps of all of them (not one query per run), as of one moment.
+        let limit = to_db(limit as u64)?;
+        let mut conn = self.db.lock()?;
+        let tx = conn.transaction().map_err(backend)?;
+        let runs: Vec<RunRow> = {
+            let mut stmt = tx
+                .prepare(&format!("{SELECT_RUN} WHERE repo_id = ?1 ORDER BY started_at DESC, recovery_id DESC LIMIT ?2"))
+                .map_err(backend)?;
+            stmt.query_map(params![repo.as_str(), limit], run_row)
+                .map_err(backend)?
+                .collect::<std::result::Result<_, _>>()
+                .map_err(backend)?
+        };
+        let mut steps: std::collections::HashMap<String, Vec<RecoveryStep>> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT recovery_id, seq, name, started_at, ended_at, outcome, detail FROM recovery_steps \
+                     WHERE recovery_id IN (SELECT recovery_id FROM recoveries WHERE repo_id = ?1 \
+                     ORDER BY started_at DESC, recovery_id DESC LIMIT ?2) ORDER BY recovery_id, seq",
+                )
+                .map_err(backend)?;
+            let rows = stmt
+                .query_map(params![repo.as_str(), limit], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        RecoveryStep {
+                            seq: col_u32(r, 1)?,
+                            name: r.get(2)?,
+                            started_at: col_u64(r, 3)?,
+                            ended_at: col_opt_u64(r, 4)?,
+                            outcome: r.get(5)?,
+                            detail: r.get(6)?,
+                        },
+                    ))
+                })
+                .map_err(backend)?;
+            for row in rows {
+                let (id, step) = row.map_err(backend)?;
+                steps.entry(id).or_default().push(step);
+            }
+        }
+        runs.into_iter()
+            .map(|row| {
+                let own = steps.remove(&row.0).unwrap_or_default();
+                run_from(row, own)
             })
-            .map_err(backend)?
-            .collect::<std::result::Result<_, _>>()
-            .map_err(backend)?;
-        rows.into_iter().map(|row| run_from(&conn, row)).collect()
+            .collect()
     }
 }

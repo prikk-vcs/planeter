@@ -1711,6 +1711,74 @@ pub fn racing_starts_for_a_principals_last_place_have_one_winner(world: &dyn Wor
     });
 }
 
+/// **`RecoveryStore::get` and `recent` are one snapshot** (R-2). A run is being written (its steps begun and ended one by one, then the run
+/// ended) while a reader reads it again and again: **every read** shows steps numbered 1…m in order with no gap, every step but the last ended,
+/// and a run that shows its outcome shows all its steps, ended. (Always two handles in the engine's test: one handle would serialise the reader
+/// behind the writer.)
+pub fn a_recovery_run_is_read_as_one_snapshot(world: &dyn World, race: Race) {
+    const OP: &str = "RecoveryStore::get and recent (one snapshot)";
+    const STEPS: u32 = 6;
+    fn consistent(r: &crate::recovery::RecoveryRecord) -> bool {
+        let m = r.steps.len() as u32;
+        let numbered = r
+            .steps
+            .iter()
+            .enumerate()
+            .all(|(i, s)| s.seq == i as u32 + 1);
+        let ended_but_last = r
+            .steps
+            .iter()
+            .take(r.steps.len().saturating_sub(1))
+            .all(|s| s.ended_at.is_some());
+        let finished =
+            r.outcome.is_none() || (m == STEPS && r.steps.iter().all(|s| s.ended_at.is_some()));
+        numbered && ended_but_last && finished
+    }
+    rounds(world, &race, |round, h| {
+        let id = "x1";
+        h[0].recoveries.begin(id, &repo(), "op", 10).unwrap();
+        let out = race_with(&Race { threads: 2, ..race }, |i| {
+            let s = at(h, i);
+            if i == 0 {
+                for n in 1..=STEPS {
+                    s.recoveries.begin_step(id, n, "step", 11).unwrap();
+                    s.recoveries.end_step(id, n, "ok", "", 12).unwrap();
+                }
+                s.recoveries.end(id, "recovered", 13).unwrap();
+                Vec::new()
+            } else {
+                let mut bad = Vec::new();
+                for _ in 0..2000 {
+                    let got = s.recoveries.get(id).unwrap().unwrap();
+                    let recent = s.recoveries.recent(&repo(), 5).unwrap();
+                    if !consistent(&got) {
+                        bad.push(got.clone());
+                    }
+                    if let Some(r) = recent.first()
+                        && !consistent(r)
+                    {
+                        bad.push(r.clone());
+                    }
+                    if got.outcome.is_some() {
+                        break;
+                    }
+                    std::thread::yield_now();
+                }
+                bad
+            }
+        });
+        if !out[1].is_empty() {
+            fail(
+                OP,
+                &race,
+                round,
+                "every read shows steps 1..m in order, ended but the last, and a finished run whole",
+                &out[1][0],
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1741,4 +1809,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     a_claim_and_a_sweep_at_the_edge_of_the_expiry_have_one_winner(world, race);
     racing_advances_of_one_delivery_have_one_winner(world, race);
     racing_starts_for_a_principals_last_place_have_one_winner(world, race);
+    a_recovery_run_is_read_as_one_snapshot(world, race);
 }
