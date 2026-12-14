@@ -18,7 +18,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use planeter_store::store::Result;
 use planeter_store::{
     MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    RepositoryStore, Role, StoreError, Subject, TeamId, UserId, Visibility,
+    RepositoryStore, Role, Rule, StoreError, Subject, TeamId, UserId, Visibility,
 };
 
 /// A shared SQLite database handle (cheap to clone; one connection behind a mutex).
@@ -345,10 +345,7 @@ impl SqliteRepositoryStore {
             .optional()
             .map_err(backend)?;
         if by_id.is_some() {
-            return Err(StoreError::Conflict(format!(
-                "repo_id {} already exists",
-                record.repo_id
-            )));
+            return Err(StoreError::Conflict(Rule::RepositoryId));
         }
         let by_name: Option<String> = conn
             .query_row(
@@ -359,11 +356,7 @@ impl SqliteRepositoryStore {
             .optional()
             .map_err(backend)?;
         if by_name.is_some() {
-            return Err(StoreError::Conflict(format!(
-                "{}/{} already exists",
-                record.owner.handle(),
-                record.name
-            )));
+            return Err(StoreError::Conflict(Rule::RepositoryName));
         }
         conn.execute(
             "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, \
@@ -442,11 +435,7 @@ impl RepositoryStore for SqliteRepositoryStore {
             .optional()
             .map_err(backend)?;
         if taken.is_some_and(|t| t != repo_id.as_str()) {
-            return Err(StoreError::Conflict(format!(
-                "{}/{} already exists",
-                new_owner.handle(),
-                new_name
-            )));
+            return Err(StoreError::Conflict(Rule::RepositoryName));
         }
         // repo_id and path are intentionally left unchanged (RFC 001 D-5).
         conn.execute(

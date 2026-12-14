@@ -8,7 +8,7 @@ use planeter_store::store::Result;
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentRecord, IntentState,
     LeaveOutcome, NewRevision, RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget,
-    StoreError, Usage, pack_ids, unpack_ids,
+    Rule, StoreError, Usage, pack_ids, unpack_ids,
 };
 
 // ------------------------------------------------------------------------------------------------ SQLite
@@ -344,9 +344,9 @@ fn unique_violation(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation)
 }
 
-fn map_insert(e: rusqlite::Error, rule: &'static str) -> StoreError {
+fn map_insert(e: rusqlite::Error, rule: Rule) -> StoreError {
     if unique_violation(&e) {
-        StoreError::Duplicate(rule)
+        StoreError::Conflict(rule)
     } else {
         backend(e)
     }
@@ -386,7 +386,7 @@ impl ChangeStore for SqliteChangeStore {
                 "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
             )
-            .map_err(|e| if unique_violation(&e) { StoreError::Conflict("change id".to_owned()) } else { backend(e) })?;
+            .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::ChangeId) } else { backend(e) })?;
         Ok(())
     }
 
@@ -570,7 +570,7 @@ impl ChangeStore for SqliteChangeStore {
                     "INSERT INTO intents (intent_id, repo_id, artifact_digest, pending_before, principal, started_at, attempts, state, artifact_bytes) VALUES (?1,?2,?3,?4,?5,?6,1,'open',?7)",
                     params![intent_id, repo.as_str(), digest, blob, principal, now as i64, artifact_bytes as i64],
                 )
-                .map_err(|e| if unique_violation(&e) { StoreError::Conflict("intent id".to_owned()) } else { backend(e) })?;
+                .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::IntentId) } else { backend(e) })?;
                 intent_id.to_owned()
             }
         };
@@ -677,7 +677,7 @@ impl ChangeStore for SqliteChangeStore {
                     "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                     params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
                 )
-                .map_err(|e| if unique_violation(&e) { StoreError::Conflict("change id".to_owned()) } else { backend(e) })?;
+                .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::ChangeId) } else { backend(e) })?;
             }
             RevisionTarget::Existing => {
                 let state: Option<String> = tx
@@ -710,9 +710,7 @@ impl ChangeStore for SqliteChangeStore {
             .optional()
             .map_err(backend)?;
         if same_artifact.is_some() {
-            return Err(StoreError::Duplicate(
-                "an identical artifact is one revision",
-            ));
+            return Err(StoreError::Conflict(Rule::IdenticalArtifact));
         }
         // The number is the next one of the proposal, **assigned here**, under the lock that no other recorder holds.
         let seq: i64 = tx
@@ -729,7 +727,7 @@ impl ChangeStore for SqliteChangeStore {
             "INSERT INTO revisions (revision_id, change_id, repo_id, seq, artifact_digest, artifact_bytes, declared_base, claim_ids, added_patch_ids, declared_patch_ids, claim_outcomes, submitter, author_key_ids, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), seq, revision.artifact_digest, revision.artifact_bytes as i64, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, revision.created_at as i64],
         )
-        .map_err(|e| map_insert(e, "a revision's identity and numbering are unique"))?;
+        .map_err(|e| map_insert(e, Rule::RevisionIdentity))?;
         if self
             .fail_after_revision
             .load(std::sync::atomic::Ordering::Relaxed)

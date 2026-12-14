@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, params};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::recovery::bounded;
 use planeter_store::store::Result;
-use planeter_store::{RecoveryRecord, RecoveryStep, RecoveryStore, RepoId, StoreError};
+use planeter_store::{RecoveryRecord, RecoveryStep, RecoveryStore, RepoId, Rule, StoreError};
 
 // ------------------------------------------------------------------------------------------------ SQLite
 
@@ -105,7 +105,7 @@ impl RecoveryStore for SqliteRecoveries {
             .map(drop)
             .map_err(|e| match e {
                 rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation => {
-                    StoreError::Conflict("recovery id".to_owned())
+                    StoreError::Conflict(Rule::RecoveryId)
                 }
                 other => backend(other),
             })
@@ -133,7 +133,7 @@ impl RecoveryStore for SqliteRecoveries {
             rusqlite::Error::SqliteFailure(f, _)
                 if f.code == rusqlite::ErrorCode::ConstraintViolation =>
             {
-                StoreError::Conflict("step number".to_owned())
+                StoreError::Conflict(Rule::StepNumber)
             }
             other => backend(other),
         })

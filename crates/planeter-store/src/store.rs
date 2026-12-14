@@ -6,30 +6,84 @@ use std::fmt;
 
 use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord};
 
-/// A repository-store failure.
+/// A uniqueness rule that a write broke (RFC 016 Amendment 1 R-1): **named, never a value**. Every rule of the stores that can be broken by a caller
+/// that raced another is here; the text of each is what the log said before there was an enum (the rules that said `duplicate:` still do).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Rule {
+    /// A repository with this id exists (was `conflict: repo_id … already exists`).
+    RepositoryId,
+    /// A repository with this `owner/name` exists, ready or being created (was `conflict: … already exists`).
+    RepositoryName,
+    /// A proposal with this id exists.
+    ChangeId,
+    /// An intent with this id exists.
+    IntentId,
+    /// A recovery run with this id exists.
+    RecoveryId,
+    /// A step number of a recovery run is used.
+    StepNumber,
+    /// A comment with this id exists.
+    CommentId,
+    /// A comment row's own key is taken (the hide and unhide statements; cannot happen under their transaction).
+    Comment,
+    /// A decision row's own key is taken (cannot happen: a decision is written as an upsert).
+    Decision,
+    /// RFC 005 D-1: an identical artifact is one revision (was `duplicate: an identical artifact is one revision`).
+    IdenticalArtifact,
+    /// A revision's identity and its number in its proposal are unique (was `duplicate: a revision's identity and numbering are unique`).
+    RevisionIdentity,
+}
+
+impl Rule {
+    /// The word before the text in a log line: `duplicate` for the two rules that were [`StoreError::Duplicate`], `conflict` for the rest.
+    pub fn label(self) -> &'static str {
+        match self {
+            Rule::IdenticalArtifact | Rule::RevisionIdentity => "duplicate",
+            _ => "conflict",
+        }
+    }
+}
+
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Rule::RepositoryId => "repository id already exists",
+            Rule::RepositoryName => "repository owner/name already exists",
+            Rule::ChangeId => "change id",
+            Rule::IntentId => "intent id",
+            Rule::RecoveryId => "recovery id",
+            Rule::StepNumber => "step number",
+            Rule::CommentId => "comment id",
+            Rule::Comment => "comment",
+            Rule::Decision => "decision",
+            Rule::IdenticalArtifact => "an identical artifact is one revision",
+            Rule::RevisionIdentity => "a revision's identity and numbering are unique",
+        })
+    }
+}
+
+/// A store failure (RFC 016 Amendment 1 R-1: **four** kinds; a racing caller that lost is told by the operation's own answer, or by
+/// [`StoreError::Conflict`] with the rule it broke, never by [`StoreError::Backend`]).
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StoreError {
-    /// A record with this `repo_id`, or this `owner/name`, already exists.
-    Conflict(String),
     /// No record for the given key.
     NotFound,
+    /// A uniqueness rule was broken (RFC 005 D-1: an identical artifact is one revision; one open intent per artifact; a taken id or name).
+    Conflict(Rule),
+    /// A value the store refuses to keep (a malformed id, a state it does not know, an illegal transition, an integer that does not fit).
+    Invalid(String),
     /// A backend (I/O, database) failure.
     Backend(String),
-    /// A uniqueness rule was broken (RFC 005 D-1: an identical artifact is one revision; a change's revisions are
-    /// numbered once; one open intent per artifact). The text names the rule, never a value.
-    Duplicate(&'static str),
-    /// A value the store refuses to keep (a malformed id, a state it does not know, an illegal transition).
-    Invalid(String),
 }
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StoreError::Conflict(what) => write!(f, "conflict: {what}"),
+            StoreError::Conflict(rule) => write!(f, "{}: {rule}", rule.label()),
             StoreError::NotFound => f.write_str("repository record not found"),
             StoreError::Backend(e) => write!(f, "store backend error: {e}"),
-            StoreError::Duplicate(rule) => write!(f, "duplicate: {rule}"),
             StoreError::Invalid(what) => write!(f, "invalid: {what}"),
         }
     }

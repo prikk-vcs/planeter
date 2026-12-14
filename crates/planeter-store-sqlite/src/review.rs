@@ -11,7 +11,7 @@ use planeter_store::review::check_hide;
 use planeter_store::store::Result;
 use planeter_store::{
     ChangeState, CommentRecord, DecisionOutcome, DecisionRecord, HiddenRecord, ModerationEntry,
-    ModerationOutcome, ReviewFailPoint, ReviewStore, StoreError,
+    ModerationOutcome, ReviewFailPoint, ReviewStore, Rule, StoreError,
 };
 
 // ------------------------------------------------------------------------------------------------ SQLite
@@ -167,13 +167,13 @@ fn decision_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<DecisionRecord> {
 
 /// A database rule that says no is the caller's mistake (`Invalid`), a taken key is a `Conflict`; anything else is the
 /// backend's.
-fn map_write(e: rusqlite::Error, taken: &str) -> StoreError {
+fn map_write(e: rusqlite::Error, taken: Rule) -> StoreError {
     if let rusqlite::Error::SqliteFailure(f, msg) = &e
         && f.code == rusqlite::ErrorCode::ConstraintViolation
     {
         let m = msg.clone().unwrap_or_default();
         if m.contains("UNIQUE") || m.contains("PRIMARY KEY") {
-            return StoreError::Conflict(taken.to_owned());
+            return StoreError::Conflict(taken);
         }
         return StoreError::Invalid(if m.is_empty() {
             "a rule of the store".to_owned()
@@ -205,7 +205,7 @@ impl ReviewStore for SqliteReviewStore {
                 c.created_at as i64
             ],
         )
-        .map_err(|e| map_write(e, "comment id"))?;
+        .map_err(|e| map_write(e, Rule::CommentId))?;
         Ok(())
     }
 
@@ -314,7 +314,7 @@ impl ReviewStore for SqliteReviewStore {
                 "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1 AND hidden_by IS NULL",
                 params![id, by, reason, now as i64],
             )
-            .map_err(|e| map_write(e, "comment"))?;
+            .map_err(|e| map_write(e, Rule::Comment))?;
         if changed != 1 {
             return Ok(ModerationOutcome::AlreadyInThatState);
         }
@@ -424,7 +424,7 @@ impl ReviewStore for SqliteReviewStore {
              WHERE change_id = ?1 AND revision_seq = ?2 AND reviewer = ?3",
             params![d.change_id, i64::from(d.revision_seq), d.reviewer, d.created_at as i64],
         )
-        .map_err(|e| map_write(e, "decision"))?;
+        .map_err(|e| map_write(e, Rule::Decision))?;
         if self.fail_after_history.load(Ordering::Relaxed) {
             return Err(StoreError::Backend(
                 "injected failure after the history insert".to_owned(),
@@ -445,7 +445,7 @@ impl ReviewStore for SqliteReviewStore {
                     d.created_at as i64
                 ],
             )
-            .map_err(|e| map_write(e, "decision"))?;
+            .map_err(|e| map_write(e, Rule::Decision))?;
         if written != 1 {
             return Err(StoreError::Backend("a decision was not written".to_owned()));
         }

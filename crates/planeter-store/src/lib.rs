@@ -42,4 +42,4 @@ pub use review::{
 };
 pub use revision::RevisionStore;
 pub use stage::{ClaimError, StageLimits, StageRecord, StageRefusal, StageState, StageStore};
-pub use store::{RepositoryStore, StoreError};
+pub use store::{RepositoryStore, Rule, StoreError};

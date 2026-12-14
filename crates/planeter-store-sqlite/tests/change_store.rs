@@ -4,7 +4,7 @@
 
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentState, LeaveOutcome,
-    RecordOutcome, RepoId, RevisionRecord, RevisionTarget, StoreError, pack_ids, unpack_ids,
+    RecordOutcome, RepoId, RevisionRecord, RevisionTarget, Rule, StoreError, pack_ids, unpack_ids,
 };
 use planeter_store_sqlite::{SqliteChangeStore, SqliteDb};
 
@@ -406,7 +406,7 @@ fn an_identical_artifact_is_one_revision(s: &dyn ChangeStore) {
         )
         .unwrap_err();
     assert!(
-        matches!(err, StoreError::Duplicate(rule) if rule.contains("identical artifact")),
+        matches!(err, StoreError::Conflict(Rule::IdenticalArtifact)),
         "{err:?}"
     );
     assert_eq!(

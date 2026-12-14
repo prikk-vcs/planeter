@@ -36,7 +36,7 @@ use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
 use planeter_prikk::{PrikkError, PrikkRepo};
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, NewRevision, RecordOutcome,
-    RepoId, RepositoryRecord, RevisionRecord, RevisionTarget, StoreError as RecordError,
+    RepoId, RepositoryRecord, RevisionRecord, RevisionTarget,
 };
 
 use crate::artifacts::{AcceptDir, ArtifactStore, Digest, StoreError, UploadWriter};
@@ -1127,15 +1127,11 @@ impl ProposeService {
                 ));
             }
             Err(e) => {
-                let cause = match e {
-                    RecordError::Duplicate(_) => IncompleteCause::Recording,
-                    _ => IncompleteCause::Recording,
-                };
                 return Err(self.incomplete(
                     record,
                     up,
                     &intent,
-                    cause,
+                    IncompleteCause::Recording,
                     &e.to_string(),
                     lease_wait,
                 ));
