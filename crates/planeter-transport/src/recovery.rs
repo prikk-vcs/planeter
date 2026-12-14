@@ -1168,7 +1168,7 @@ impl RecoveryService {
         // **The administrator's grant, asked again under the lease, before the witnesses are read again** (RFC 016 Amendment 1 R-3). Every time,
         // once; the unattended run has no person and no re-check. The lease goes back with this return.
         if let Some(recheck) = recheck {
-            let _ = &recheck; // SHIM (red): the real call is the next commit
+            recheck().map_err(RecoveryError::Rechecked)?;
         }
 
         // 3. the witnesses again, under the lease (another run may have finished first; a holder may have appeared).

@@ -1476,7 +1476,7 @@ impl DeliveryService {
         };
         // **The grant, asked again under the lease, before the row is read again** (RFC 016 Amendment 1 R-3). Every time, once. The lease goes
         // back with this return; the delivery is `reported` as it was.
-        let _ = &recheck; // SHIM (red): the real call is the next commit
+        recheck().map_err(DeliveryError::Rechecked)?;
         // The row once more, under the lease: a confirmation that held the lease before this one has said what became of the delivery.
         // (A cancellation or the expiry takes no lease: each change of state below is conditional for that.)
         let row = self

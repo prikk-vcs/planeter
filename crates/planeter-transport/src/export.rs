@@ -826,7 +826,7 @@ impl ExportService {
         let lease_wait = waited.elapsed();
         // **The grant, asked again under the lease, before any object is made** (RFC 016 Amendment 1 R-3). Every time, once. The lease and the
         // slot go back with this return.
-        let _ = &recheck; // SHIM (red): the real call is the next commit
+        recheck().map_err(FetchError::Rechecked)?;
         // The state can have changed while this request waited: the artifact is keyed by what X now holds.
         let fp = self.state(record)?;
         let key = CacheKey {

@@ -889,7 +889,7 @@ impl ProposeService {
 
         // **The grant, asked again under the lease, before anything is journalled, derived or run** (RFC 016 Amendment 1 R-3). Every time, once.
         // The lease goes back with this return.
-        let _ = &recheck; // SHIM (red): the real call is the next commit
+        recheck().map_err(ProposeError::Rechecked)?;
 
         // **Under the lease, before anything reaches prikk**, the proposal is read again (RFC 016 Amendment 1 §3): a push to a proposal that was
         // closed or landed while this one waited for the lease is refused at once, with the answer of the early check, and nothing is journalled
