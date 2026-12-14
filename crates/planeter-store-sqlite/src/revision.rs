@@ -42,23 +42,19 @@ impl RevisionStore for SqliteRevisions {
             .map_err(backend)?;
         let mut rows = stmt.query(params![repo_id.as_str()]).map_err(backend)?;
         match rows.next().map_err(backend)? {
-            Some(r) => Ok(from_db(r.get::<_, i64>(0).map_err(backend)?)?),
+            Some(r) => from_db(r.get::<_, i64>(0).map_err(backend)?),
             None => Ok(0),
         }
     }
 
     fn bump(&self, repo_id: &RepoId) -> Result<u64> {
         let conn = self.db.lock()?;
-        // One statement: an upsert that adds one, so two bumps never read the same value.
-        conn.execute(
-            "INSERT INTO repo_revisions (repo_id, revision) VALUES (?1, 1) \
-             ON CONFLICT(repo_id) DO UPDATE SET revision = revision + 1",
-            params![repo_id.as_str()],
-        )
-        .map_err(backend)?;
+        // **One statement**, and its own answer: an upsert that adds one and `RETURNING` the value it wrote, so that two bumps, on any handle,
+        // are never told the same value (a read after the write could see another caller's).
         let n: i64 = conn
             .query_row(
-                "SELECT revision FROM repo_revisions WHERE repo_id = ?1",
+                "INSERT INTO repo_revisions (repo_id, revision) VALUES (?1, 1) \
+                 ON CONFLICT(repo_id) DO UPDATE SET revision = revision + 1 RETURNING revision",
                 params![repo_id.as_str()],
                 |r| r.get(0),
             )
