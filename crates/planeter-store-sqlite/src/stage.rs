@@ -245,13 +245,17 @@ impl StageStore for SqliteStageStore {
     }
 
     fn remove_if_expired(&self, stage_id: &str, now: u64) -> Result<bool> {
-        match self.get(stage_id)? {
-            Some(r) if r.state == StageState::Staged && r.expires_at <= now => {
-                self.remove(stage_id)?;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
+        // One statement, and its own answer: the record goes only if it is still `staged` and its time is over, and the row count says whether
+        // this call removed it (a claim that came first left it `confirming`, and nothing is removed).
+        let n = self
+            .db
+            .lock()?
+            .execute(
+                "DELETE FROM repo_stages WHERE stage_id = ?1 AND state = 'staged' AND expires_at <= ?2",
+                params![stage_id, to_db(now)?],
+            )
+            .map_err(backend)?;
+        Ok(n == 1)
     }
 
     fn release(&self, stage_id: &str) -> Result<()> {
