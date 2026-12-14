@@ -1324,6 +1324,31 @@ pub fn racing_grants_leave_the_greatest_role(world: &dyn World, race: Race) {
     });
 }
 
+/// **`bump`** (R-2). Racers bump one repository's counter: the values they are told are **1…N, each once** (a call is told the value *its own*
+/// increment produced, never another's), and the counter reads N.
+pub fn racing_bumps_are_told_different_values(world: &dyn World, race: Race) {
+    const OP: &str = "bump (racing bumps)";
+    rounds(world, &race, |round, h| {
+        let out = race_with(&race, |i| at(h, i).revisions.bump(&repo()));
+        let mut told: Vec<u64> = out
+            .iter()
+            .filter_map(|r| r.as_ref().ok().copied())
+            .collect();
+        told.sort_unstable();
+        let want: Vec<u64> = (1..=race.threads as u64).collect();
+        let read = h[0].revisions.get(&repo()).unwrap();
+        if told != want || read != race.threads as u64 {
+            fail(
+                OP,
+                &race,
+                round,
+                "the values told are 1..N, each once, and the counter reads N",
+                (&out, read),
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1346,4 +1371,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     mark_ready_is_once_and_brings_one_set_of_key_events(world, race);
     a_repository_seen_ready_is_seen_with_its_key_events(world, race);
     racing_grants_leave_the_greatest_role(world, race);
+    racing_bumps_are_told_different_values(world, race);
 }

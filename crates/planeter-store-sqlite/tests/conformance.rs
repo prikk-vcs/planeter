@@ -122,6 +122,7 @@ races!(
     mark_ready_is_once_and_brings_one_set_of_key_events,
     a_repository_seen_ready_is_seen_with_its_key_events,
     racing_grants_leave_the_greatest_role,
+    racing_bumps_are_told_different_values,
 );
 
 /// These two always race on two handles (one handle would serialise the reader behind the writer), so they are run once.

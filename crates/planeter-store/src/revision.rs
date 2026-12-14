@@ -10,6 +10,8 @@ use crate::store::Result;
 pub trait RevisionStore: Send + Sync {
     /// The repository's current revision (0 if it has none yet).
     fn get(&self, repo_id: &RepoId) -> Result<u64>;
-    /// Add one to the repository's revision and return the new value.
+    /// Add one to the repository's revision and return **the value this call produced** (RFC 016 Amendment 1 R-2): of several callers bumping
+    /// one repository, whatever handle each is on, the values returned are all different (1, 2, … in the order the increments were made), and
+    /// the counter reads the last. A caller is never told another's value.
     fn bump(&self, repo_id: &RepoId) -> Result<u64>;
 }
