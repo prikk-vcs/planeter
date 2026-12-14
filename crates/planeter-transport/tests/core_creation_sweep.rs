@@ -395,16 +395,19 @@ fn a_record_whose_path_is_not_where_the_layout_puts_it_is_not_removed() {
     let outside = f.root.parent().unwrap().join("precious-dir");
     std::fs::create_dir_all(&outside).unwrap();
     f.store
-        .reserve(RepositoryRecord {
-            repo_id: RepoId::new("abcdef1"),
-            owner: alice(),
-            name: "app".into(),
-            visibility: Visibility::Private,
-            created_at: 1,
-            prikk_format_version: None,
-            proposals: ProposalPolicy::Members,
-            path: outside.clone(),
-        })
+        .reserve(
+            RepositoryRecord {
+                repo_id: RepoId::new("abcdef1"),
+                owner: alice(),
+                name: "app".into(),
+                visibility: Visibility::Private,
+                created_at: 1,
+                prikk_format_version: None,
+                proposals: ProposalPolicy::Members,
+                path: outside.clone(),
+            },
+            None,
+        )
         .unwrap();
     let report = f.svc.sweep_unfinished().unwrap();
     assert!(

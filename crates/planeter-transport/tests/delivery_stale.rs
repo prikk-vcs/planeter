@@ -277,10 +277,14 @@ impl RepositoryStore for Unreadable {
     fn list_by_owner(&self, _: &Owner) -> StoreResult<Vec<RepositoryRecord>> {
         down()
     }
-    fn reserve(&self, _: RepositoryRecord) -> StoreResult<()> {
+    fn reserve(
+        &self,
+        _: RepositoryRecord,
+        _: Option<u64>,
+    ) -> StoreResult<planeter_store::Reservation> {
         down()
     }
-    fn mark_ready(&self, _: &RepoId) -> StoreResult<()> {
+    fn mark_ready(&self, _: &RepoId, _: &[planeter_store::KeyEvent]) -> StoreResult<()> {
         down()
     }
     fn creating(&self) -> StoreResult<Vec<RepositoryRecord>> {

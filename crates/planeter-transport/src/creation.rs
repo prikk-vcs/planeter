@@ -671,10 +671,14 @@ impl CreationService {
         visibility: Visibility,
         proposals: ProposalPolicy,
     ) -> Result<planeter_core::Creation<'_>, CreateError> {
+        // The quota is decided here too, **in the step that reserves** (the early `check_room` is the refusal before any byte is read; two
+        // creations racing for the last place both pass it, and only one passes this).
+        let limit = quota_for(&owner, self.config.user_quota, self.config.org_quota);
         self.hosting
-            .begin_creation(owner, name, visibility, proposals)
+            .begin_creation_within(owner, name, visibility, proposals, Some(limit))
             .map_err(|e| match e {
                 HostingError::NameTaken { .. } => CreateError::NameTaken,
+                HostingError::OwnerAtLimit { owned } => CreateError::Quota { limit, owned },
                 other => log_unavailable("cannot reserve the repository", other),
             })
     }
@@ -1133,22 +1137,25 @@ impl CreationService {
                 return Err(e);
             }
         };
-        let record = match creation.finish() {
+        // The end of the success path (the final `verify` was inside): where each adopted key came from is written **in the step that makes the
+        // repository ready** (RFC 016 Amendment 1 R-2: a reader that sees the repository sees its events).
+        let events = if self.key_events.is_some() {
+            let adopted: Vec<(String, String)> = adoption
+                .adopted
+                .iter()
+                .map(|c| (c.key_id.clone(), c.fingerprint.clone()))
+                .collect();
+            crate::keys::creation_events(&id, &adopted, (self.now_unix)())
+        } else {
+            Vec::new()
+        };
+        let record = match creation.finish_with_keys(&events) {
             Ok(r) => r,
             Err(e) => {
                 let _ = self.membership.forget_repo(&id);
                 return Err(log_unavailable("cannot mark the repository ready", e));
             }
         };
-        // The end of the success path (the final `verify` was inside): record where each adopted key came from. Never fails the creation.
-        if let Some((store, metrics)) = &self.key_events {
-            let adopted: Vec<(String, String)> = adoption
-                .adopted
-                .iter()
-                .map(|c| (c.key_id.clone(), c.fingerprint.clone()))
-                .collect();
-            crate::keys::record_creation(&**store, metrics, &id, &adopted, (self.now_unix)());
-        }
         let found = |c: &Carried| FoundKey {
             key_id: c.key_id.clone(),
             public_key: c.fingerprint.clone(),

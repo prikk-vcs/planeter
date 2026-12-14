@@ -4,7 +4,22 @@
 
 use std::fmt;
 
+use crate::key_events::KeyEvent;
 use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord};
+
+/// The answer of [`RepositoryStore::reserve`]: **one flat enum** (RFC 016 Amendment 1 R-1). Of racing callers the loser of a name, of an id or of
+/// the owner's last place is told so by one of these, never by a backend failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reservation {
+    /// The name is reserved (the record is stored in the state `creating`).
+    Reserved,
+    /// A record with this `repo_id` exists, in either state (a collision of random ids).
+    IdTaken,
+    /// A record with this `owner/name` exists, in either state.
+    NameTaken,
+    /// The owner already holds `owned` records (ready and `creating`), which is the limit or more.
+    OwnerAtLimit { owned: u64 },
+}
 
 /// A uniqueness rule that a write broke (RFC 016 Amendment 1 R-1): **named, never a value**. Every rule of the stores that can be broken by a caller
 /// that raced another is here; the text of each is what the log said before there was an enum (the rules that said `duplicate:` still do).
@@ -132,12 +147,21 @@ pub trait RepositoryStore: Send + Sync {
     /// `creating`. A `creating` repository is **invisible**: [`RepositoryStore::get`], [`RepositoryStore::resolve`] and
     /// [`RepositoryStore::list_by_owner`] answer exactly as for an absent one, so no gate, route or listing can reach it.
     /// The name is taken from this moment (a second reservation or a [`RepositoryStore::create`] of the same
-    /// `owner/name` fails [`StoreError::Conflict`]), checked before any byte of the repository is written.
-    fn reserve(&self, record: RepositoryRecord) -> Result<()>;
+    /// `owner/name` is [`Reservation::NameTaken`], or fails [`StoreError::Conflict`] for `create`), checked before any byte of the repository is
+    /// written.
+    ///
+    /// **The limit and the insert are one step** (RFC 016 Amendment 1 R-2): with `owner_limit` `Some(n)`, the records the owner holds (what
+    /// [`RepositoryStore::count_owned`] counts: ready ones **and** the ones being created) are counted in the same transaction as the insert,
+    /// and a reservation that would be the `n + 1`-th is [`Reservation::OwnerAtLimit`] and writes nothing. So of several callers racing for the
+    /// owner's last place exactly one is [`Reservation::Reserved`], and of several callers reserving one name exactly one is, whatever
+    /// handle each is on: no caller is told [`StoreError::Backend`] for having lost. `None` is no limit.
+    fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation>;
 
-    /// The last step of a creation: `creating` → `ready`. Fails [`StoreError::NotFound`] when no repository with this id is
-    /// `creating` (a record that is already `ready`, or none).
-    fn mark_ready(&self, repo_id: &RepoId) -> Result<()>;
+    /// The last step of a creation: `creating` → `ready`, **and the repository's first key events, in the same step** (RFC 016 Amendment 1
+    /// R-2: a reader that sees the repository ready sees its events; one that does not see them does not see it ready). Fails
+    /// [`StoreError::NotFound`] when no repository with this id is `creating` (a record that is already `ready`, or none), and then **no event
+    /// is written**: a second call of it never makes a second set. `key_events` may be empty.
+    fn mark_ready(&self, repo_id: &RepoId, key_events: &[KeyEvent]) -> Result<()>;
 
     /// Every record in the state `creating` (the start-up sweep removes them: a creation that did not finish is
     /// removed whole).

@@ -17,7 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use planeter_prikk::{CallLimits, CliPrikkRepo, PrikkError};
 use planeter_store::{
-    Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, StoreError, Visibility,
+    KeyEvent, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, Reservation,
+    StoreError, Visibility,
 };
 
 use crate::layout::{DefaultRepoIdAllocator, RepoIdAllocator, RepoLayout};
@@ -28,6 +29,8 @@ use crate::layout::{DefaultRepoIdAllocator, RepoIdAllocator, RepoLayout};
 pub enum HostingError {
     /// The target `owner/name` is already taken.
     NameTaken { owner: String, name: String },
+    /// The owner holds `owned` repositories (ready and being created), which is the limit given to the creation or more.
+    OwnerAtLimit { owned: u64 },
     /// A persistence failure.
     Store(StoreError),
     /// A prikk-boundary failure (spawn, non-zero exit, version pin, parse).
@@ -43,6 +46,9 @@ impl std::fmt::Display for HostingError {
         match self {
             HostingError::NameTaken { owner, name } => {
                 write!(f, "repository {owner}/{name} already exists")
+            }
+            HostingError::OwnerAtLimit { owned } => {
+                write!(f, "the owner already holds {owned} repositories")
             }
             HostingError::Store(e) => write!(f, "store: {e}"),
             HostingError::Prikk(e) => write!(f, "prikk: {e}"),
@@ -166,6 +172,20 @@ impl HostingService {
         visibility: Visibility,
         proposals: ProposalPolicy,
     ) -> Result<Creation<'_>> {
+        self.begin_creation_within(owner, name, visibility, proposals, None)
+    }
+
+    /// [`HostingService::begin_creation`] under the owner's limit: the repositories the owner holds (ready and being created) are counted **in
+    /// the step that reserves the name** (RFC 016 Amendment 1 R-2), so of several creations racing for the owner's last place exactly one
+    /// passes and the others are [`HostingError::OwnerAtLimit`]. `None` is no limit.
+    pub fn begin_creation_within(
+        &self,
+        owner: Owner,
+        name: String,
+        visibility: Visibility,
+        proposals: ProposalPolicy,
+        owner_limit: Option<u64>,
+    ) -> Result<Creation<'_>> {
         // Reject a taken identity before touching the disk (a reservation counts as taken).
         if self.store.resolve(&owner, &name)?.is_some() {
             return Err(HostingError::NameTaken {
@@ -185,15 +205,17 @@ impl HostingService {
             proposals,
             path,
         };
-        match self.store.reserve(record.clone()) {
-            Ok(()) => {}
-            Err(StoreError::Conflict(_)) => {
+        match self.store.reserve(record.clone(), owner_limit)? {
+            Reservation::Reserved => {}
+            Reservation::IdTaken | Reservation::NameTaken => {
                 return Err(HostingError::NameTaken {
                     owner: owner.handle().to_owned(),
                     name,
                 });
             }
-            Err(e) => return Err(e.into()),
+            Reservation::OwnerAtLimit { owned } => {
+                return Err(HostingError::OwnerAtLimit { owned });
+            }
         }
         let creation = Creation {
             svc: self,
@@ -468,8 +490,16 @@ impl Creation<'_> {
     }
 
     /// The last step: the repository becomes `ready` and visible. On failure nothing is left (the drop removes it).
-    pub fn finish(mut self) -> Result<RepositoryRecord> {
-        self.svc.store.mark_ready(&self.record.repo_id)?;
+    pub fn finish(self) -> Result<RepositoryRecord> {
+        self.finish_with_keys(&[])
+    }
+
+    /// [`Creation::finish`] with the repository's **first key events written in the same step** that makes it ready (RFC 016 Amendment 1 R-2: a
+    /// reader that sees the repository sees its events). If the step fails, nothing is left: the repository is not ready and the drop removes it.
+    pub fn finish_with_keys(mut self, key_events: &[KeyEvent]) -> Result<RepositoryRecord> {
+        self.svc
+            .store
+            .mark_ready(&self.record.repo_id, key_events)?;
         self.finished = true;
         Ok(self.record.clone())
     }

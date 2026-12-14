@@ -7,7 +7,7 @@
 //! * a row for a key prikk does not list is **ignored** (never shown, never an error);
 //! * the order is: the keys recorded at creation first, then the others by when they were recorded, then the keys not recorded.
 //!
-//! [`record_creation`] writes the events of a creation; [`KeyService`] reads under a read lease and runs the **one-time backfill** that gives every
+//! [`creation_events`] builds the events of a creation (the step that makes the repository ready writes them); [`KeyService`] reads under a read lease and runs the **one-time backfill** that gives every
 //! existing repository its rows (the keys it trusts, as source `creation`, `backfilled`: in 0.8.0 the creation form was the only way a key got
 //! there). **planeter never removes a key** (RFC 013 D-1): nothing here, and nothing anywhere in the workspace, can spawn `trust maintainer remove`.
 
@@ -165,20 +165,12 @@ pub fn read_keys(
     keys
 }
 
-/// Write the events of a creation: one per adopted key, source `creation`, not backfilled. **A failure is logged (no key named) and counted
-/// (`key_events_creation_failed`); it is never returned**: the repository stays created and the backfill covers the keys. Returns how many rows
-/// were written.
-pub fn record_creation(
-    store: &dyn KeyEventStore,
-    metrics: &Metrics,
-    repo: &RepoId,
-    adopted: &[(String, String)],
-    now: u64,
-) -> usize {
-    let mut written = 0;
-    let mut failed = false;
-    for (key_id, public_key) in adopted {
-        let event = KeyEvent {
+/// The events of a creation: one per adopted key, source `creation`, not backfilled. They are written by the step that makes the repository ready
+/// ([`planeter_store::RepositoryStore::mark_ready`]), in one transaction with it.
+pub fn creation_events(repo: &RepoId, adopted: &[(String, String)], now: u64) -> Vec<KeyEvent> {
+    adopted
+        .iter()
+        .map(|(key_id, public_key)| KeyEvent {
             repo_id: repo.clone(),
             key_id: key_id.clone(),
             public_key: public_key.clone(),
@@ -187,24 +179,8 @@ pub fn record_creation(
             delivery_id: None,
             recorded_at: now,
             backfilled: false,
-        };
-        match store.record(&event) {
-            Ok(true) => written += 1,
-            Ok(false) => {}
-            Err(e) => {
-                if !failed {
-                    eprintln!(
-                        "planeter: creation: the record of how the repository's keys came was not written ({e}); the start-up pass fills it in"
-                    );
-                }
-                failed = true;
-            }
-        }
-    }
-    if failed {
-        metrics.key_event("key_events_creation_failed");
-    }
-    written
+        })
+        .collect()
 }
 
 /// What the backfill did with one repository.

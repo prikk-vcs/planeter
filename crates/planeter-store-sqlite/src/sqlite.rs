@@ -16,10 +16,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::ints::{from_db, to_db};
+use crate::key_events::insert as insert_key_event;
 use planeter_store::store::Result;
 use planeter_store::{
-    MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    RepositoryStore, Role, Rule, StoreError, Subject, TeamId, UserId, Visibility,
+    KeyEvent, MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
+    RepositoryStore, Reservation, Role, Rule, StoreError, Subject, TeamId, UserId, Visibility,
 };
 
 /// A shared SQLite database handle (cheap to clone; one connection behind a mutex).
@@ -510,23 +511,42 @@ impl RepositoryStore for SqliteRepositoryStore {
         Ok(out)
     }
 
-    fn reserve(&self, record: RepositoryRecord) -> Result<()> {
-        self.insert(record, "creating")
+    fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
+        if let Some(limit) = owner_limit {
+            let owned = self.count_owned(&record.owner)?;
+            if owned >= limit {
+                return Ok(Reservation::OwnerAtLimit { owned });
+            }
+        }
+        match self.insert(record, "creating") {
+            Ok(()) => Ok(Reservation::Reserved),
+            Err(StoreError::Conflict(Rule::RepositoryId)) => Ok(Reservation::IdTaken),
+            Err(StoreError::Conflict(Rule::RepositoryName)) => Ok(Reservation::NameTaken),
+            Err(e) => Err(e),
+        }
     }
 
-    fn mark_ready(&self, repo_id: &RepoId) -> Result<()> {
-        let conn = self.db.lock()?;
-        let n = conn
-            .execute(
-                "UPDATE repositories SET state = 'ready' WHERE repo_id = ?1 AND state = 'creating'",
-                params![repo_id.as_str()],
-            )
-            .map_err(backend)?;
-        if n == 0 {
-            Err(StoreError::NotFound)
-        } else {
-            Ok(())
+    fn mark_ready(&self, repo_id: &RepoId, key_events: &[KeyEvent]) -> Result<()> {
+        let checked: Vec<KeyEvent> = key_events
+            .iter()
+            .map(KeyEvent::checked)
+            .collect::<Result<_>>()?;
+        {
+            let conn = self.db.lock()?;
+            let n = conn
+                .execute(
+                    "UPDATE repositories SET state = 'ready' WHERE repo_id = ?1 AND state = 'creating'",
+                    params![repo_id.as_str()],
+                )
+                .map_err(backend)?;
+            if n == 0 {
+                return Err(StoreError::NotFound);
+            }
         }
+        for e in &checked {
+            insert_key_event(&*self.db.lock()?, e)?;
+        }
+        Ok(())
     }
 
     fn creating(&self) -> Result<Vec<RepositoryRecord>> {

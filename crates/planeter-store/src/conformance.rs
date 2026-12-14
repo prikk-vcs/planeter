@@ -23,12 +23,16 @@ use crate::change::{
     RecordOutcome, RevisionTarget,
 };
 use crate::delivery::{DeliveryRecord, DeliveryState, DeliveryStore, Start};
-use crate::model::RepoId;
+use crate::key_events::{KeyEvent, KeyEventStore, KeySource};
+use crate::membership::{MembershipStore, Role, UserId};
+use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord, Visibility};
+use crate::recovery::RecoveryStore;
 use crate::review::{
     CommentRecord, DecisionOutcome, DecisionRecord, ModerationOutcome, ReviewStore,
 };
-use crate::stage::StageLimits;
-use crate::store::StoreError;
+use crate::revision::RevisionStore;
+use crate::stage::{StageLimits, StageStore};
+use crate::store::{RepositoryStore, Reservation, StoreError};
 
 /// The stores of the suite, over one database (so that foreign keys hold across them).
 #[derive(Clone)]
@@ -36,6 +40,12 @@ pub struct Stores {
     pub changes: Arc<dyn ChangeStore>,
     pub reviews: Arc<dyn ReviewStore>,
     pub deliveries: Arc<dyn DeliveryStore>,
+    pub repositories: Arc<dyn RepositoryStore>,
+    pub memberships: Arc<dyn MembershipStore>,
+    pub revisions: Arc<dyn RevisionStore>,
+    pub key_events: Arc<dyn KeyEventStore>,
+    pub stages: Arc<dyn StageStore>,
+    pub recoveries: Arc<dyn RecoveryStore>,
 }
 
 /// What an engine supplies: a **fresh database** (nothing in it) and `connections` handles on it, each with its own connection where the engine
@@ -221,6 +231,38 @@ fn rounds(world: &dyn World, race: &Race, mut body: impl FnMut(usize, &[Stores])
             "the world gave the handles asked for"
         );
         body(round, &handles);
+    }
+}
+
+/// A repository record for the suite: owner `alice` unless given, `proposals` the default, a path that names nothing.
+fn repository(id: &str, owner: &Owner, name: &str) -> RepositoryRecord {
+    RepositoryRecord {
+        repo_id: RepoId::new(id),
+        owner: owner.clone(),
+        name: name.to_owned(),
+        visibility: Visibility::Private,
+        created_at: 10,
+        prikk_format_version: None,
+        proposals: ProposalPolicy::default(),
+        path: std::path::PathBuf::from(format!("/repos/{id}/.prikk")),
+    }
+}
+
+fn alice() -> Owner {
+    Owner::User("alice".to_owned())
+}
+
+/// A key event of `repo` for the key `n` (a valid 64-hex public key), source `creation`; `tag` goes in the key id so that a set is told from another.
+fn key_event(repo: &RepoId, tag: &str, n: u64) -> KeyEvent {
+    KeyEvent {
+        repo_id: repo.clone(),
+        key_id: format!("{tag}-{n}"),
+        public_key: pid(n),
+        source: KeySource::Creation,
+        detail: String::new(),
+        delivery_id: None,
+        recorded_at: 10,
+        backfilled: false,
     }
 }
 
@@ -1091,6 +1133,168 @@ pub fn i1_one_delivery_in_flight_per_repository(world: &dyn World, race: Race) {
     });
 }
 
+// ------------------------------------------------------------------------------------------------ D2b: repositories
+
+/// **`reserve`, one name** (RFC 016 Amendment 1 R-2, R-1). Racers reserving one `owner/name` under different ids: **exactly one** is
+/// [`Reservation::Reserved`], every other call is [`Reservation::NameTaken`] (none is an error: a loser is told it lost, whatever handle it is on),
+/// and one record is stored.
+pub fn creations_of_one_name_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "reserve (creations of one name)";
+    rounds(world, &race, |round, h| {
+        let out = race_with(&race, |i| {
+            at(h, i)
+                .repositories
+                .reserve(repository(&format!("r{i}"), &alice(), "app"), None)
+        });
+        let reserved = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Reservation::Reserved)))
+            .count();
+        let taken = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Reservation::NameTaken)))
+            .count();
+        let stored = h[0].repositories.creating().unwrap().len();
+        if reserved != 1 || taken != out.len() - 1 || stored != 1 {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Reserved, every other call NameTaken (none an error), one record stored",
+                (&out, stored),
+            );
+        }
+    });
+}
+
+/// **`reserve`, the owner's last place** (R-2). The owner holds two records (one ready, one being created) under a limit of three; racers reserve
+/// different names under that limit: **exactly one** is `Reserved`, every other is `OwnerAtLimit { owned: 3 }`, and the owner holds three.
+pub fn creations_for_the_owners_last_place_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "reserve (creations for the owner's last place)";
+    rounds(world, &race, |round, h| {
+        h[0].repositories
+            .create(repository("ready", &alice(), "ready"))
+            .unwrap();
+        assert_eq!(
+            h[0].repositories
+                .reserve(repository("busy", &alice(), "busy"), Some(3))
+                .unwrap(),
+            Reservation::Reserved,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            at(h, i).repositories.reserve(
+                repository(&format!("r{i}"), &alice(), &format!("n{i}")),
+                Some(3),
+            )
+        });
+        let reserved = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Reservation::Reserved)))
+            .count();
+        let at_limit = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Reservation::OwnerAtLimit { owned: 3 })))
+            .count();
+        let owned = h[0].repositories.count_owned(&alice()).unwrap();
+        if reserved != 1 || at_limit != out.len() - 1 || owned != 3 {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Reserved, every other call OwnerAtLimit{owned: 3}, the owner holds three",
+                (&out, owned),
+            );
+        }
+    });
+}
+
+/// **`mark_ready`, once, with the repository's first key events** (R-2). Racers make one repository ready, each with a set of events of its own:
+/// **exactly one** call is `Ok`, every other is `NotFound` and **writes none of its events**; the stored events are the winner's whole set, once.
+pub fn mark_ready_is_once_and_brings_one_set_of_key_events(world: &dyn World, race: Race) {
+    const OP: &str = "mark_ready (once, with its key events)";
+    rounds(world, &race, |round, h| {
+        let id = RepoId::new("r1");
+        assert_eq!(
+            h[0].repositories
+                .reserve(repository("r1", &alice(), "app"), None)
+                .unwrap(),
+            Reservation::Reserved,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            let tag = format!("t{i}");
+            let events = [key_event(&id, &tag, 1), key_event(&id, &tag, 2)];
+            at(h, i).repositories.mark_ready(&id, &events)
+        });
+        let ok = out.iter().filter(|r| r.is_ok()).count();
+        let not_found = out
+            .iter()
+            .filter(|r| matches!(r, Err(StoreError::NotFound)))
+            .count();
+        let events = h[0].key_events.events(&id).unwrap();
+        let one_set = events.len() == 2
+            && events
+                .iter()
+                .all(|e| e.key_id.split('-').next() == events[0].key_id.split('-').next());
+        let ready = h[0].repositories.get(&id).unwrap().is_some();
+        if ok != 1 || not_found != out.len() - 1 || !one_set || !ready {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Ok, every other NotFound, the repository ready, and one set of two events (the winner's)",
+                (&out, &events, ready),
+            );
+        }
+    });
+}
+
+/// **A repository seen ready is seen with its key events** (R-2): a writer makes a repository ready with two events while a reader polls the
+/// repository and, the first time it finds it ready, reads its events: they are there. (Run on two handles it is the reader that is on another
+/// connection; on one handle it is the reader that comes between the writer's calls.)
+pub fn a_repository_seen_ready_is_seen_with_its_key_events(world: &dyn World, race: Race) {
+    const OP: &str = "mark_ready (a reader sees ready only with the events)";
+    rounds(world, &race, |round, h| {
+        let id = RepoId::new("r1");
+        assert_eq!(
+            h[0].repositories
+                .reserve(repository("r1", &alice(), "app"), None)
+                .unwrap(),
+            Reservation::Reserved,
+            "set-up"
+        );
+        let out = race_with(&Race { threads: 2, ..race }, |i| {
+            let s = at(h, i);
+            if i == 0 {
+                let events = [key_event(&id, "w", 1), key_event(&id, "w", 2)];
+                s.repositories.mark_ready(&id, &events).unwrap();
+                None
+            } else {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                loop {
+                    if s.repositories.get(&id).unwrap().is_some() {
+                        return Some(s.key_events.events(&id).unwrap().len());
+                    }
+                    if std::time::Instant::now() > deadline {
+                        return Some(usize::MAX);
+                    }
+                    std::thread::yield_now();
+                }
+            }
+        });
+        if out[1] != Some(2) {
+            fail(
+                OP,
+                &race,
+                round,
+                "a reader that finds the repository ready finds its two events",
+                &out,
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1108,4 +1312,8 @@ pub fn run_all(world: &dyn World, way: Way) {
     decisions_on_answers_each_pair_once_in_order(world, race);
     decisions_on_is_one_snapshot(world, race);
     usage_is_one_snapshot(world, race);
+    creations_of_one_name_have_one_winner(world, race);
+    creations_for_the_owners_last_place_have_one_winner(world, race);
+    mark_ready_is_once_and_brings_one_set_of_key_events(world, race);
+    a_repository_seen_ready_is_seen_with_its_key_events(world, race);
 }

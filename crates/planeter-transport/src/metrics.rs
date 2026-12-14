@@ -123,7 +123,7 @@ pub struct Snapshot {
     /// `recovered`, `exchange_window`). No file, branch or key name is ever counted or logged.
     pub deliveries: BTreeMap<String, u64>,
     /// The record of where each trusted key came from (RFC 013 D-4): `key_events_backfilled` and `key_events_skipped` (repositories, by the start-up
-    /// pass) and `key_events_creation_failed`. Counts only: no repository or key is ever named.
+    /// pass). Counts only: no repository or key is ever named.
     pub key_events: BTreeMap<String, u64>,
 }
 

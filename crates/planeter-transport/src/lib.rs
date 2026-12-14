@@ -42,7 +42,7 @@ pub use export::{
 };
 pub use keys::{
     BackfillReport, Backfilled, KeyService, KeysError, RepoKey, Source as KeySourceView,
-    detail_for_record, join_keys, read_keys, record_creation as record_creation_keys, repo_keys,
+    creation_events as creation_key_events, detail_for_record, join_keys, read_keys, repo_keys,
 };
 pub use metrics::{CacheStatus, FetchRecord, Metrics, Outcome, ProposeOutcome, ProposeRecord};
 pub use planeter_prikk::findings::{ArchiveFindings, FoundKey, FoundRef};

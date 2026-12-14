@@ -48,7 +48,9 @@ const INSERT: &str = "INSERT INTO repo_key_events \
     (repo_id, key_id, public_key, source, detail, delivery_id, recorded_at, backfilled) \
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (repo_id, public_key) DO NOTHING";
 
-fn insert(conn: &rusqlite::Connection, e: &KeyEvent) -> Result<usize> {
+/// One event, first record wins; the rows written (0 or 1). Shared with [`crate::SqliteRepositoryStore`]'s `mark_ready`, which writes a repository's
+/// first events in the step that makes it ready.
+pub(crate) fn insert(conn: &rusqlite::Connection, e: &KeyEvent) -> Result<usize> {
     conn.execute(
         INSERT,
         params![

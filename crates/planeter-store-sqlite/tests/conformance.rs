@@ -80,6 +80,12 @@ impl World for Engine {
                     changes: s.changes.clone(),
                     reviews: s.reviews.clone(),
                     deliveries: s.deliveries.clone(),
+                    repositories: s.repositories.clone(),
+                    memberships: s.memberships.clone(),
+                    revisions: s.revisions.clone(),
+                    key_events: s.key_events.clone(),
+                    stages: s.stages.clone(),
+                    recoveries: s.recoveries.clone(),
                 }
             })
             .collect()
@@ -111,6 +117,10 @@ races!(
     an_intent_is_abandoned_once_and_a_record_races_it_safely,
     a_decision_is_never_recorded_after_the_close,
     racing_moderators_make_one_log_entry,
+    creations_of_one_name_have_one_winner,
+    creations_for_the_owners_last_place_have_one_winner,
+    mark_ready_is_once_and_brings_one_set_of_key_events,
+    a_repository_seen_ready_is_seen_with_its_key_events,
 );
 
 /// These two always race on two handles (one handle would serialise the reader behind the writer), so they are run once.

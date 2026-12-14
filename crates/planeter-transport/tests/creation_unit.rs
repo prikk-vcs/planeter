@@ -68,14 +68,22 @@ impl RepositoryStore for Repos {
     fn list_by_owner(&self, o: &Owner) -> Result<Vec<RepositoryRecord>, StoreError> {
         self.inner.list_by_owner(o)
     }
-    fn reserve(&self, r: RepositoryRecord) -> Result<(), StoreError> {
-        self.inner.reserve(r)
+    fn reserve(
+        &self,
+        r: RepositoryRecord,
+        limit: Option<u64>,
+    ) -> Result<planeter_store::Reservation, StoreError> {
+        self.inner.reserve(r, limit)
     }
-    fn mark_ready(&self, id: &RepoId) -> Result<(), StoreError> {
+    fn mark_ready(
+        &self,
+        id: &RepoId,
+        events: &[planeter_store::KeyEvent],
+    ) -> Result<(), StoreError> {
         if self.fail_ready.load(Ordering::SeqCst) {
             return Err(StoreError::Backend("injected: the last step failed".into()));
         }
-        self.inner.mark_ready(id)
+        self.inner.mark_ready(id, events)
     }
     fn creating(&self) -> Result<Vec<RepositoryRecord>, StoreError> {
         self.inner.creating()
@@ -1409,38 +1417,6 @@ fn a_report_over_the_output_cap_refuses_the_stage_and_removes_the_repository_who
 
 // ---------------------------------------------------------------------------------------------------- RFC 013 D-4: the record of where each key came from
 
-/// A key-event store that fails its first `n` records: a stand-in for a database that is not there at that moment.
-struct FailsFirst {
-    inner: Arc<dyn planeter_store::KeyEventStore>,
-    left: std::sync::Mutex<usize>,
-}
-
-impl planeter_store::KeyEventStore for FailsFirst {
-    fn record(&self, e: &planeter_store::KeyEvent) -> Result<bool, StoreError> {
-        {
-            let mut left = self.left.lock().unwrap();
-            if *left > 0 {
-                *left -= 1;
-                return Err(StoreError::Backend("injected: the record failed".into()));
-            }
-        }
-        self.inner.record(e)
-    }
-    fn record_all_if_none(
-        &self,
-        r: &RepoId,
-        e: &[planeter_store::KeyEvent],
-    ) -> Result<bool, StoreError> {
-        self.inner.record_all_if_none(r, e)
-    }
-    fn events(&self, r: &RepoId) -> Result<Vec<planeter_store::KeyEvent>, StoreError> {
-        self.inner.events(r)
-    }
-    fn has_any(&self, r: &RepoId) -> Result<bool, StoreError> {
-        self.inner.has_any(r)
-    }
-}
-
 fn with_events(
     fix: Fix,
     store: Arc<dyn planeter_store::KeyEventStore>,
@@ -1526,8 +1502,12 @@ fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_no
     }
 }
 
+/// **The events of a creation are written in the step that makes the repository ready** (RFC 016 Amendment 1 R-2), so a step that fails
+/// writes none of them and leaves no repository: the creation fails whole (as for any failed last step), and a second confirmation of the
+/// same stage makes the repository with its events. (Before D2b the events were written after the repository was ready, a failure of that write
+/// was counted and the repository stayed; it could then be seen ready without its events.)
 #[test]
-fn a_store_that_cannot_record_does_not_fail_the_creation_and_the_failure_is_counted() {
+fn the_events_of_a_creation_are_written_with_the_ready_step_or_not_at_all() {
     let stores = Stores::open_in_memory().unwrap();
     need_prikk!();
     let (archive, keys) = simple_archive(
@@ -1536,30 +1516,35 @@ fn a_store_that_cannot_record_does_not_fail_the_creation_and_the_failure_is_coun
         4,
         0,
     );
-    let store = Arc::new(FailsFirst {
-        inner: stores.key_events.clone(),
-        left: std::sync::Mutex::new(1),
-    });
-    let (fix, metrics) = with_events(fixture("keyev-failing"), store.clone());
+    let store = stores.key_events.clone();
+    let (fix, _metrics) = with_events(fixture("keyev-failing"), store.clone());
     let s = stage(&fix, &archive, "app").unwrap();
+    fix.repos.fail_ready.store(true, Ordering::SeqCst);
+    let failed = fix
+        .svc
+        .confirm(&alice_p(), &alice(), &s.stage_id, &typed(&keys));
+    assert!(failed.is_err(), "the last step failed: the creation fails");
+    fix.repos.fail_ready.store(false, Ordering::SeqCst);
+    assert!(
+        fix.hosting.record_by_name(&own(), "app").unwrap().is_none(),
+        "no repository is left"
+    );
+    // The same stage, confirmed again, makes the repository, and its events are there with it.
     let done = fix
         .svc
         .confirm(&alice_p(), &alice(), &s.stage_id, &typed(&keys))
-        .expect("the repository is created although the record failed");
+        .expect("the second confirmation works");
     assert!(done.verified);
-    assert_eq!(verify_exit(&fix, &done.record), 0);
     assert!(
         fix.hosting.record_by_name(&own(), "app").unwrap().is_some(),
         "visible"
     );
-    // nothing was recorded (the one key's write failed), and the failure was counted once, without a key
-    assert!(!planeter_store::KeyEventStore::has_any(&*store, &done.record.repo_id).unwrap());
     assert_eq!(
-        metrics
-            .snapshot()
-            .key_events
-            .get("key_events_creation_failed"),
-        Some(&1)
+        planeter_store::KeyEventStore::events(&*store, &done.record.repo_id)
+            .unwrap()
+            .len(),
+        1,
+        "the one adopted key's event is written"
     );
 }
 

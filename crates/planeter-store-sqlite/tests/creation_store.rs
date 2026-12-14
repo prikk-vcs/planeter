@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use planeter_store::{
     Claim, MembershipStore, Owner, ProposalPolicy, Put, RepoId, RepositoryRecord, RepositoryStore,
-    Role, StageLimits, StageRecord, StageState, StageStore, StoreError, UserId, Visibility,
+    Reservation, Role, StageLimits, StageRecord, StageState, StageStore, StoreError, UserId,
+    Visibility,
 };
 use planeter_store_sqlite::{
     SqliteDb, SqliteMembershipStore, SqliteRepositoryStore, SqliteStageStore,
@@ -26,6 +27,11 @@ fn record(id: &str, owner: Owner, name: &str) -> RepositoryRecord {
     }
 }
 
+/// A reservation that must succeed (what `reserve(..).unwrap()` was when the store answered with an error for a taken name).
+fn reserve(s: &dyn RepositoryStore, r: RepositoryRecord) {
+    assert_eq!(s.reserve(r, None).unwrap(), Reservation::Reserved);
+}
+
 fn stores() -> Vec<(&'static str, Arc<dyn RepositoryStore>)> {
     vec![(
         "sqlite",
@@ -39,7 +45,7 @@ fn stores() -> Vec<(&'static str, Arc<dyn RepositoryStore>)> {
 fn a_creating_repository_is_invisible_to_every_read() {
     for (which, s) in stores() {
         let alice = Owner::User("alice".into());
-        s.reserve(record("r1", alice.clone(), "app")).unwrap();
+        reserve(&*s, record("r1", alice.clone(), "app"));
         assert!(s.get(&RepoId::new("r1")).unwrap().is_none(), "{which}: get");
         assert!(
             s.resolve(&alice, "app").unwrap().is_none(),
@@ -70,12 +76,12 @@ fn a_creating_repository_is_invisible_to_every_read() {
 fn a_reservation_holds_the_name_and_ready_makes_the_repository_visible() {
     for (which, s) in stores() {
         let alice = Owner::User("alice".into());
-        s.reserve(record("r1", alice.clone(), "app")).unwrap();
+        reserve(&*s, record("r1", alice.clone(), "app"));
         // Taken: by a second reservation, and by a plain create, in either state.
         assert!(
             matches!(
-                s.reserve(record("r2", alice.clone(), "app")),
-                Err(StoreError::Conflict(_))
+                s.reserve(record("r2", alice.clone(), "app"), None),
+                Ok(Reservation::NameTaken)
             ),
             "{which}: second reservation"
         );
@@ -86,7 +92,7 @@ fn a_reservation_holds_the_name_and_ready_makes_the_repository_visible() {
             ),
             "{which}: create over a reservation"
         );
-        s.mark_ready(&RepoId::new("r1")).unwrap();
+        s.mark_ready(&RepoId::new("r1"), &[]).unwrap();
         assert!(
             s.get(&RepoId::new("r1")).unwrap().is_some(),
             "{which}: visible once ready"
@@ -103,12 +109,15 @@ fn a_reservation_holds_the_name_and_ready_makes_the_repository_visible() {
         );
         // Ready exactly once.
         assert!(
-            matches!(s.mark_ready(&RepoId::new("r1")), Err(StoreError::NotFound)),
+            matches!(
+                s.mark_ready(&RepoId::new("r1"), &[]),
+                Err(StoreError::NotFound)
+            ),
             "{which}: a second mark_ready"
         );
         assert!(
             matches!(
-                s.mark_ready(&RepoId::new("nope")),
+                s.mark_ready(&RepoId::new("nope"), &[]),
                 Err(StoreError::NotFound)
             ),
             "{which}: an unknown id"
@@ -120,7 +129,7 @@ fn a_reservation_holds_the_name_and_ready_makes_the_repository_visible() {
 fn delete_removes_a_record_in_either_state_and_frees_the_name() {
     for (which, s) in stores() {
         let alice = Owner::User("alice".into());
-        s.reserve(record("r1", alice.clone(), "app")).unwrap();
+        reserve(&*s, record("r1", alice.clone(), "app"));
         s.delete(&RepoId::new("r1")).unwrap();
         assert!(s.creating().unwrap().is_empty(), "{which}");
         s.create(record("r2", alice.clone(), "app")).unwrap();
@@ -139,9 +148,9 @@ fn count_owned_counts_ready_and_creating_and_only_the_owners() {
         let alice = Owner::User("alice".into());
         let acme = Owner::Org("acme".into());
         s.create(record("r1", alice.clone(), "a")).unwrap();
-        s.reserve(record("r2", alice.clone(), "b")).unwrap();
+        reserve(&*s, record("r2", alice.clone(), "b"));
         s.create(record("r3", acme.clone(), "c")).unwrap();
-        s.reserve(record("r4", acme.clone(), "d")).unwrap();
+        reserve(&*s, record("r4", acme.clone(), "d"));
         assert_eq!(
             s.count_owned(&alice).unwrap(),
             2,
@@ -177,7 +186,7 @@ fn the_state_survives_a_reopen_of_the_database() {
     let alice = Owner::User("alice".into());
     {
         let s = SqliteRepositoryStore::new(SqliteDb::open(&file).unwrap());
-        s.reserve(record("r1", alice.clone(), "app")).unwrap();
+        reserve(&s, record("r1", alice.clone(), "app"));
         s.create(record("r2", alice.clone(), "done")).unwrap();
     }
     let s = SqliteRepositoryStore::new(SqliteDb::open(&file).unwrap());
