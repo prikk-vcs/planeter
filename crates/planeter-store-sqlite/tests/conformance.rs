@@ -4,7 +4,8 @@
 //! database file, and one or two handles on it.
 //!
 //! **The proof that the suite can fail**: `a_planted_race_turns_the_suite_red` runs it on a decorator that makes `leave_open` two calls with a
-//! yield between them, and asserts that it fails and names the postcondition.
+//! yield between them, and asserts that it fails and names the postcondition; `a_second_planted_race_over_reserve_turns_the_suite_red` does the
+//! same for `reserve` made of a count, a yield and an insert (D2b).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,8 +16,9 @@ use std::time::Duration;
 use planeter_store::conformance::{self, Race, Stores as SuiteStores, Way, World};
 use planeter_store::store::Result;
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, FailPoint, IntentRecord, LeaveOutcome, NewRevision,
-    RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget, Usage,
+    ChangeRecord, ChangeState, ChangeStore, FailPoint, IntentRecord, KeyEvent, LeaveOutcome,
+    NewRevision, Owner, RecordOutcome, RepoFlags, RepoId, RepositoryRecord, RepositoryStore,
+    Reservation, RevisionRecord, RevisionTarget, Usage,
 };
 use planeter_store_sqlite::Stores;
 
@@ -286,6 +288,50 @@ impl ChangeStore for TwoCalls {
     }
 }
 
+/// `reserve` made of **a count, a yield and an insert** (D2b, T5): it counts what the owner holds, refuses if the limit is reached, gives the other
+/// racers the chance to do the same, then inserts with no limit. A correct engine counts and inserts in one step; this is the decorator that does not.
+struct CountThenReserve {
+    inner: Arc<dyn RepositoryStore>,
+}
+
+impl RepositoryStore for CountThenReserve {
+    fn create(&self, r: RepositoryRecord) -> Result<()> {
+        self.inner.create(r)
+    }
+    fn get(&self, id: &RepoId) -> Result<Option<RepositoryRecord>> {
+        self.inner.get(id)
+    }
+    fn resolve(&self, owner: &Owner, name: &str) -> Result<Option<RepoId>> {
+        self.inner.resolve(owner, name)
+    }
+    fn delete(&self, id: &RepoId) -> Result<()> {
+        self.inner.delete(id)
+    }
+    fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
+        if let Some(limit) = owner_limit {
+            let owned = self.inner.count_owned(&record.owner)?;
+            if owned >= limit {
+                return Ok(Reservation::OwnerAtLimit { owned });
+            }
+            std::thread::yield_now();
+            std::thread::sleep(Duration::from_micros(500));
+        }
+        self.inner.reserve(record, None)
+    }
+    fn mark_ready(&self, id: &RepoId, events: &[KeyEvent]) -> Result<()> {
+        self.inner.mark_ready(id, events)
+    }
+    fn creating(&self) -> Result<Vec<RepositoryRecord>> {
+        self.inner.creating()
+    }
+    fn known_ids(&self) -> Result<Vec<RepoId>> {
+        self.inner.known_ids()
+    }
+    fn count_owned(&self, owner: &Owner) -> Result<u64> {
+        self.inner.count_owned(owner)
+    }
+}
+
 /// The world of the engine, with the planted race in every handle.
 struct Planted(Engine);
 
@@ -296,6 +342,24 @@ impl World for Planted {
             .into_iter()
             .map(|s| SuiteStores {
                 changes: Arc::new(TwoCalls { inner: s.changes }),
+                ..s
+            })
+            .collect()
+    }
+}
+
+/// The world of the engine with the second planted race (`reserve` as a count, a yield and an insert) in every handle.
+struct PlantedReserve(Engine);
+
+impl World for PlantedReserve {
+    fn fresh(&self, connections: usize) -> Vec<SuiteStores> {
+        self.0
+            .fresh(connections)
+            .into_iter()
+            .map(|s| SuiteStores {
+                repositories: Arc::new(CountThenReserve {
+                    inner: s.repositories,
+                }),
                 ..s
             })
             .collect()
@@ -335,6 +399,33 @@ fn a_planted_race_turns_the_suite_red() {
     // The same suite on the real engine passes (the control: the decorator is what failed).
     conformance::leave_open_is_won_by_exactly_one(
         &Engine::new("planted-control"),
+        Race::new(Way::TwoHandles).with_rounds(10),
+    );
+}
+
+#[test]
+fn a_second_planted_race_over_reserve_turns_the_suite_red() {
+    for way in [Way::Threads, Way::TwoHandles] {
+        let world = PlantedReserve(Engine::new(&format!(
+            "planted-reserve-{}",
+            way.name().replace(' ', "-")
+        )));
+        let message = failure_of(std::panic::AssertUnwindSafe(|| {
+            conformance::creations_for_the_owners_last_place_have_one_winner(
+                &world,
+                Race::new(way),
+            );
+        }))
+        .unwrap_or_else(|| panic!("the suite did not fail on a planted race ({})", way.name()));
+        eprintln!("PLANTED RACE (reserve), {}: {message}", way.name());
+        assert!(
+            message.contains("reserve") && message.contains(way.name()),
+            "{message}"
+        );
+    }
+    // The control: the same race on the real engine passes.
+    conformance::creations_for_the_owners_last_place_have_one_winner(
+        &Engine::new("planted-reserve-control"),
         Race::new(Way::TwoHandles).with_rounds(10),
     );
 }
