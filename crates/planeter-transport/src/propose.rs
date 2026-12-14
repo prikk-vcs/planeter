@@ -36,7 +36,7 @@ use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
 use planeter_prikk::{PrikkError, PrikkRepo};
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, RecordOutcome, RepoId,
-    RepositoryRecord, RevisionRecord, RevisionTarget,
+    RepositoryRecord, RevisionRecord, RevisionTarget, StoreError as RecordError,
 };
 
 use crate::artifacts::{AcceptDir, ArtifactStore, Digest, StoreError, UploadWriter};
@@ -876,6 +876,20 @@ impl ProposeService {
         };
         let lease_wait = waited.elapsed();
 
+        // **Under the lease, before anything reaches prikk**, the proposal is read again (RFC 016 Amendment 1 §3): a push to a proposal that was
+        // closed or landed while this one waited for the lease is refused at once, with the answer of the early check, and nothing is journalled
+        // or accepted. (A close that comes later, during the accept, is not held up: the record below is conditional and tells.)
+        if let Some(existing) = &plan.existing {
+            match self.changes.get_change(&existing.change_id) {
+                Ok(Some(c)) if c.state != ChangeState::Open => {
+                    return Err(ProposeError::ProposalNotOpen(c.state));
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => return Err(ProposeError::UnknownProposal),
+                Err(e) => return Err(Self::unavailable("cannot read the change", e)),
+            }
+        }
+
         // The driver of the accept: this proposal's two directories, the incoming bounds, the deadline and the
         // memory ceiling of the accept (not the read path's).
         let ceiling = self.config.accept_ceiling(up.size);
@@ -1086,6 +1100,23 @@ impl ProposeService {
             .record_revision(&intent.intent_id, target, &revision, now)
         {
             Ok(RecordOutcome::Recorded { seq }) => seq,
+            // The proposal was closed or landed while the accept ran (RFC 016 Amendment 1 §3): the record is refused and nothing was written. The
+            // accepted patches are in the repository and cannot be taken back, as after any accept whose intent is given up: **the intent is
+            // abandoned** (it would owe its bytes for ever), **the artifact is kept** under the ordinary retention (it was kept above), **no recovery
+            // flag is set** (the repository is whole), and the pusher is told what the early check says.
+            Ok(RecordOutcome::ProposalNotOpen(state)) => {
+                let _ = self
+                    .changes
+                    .abandon_intent(&intent.intent_id, (self.now_unix)());
+                eprintln!(
+                    "planeter: propose: the proposal left `open` ({}) while the accept ran repo={} intent={} proposal={}",
+                    state.as_str(),
+                    repo.as_str(),
+                    intent.intent_id,
+                    change_id
+                );
+                return Err(ProposeError::ProposalNotOpen(state));
+            }
             // The accept finished but its record did not save: the intent is still open, a re-send resumes it.
             Ok(other) => {
                 return Err(self.incomplete(
@@ -1098,11 +1129,15 @@ impl ProposeService {
                 ));
             }
             Err(e) => {
+                let cause = match e {
+                    RecordError::Duplicate(_) => IncompleteCause::Recording,
+                    _ => IncompleteCause::Recording,
+                };
                 return Err(self.incomplete(
                     record,
                     up,
                     &intent,
-                    IncompleteCause::Recording,
+                    cause,
                     &e.to_string(),
                     lease_wait,
                 ));
