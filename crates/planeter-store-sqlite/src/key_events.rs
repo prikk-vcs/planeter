@@ -74,7 +74,7 @@ impl KeyEventStore for SqliteKeyEventStore {
         Ok(insert(&conn, &e)? == 1)
     }
 
-    fn record_all_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool> {
+    fn record_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool> {
         let checked: Vec<KeyEvent> = events
             .iter()
             .map(KeyEvent::checked)

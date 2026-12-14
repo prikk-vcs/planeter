@@ -98,9 +98,11 @@ pub trait KeyEventStore: Send + Sync {
     /// already had a row (nothing changes).
     fn record(&self, event: &KeyEvent) -> Result<bool>;
 
-    /// Record all of `events` **only if the repository has no row at all**, in one step (all or none): `Ok(true)` when they were written,
-    /// `Ok(false)` when the repository already had a row (nothing is written). The backfill uses it, so a kill never leaves a partial fill.
-    fn record_all_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool>;
+    /// Record all of `events` **only if the repository has no row at all**, in one step (all or none; one transaction that takes the write lock
+    /// first, so the look and the writes have no other writer between): `Ok(true)` when they were written, `Ok(false)` when the repository already
+    /// had a row (nothing is written). Of several callers racing for one repository, whatever handle each is on, **exactly one is `true`** and
+    /// the rows are that caller's whole set, once. The backfill uses it, so a kill never leaves a partial fill.
+    fn record_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool>;
 
     /// The repository's events, ordered by `recorded_at`, then by key id.
     fn events(&self, repo: &RepoId) -> Result<Vec<KeyEvent>>;

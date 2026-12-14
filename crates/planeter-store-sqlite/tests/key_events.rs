@@ -108,18 +108,18 @@ fn the_fill_is_all_or_none_and_only_for_a_repository_with_no_row(s: &dyn KeyEven
             e
         })
         .collect();
-    assert!(s.record_all_if_none(&r, &fill).unwrap());
+    assert!(s.record_if_none(&r, &fill).unwrap());
     assert_eq!(s.events(&r).unwrap().len(), 3);
     assert!(s.events(&r).unwrap().iter().all(|e| e.backfilled));
     // a second fill does nothing, even with other keys
     let more = vec![event("rf", 9, KeySource::Creation, 20)];
-    assert!(!s.record_all_if_none(&r, &more).unwrap());
+    assert!(!s.record_if_none(&r, &more).unwrap());
     assert_eq!(s.events(&r).unwrap().len(), 3);
     // a repository with one row of its own (a key added later) is not filled
     let r2 = RepoId::new("rg");
     assert!(s.record(&event("rg", 5, KeySource::Operator, 5)).unwrap());
     assert!(
-        !s.record_all_if_none(&r2, &[event("rg", 6, KeySource::Creation, 6)])
+        !s.record_if_none(&r2, &[event("rg", 6, KeySource::Creation, 6)])
             .unwrap()
     );
     assert_eq!(s.events(&r2).unwrap().len(), 1);
@@ -128,17 +128,17 @@ fn the_fill_is_all_or_none_and_only_for_a_repository_with_no_row(s: &dyn KeyEven
     let mut bad = event("rh", 2, KeySource::Creation, 1);
     bad.public_key = "nope".to_owned();
     assert!(
-        s.record_all_if_none(&r3, &[event("rh", 1, KeySource::Creation, 1), bad])
+        s.record_if_none(&r3, &[event("rh", 1, KeySource::Creation, 1), bad])
             .is_err()
     );
     assert!(!s.has_any(&r3).unwrap());
     // an event of another repository is refused
     assert!(
-        s.record_all_if_none(&r3, &[event("other", 1, KeySource::Creation, 1)])
+        s.record_if_none(&r3, &[event("other", 1, KeySource::Creation, 1)])
             .is_err()
     );
     // an empty fill writes nothing and the repository still has no row
-    assert!(s.record_all_if_none(&r3, &[]).unwrap());
+    assert!(s.record_if_none(&r3, &[]).unwrap());
     assert!(!s.has_any(&r3).unwrap());
 }
 

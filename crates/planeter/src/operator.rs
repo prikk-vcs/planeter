@@ -470,7 +470,7 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
                 backfilled: true,
             })
             .collect();
-        if let Err(e) = events.record_all_if_none(&repo, &existing) {
+        if let Err(e) = events.record_if_none(&repo, &existing) {
             return local(&e);
         }
     }

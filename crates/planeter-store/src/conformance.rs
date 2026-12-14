@@ -1324,26 +1324,64 @@ pub fn racing_grants_leave_the_greatest_role(world: &dyn World, race: Race) {
     });
 }
 
-/// **`bump`** (R-2). Racers bump one repository's counter: the values they are told are **1…N, each once** (a call is told the value *its own*
+/// **`bump`** (R-2). Racers bump one repository's counter, each several times (the window between an increment and the read of its value is a
+/// few microseconds, so one call each seldom meets another): the values they are told are **1…N, each once** (a call is told the value *its own*
 /// increment produced, never another's), and the counter reads N.
 pub fn racing_bumps_are_told_different_values(world: &dyn World, race: Race) {
     const OP: &str = "bump (racing bumps)";
+    const EACH: usize = 2;
     rounds(world, &race, |round, h| {
-        let out = race_with(&race, |i| at(h, i).revisions.bump(&repo()));
+        let out = race_with(&race, |i| {
+            (0..EACH)
+                .map(|_| at(h, i).revisions.bump(&repo()))
+                .collect::<Vec<_>>()
+        });
         let mut told: Vec<u64> = out
             .iter()
+            .flatten()
             .filter_map(|r| r.as_ref().ok().copied())
             .collect();
         told.sort_unstable();
-        let want: Vec<u64> = (1..=race.threads as u64).collect();
+        let n = (race.threads * EACH) as u64;
+        let want: Vec<u64> = (1..=n).collect();
         let read = h[0].revisions.get(&repo()).unwrap();
-        if told != want || read != race.threads as u64 {
+        if told != want || read != n {
             fail(
                 OP,
                 &race,
                 round,
                 "the values told are 1..N, each once, and the counter reads N",
-                (&out, read),
+                (&told, read),
+            );
+        }
+    });
+}
+
+/// **`record_if_none`** (R-2). Racers record a set of events each for one repository that has none: **exactly one** is `Ok(true)`, the others
+/// `Ok(false)` (none is an error), and the stored rows are the winner's whole set, once.
+pub fn racing_fills_of_one_repository_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "record_if_none (racing fills)";
+    rounds(world, &race, |round, h| {
+        let id = repo();
+        let out = race_with(&race, |i| {
+            let tag = format!("t{i}");
+            let events = [key_event(&id, &tag, 1), key_event(&id, &tag, 2)];
+            at(h, i).key_events.record_if_none(&id, &events)
+        });
+        let wrote = out.iter().filter(|r| matches!(r, Ok(true))).count();
+        let skipped = out.iter().filter(|r| matches!(r, Ok(false))).count();
+        let rows = h[0].key_events.events(&id).unwrap();
+        let one_set = rows.len() == 2
+            && rows
+                .iter()
+                .all(|e| e.key_id.split('-').next() == rows[0].key_id.split('-').next());
+        if wrote != 1 || skipped != out.len() - 1 || !one_set {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one true, every other false (none an error), and the rows are the winner's two events",
+                (&out, &rows),
             );
         }
     });
@@ -1372,4 +1410,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     a_repository_seen_ready_is_seen_with_its_key_events(world, race);
     racing_grants_leave_the_greatest_role(world, race);
     racing_bumps_are_told_different_values(world, race);
+    racing_fills_of_one_repository_have_one_winner(world, race);
 }

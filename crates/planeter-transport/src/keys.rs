@@ -328,7 +328,7 @@ impl KeyService {
                 backfilled: true,
             })
             .collect();
-        match self.store.record_all_if_none(repo, &events) {
+        match self.store.record_if_none(repo, &events) {
             Ok(true) => Backfilled::Filled(events.len()),
             Ok(false) => Backfilled::AlreadyRecorded,
             Err(_) => Backfilled::Skipped,
