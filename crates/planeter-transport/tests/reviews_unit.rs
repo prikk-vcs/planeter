@@ -497,10 +497,19 @@ fn threads_are_paged_oldest_first_with_all_their_replies_and_a_cursor() {
     let p3 = f.svc.threads(&f.repo, "p", 2, p2.next.as_deref()).unwrap();
     assert_eq!(p3.threads.len(), 1);
     assert!(p3.next.is_none());
-    for bad in ["", "x", "1.", ".m", "1.../etc", "a.b"] {
+    // A time the database cannot hold is a malformed cursor too (handoff 4b F1).
+    let too_big = [
+        format!("{}.m", u64::MAX),
+        format!("{}.m", i64::MAX as u64 + 1),
+    ];
+    for bad in ["", "x", "1.", ".m", "1.../etc", "a.b"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(too_big)
+    {
         assert!(
             matches!(
-                f.svc.threads(&f.repo, "p", 2, Some(bad)),
+                f.svc.threads(&f.repo, "p", 2, Some(&bad)),
                 Err(ReviewError::BadCursor)
             ),
             "{bad:?}"

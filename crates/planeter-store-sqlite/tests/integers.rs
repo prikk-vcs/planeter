@@ -235,6 +235,23 @@ fn a_query_bound_above_i64_max_is_invalid_not_wrapped() {
         reviews.decision_times("c1", "bob", TOO_BIG),
         "decision_times since",
     );
+    // …and so is the time of a comment cursor (handoff 4b F1; the transport refuses such a cursor before it gets here): wrapped, it would
+    // have meant "from the first comment".
+    invalid(
+        reviews.comment_threads("c1", Some((TOO_BIG, "")), 10),
+        "comment_threads after",
+    );
+    invalid(
+        reviews.comment_threads("c1", Some((i64::MAX as u64 + 1, "m1")), 10),
+        "comment_threads after",
+    );
+    assert!(
+        reviews
+            .comment_threads("c1", Some((i64::MAX as u64, "")), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(reviews.comment_threads("c1", None, 10).unwrap().len(), 1);
 }
 
 // ------------------------------------------------------------------------------------------------ reads
