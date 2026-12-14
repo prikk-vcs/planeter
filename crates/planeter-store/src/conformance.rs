@@ -216,7 +216,7 @@ fn fnv(s: &str) -> u64 {
 }
 
 /// Handle `i` of the racers: one handle for [`Way::Threads`], the two alternately for [`Way::TwoHandles`].
-fn at<'a>(handles: &'a [Stores], i: usize) -> &'a Stores {
+fn at(handles: &[Stores], i: usize) -> &Stores {
     &handles[i % handles.len()]
 }
 
