@@ -3,8 +3,8 @@
 //! shared connection, the size of an intent) are at the bottom.
 
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentState, RepoId,
-    RevisionRecord, StoreError, pack_ids, unpack_ids,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentState, LeaveOutcome,
+    RecordOutcome, RepoId, RevisionRecord, RevisionTarget, StoreError, pack_ids, unpack_ids,
 };
 use planeter_store_sqlite::{SqliteChangeStore, SqliteDb};
 
@@ -68,18 +68,49 @@ fn revision(id: &str, change_id: &str, seq: u32, dig: u64, bytes: u64, by: &str)
     }
 }
 
+/// The proposal leaves `open` (the call must be [`LeaveOutcome::Left`]; it is not conditional on the revisions).
+fn leave(
+    s: &dyn ChangeStore,
+    id: &str,
+    to: ChangeState,
+    reason: Option<&str>,
+    now: u64,
+    retain_until: Option<u64>,
+) {
+    assert_eq!(
+        s.leave_open(id, to, reason, now, retain_until, None)
+            .unwrap(),
+        LeaveOutcome::Left
+    );
+}
+
+/// Record a revision and say it was recorded: the number the store gave it (RFC 016 Amendment 1 §2.2: **the store numbers the revisions**;
+/// the `seq` of `r` is ignored on the way in).
+fn record(
+    s: &dyn ChangeStore,
+    intent: &str,
+    target: RevisionTarget<'_>,
+    r: &RevisionRecord,
+    now: u64,
+) -> u32 {
+    match s.record_revision(intent, target, r, now).unwrap() {
+        RecordOutcome::Recorded { seq } => seq,
+        other => panic!("the revision was not recorded: {other:?}"),
+    }
+}
+
 /// Journal an intent for `dig`, then complete it with a revision that opens `change_id` (seq 1).
 fn push_new_change(s: &dyn ChangeStore, n: u64, by: &str, bytes: u64) -> (String, String) {
     let (cid, rid, iid) = (format!("c{n}"), format!("v{n}"), format!("i{n}"));
     s.open_or_resume_intent(&iid, &repo(), &digest(n), 0, &[], by, 10)
         .unwrap();
-    s.complete_intent_with_revision(
+    record(
+        s,
         &iid,
-        Some(&change(&cid, by, 10)),
+        RevisionTarget::New(&change(&cid, by, 10)),
         &revision(&rid, &cid, 1, n, bytes, by),
         11,
-    )
-    .unwrap();
+    );
     (cid, rid)
 }
 
@@ -124,19 +155,21 @@ suite!(
 fn leaving_open_on_an_observation_wins_only_if_nothing_was_recorded_since(s: &dyn ChangeStore) {
     let (cid, _) = push_new_change(s, 1, "alice", 10);
     // The observation saw one revision; it is still the only one: applied.
-    assert!(
-        s.leave_open_observed(&cid, 1, ChangeState::Landed, None, 20, Some(120))
-            .unwrap()
+    assert_eq!(
+        s.leave_open(&cid, ChangeState::Landed, None, 20, Some(120), Some(1))
+            .unwrap(),
+        LeaveOutcome::Left
     );
     let c = s.get_change(&cid).unwrap().unwrap();
     assert_eq!(
         (c.state, c.updated_at, c.retain_until),
         (ChangeState::Landed, 20, Some(120))
     );
-    // A final change is not touched again, by an observation or otherwise.
-    assert!(
-        !s.leave_open_observed(&cid, 1, ChangeState::Closed, Some("x"), 30, Some(130))
-            .unwrap()
+    // A final change is not touched again, by an observation or otherwise: it says which state it found.
+    assert_eq!(
+        s.leave_open(&cid, ChangeState::Closed, Some("x"), 30, Some(130), Some(1))
+            .unwrap(),
+        LeaveOutcome::NotOpen(ChangeState::Landed)
     );
     assert_eq!(
         s.get_change(&cid).unwrap().unwrap().state,
@@ -147,34 +180,42 @@ fn leaving_open_on_an_observation_wins_only_if_nothing_was_recorded_since(s: &dy
     let (cid2, _) = push_new_change(s, 2, "alice", 10);
     s.open_or_resume_intent("i2b", &repo(), &digest(22), 0, &[], "alice", 12)
         .unwrap();
-    s.complete_intent_with_revision("i2b", None, &revision("v2b", &cid2, 2, 22, 10, "alice"), 13)
-        .unwrap();
-    assert!(
-        !s.leave_open_observed(&cid2, 1, ChangeState::Landed, None, 40, Some(140))
+    record(
+        s,
+        "i2b",
+        RevisionTarget::Existing,
+        &revision("v2b", &cid2, 2, 22, 10, "alice"),
+        13,
+    );
+    assert_eq!(
+        s.leave_open(&cid2, ChangeState::Landed, None, 40, Some(140), Some(1))
             .unwrap(),
+        LeaveOutcome::RevisionsChanged,
         "it saw one revision, there are two"
     );
     let c2 = s.get_change(&cid2).unwrap().unwrap();
     assert_eq!((c2.state, c2.retain_until), (ChangeState::Open, None));
     // Observing both revisions applies it.
-    assert!(
-        s.leave_open_observed(&cid2, 2, ChangeState::Landed, None, 41, Some(141))
-            .unwrap()
+    assert_eq!(
+        s.leave_open(&cid2, ChangeState::Landed, None, 41, Some(141), Some(2))
+            .unwrap(),
+        LeaveOutcome::Left
     );
     // A close needs its reason here as everywhere; an unknown change is NotFound.
     let (cid3, _) = push_new_change(s, 3, "alice", 10);
     assert!(matches!(
-        s.leave_open_observed(&cid3, 1, ChangeState::Closed, None, 50, None),
+        s.leave_open(&cid3, ChangeState::Closed, None, 50, None, Some(1)),
         Err(StoreError::Invalid(_))
     ));
     assert_eq!(
         s.get_change(&cid3).unwrap().unwrap().state,
         ChangeState::Open
     );
-    assert!(matches!(
-        s.leave_open_observed("nope", 1, ChangeState::Landed, None, 50, None),
-        Err(StoreError::NotFound)
-    ));
+    assert_eq!(
+        s.leave_open("nope", ChangeState::Landed, None, 50, None, Some(1))
+            .unwrap(),
+        LeaveOutcome::NotFound
+    );
 }
 
 fn changes_are_counted_per_repository_and_state(s: &dyn ChangeStore) {
@@ -184,8 +225,7 @@ fn changes_are_counted_per_repository_and_state(s: &dyn ChangeStore) {
     let mut c = change("c", "bob", 3);
     c.repo_id = other.clone();
     s.create_change(&c).unwrap();
-    s.leave_open("b", ChangeState::Closed, Some("done"), 5, Some(50))
-        .unwrap();
+    leave(s, "b", ChangeState::Closed, Some("done"), 5, Some(50));
     assert_eq!(s.count_changes(&repo(), None).unwrap(), 2);
     assert_eq!(
         s.count_changes(&repo(), Some(ChangeState::Open)).unwrap(),
@@ -208,12 +248,9 @@ fn expired_revisions_are_those_of_final_changes_past_their_grace(s: &dyn ChangeS
     let (landed, _) = push_new_change(s, 2, "alice", 10);
     let (closed, _) = push_new_change(s, 3, "alice", 10);
     let (late, _) = push_new_change(s, 4, "alice", 10);
-    s.leave_open(&landed, ChangeState::Landed, None, 20, Some(100))
-        .unwrap();
-    s.leave_open(&closed, ChangeState::Closed, Some("x"), 20, Some(200))
-        .unwrap();
-    s.leave_open(&late, ChangeState::Closed, Some("x"), 20, Some(1000))
-        .unwrap();
+    leave(s, &landed, ChangeState::Landed, None, 20, Some(100));
+    leave(s, &closed, ChangeState::Closed, Some("x"), 20, Some(200));
+    leave(s, &late, ChangeState::Closed, Some("x"), 20, Some(1000));
     let ids = |now: u64, limit: usize| -> Vec<String> {
         s.expired_revisions(now, None, limit)
             .unwrap()
@@ -253,8 +290,7 @@ fn an_artifact_is_needed_by_an_open_change_a_change_in_grace_or_an_open_intent(
 ) {
     let (open, _) = push_new_change(s, 1, "alice", 10);
     let (done, _) = push_new_change(s, 2, "alice", 10);
-    s.leave_open(&done, ChangeState::Closed, Some("x"), 20, Some(100))
-        .unwrap();
+    leave(s, &done, ChangeState::Closed, Some("x"), 20, Some(100));
     assert!(s.artifact_needed(&digest(1), 5000).unwrap(), "open change");
     assert!(
         s.artifact_needed(&digest(2), 100).unwrap(),
@@ -272,7 +308,7 @@ fn an_artifact_is_needed_by_an_open_change_a_change_in_grace_or_an_open_intent(
     s.open_or_resume_intent("iX", &repo(), &digest(77), 5, &[], "alice", 30)
         .unwrap();
     assert!(s.artifact_needed(&digest(77), 5000).unwrap());
-    s.abandon_intent("iX", 31).unwrap();
+    assert!(s.abandon_intent("iX", 31).unwrap());
     assert!(!s.artifact_needed(&digest(77), 5000).unwrap());
     // The same digest in a second repository: a revision of an open change there keeps it, whatever happened here.
     let other = RepoId::new("elsewhere");
@@ -282,8 +318,7 @@ fn an_artifact_is_needed_by_an_open_change_a_change_in_grace_or_an_open_intent(
     r.repo_id = other.clone();
     s.open_or_resume_intent("iO", &other, &digest(2), 0, &[], "bob", 40)
         .unwrap();
-    s.complete_intent_with_revision("iO", Some(&c), &r, 41)
-        .unwrap();
+    record(s, "iO", RevisionTarget::New(&c), &r, 41);
     assert!(s.artifact_needed(&digest(2), 5000).unwrap());
     let _ = open;
 }
@@ -319,8 +354,13 @@ fn a_second_revision_is_numbered_two_and_touches_the_change(s: &dyn ChangeStore)
     let (cid, _) = push_new_change(s, 1, "alice", 10);
     s.open_or_resume_intent("i-2", &repo(), &digest(2), 0, &pids(1..4), "alice", 20)
         .unwrap();
-    s.complete_intent_with_revision("i-2", None, &revision("v-2", &cid, 2, 2, 20, "alice"), 25)
-        .unwrap();
+    record(
+        s,
+        "i-2",
+        RevisionTarget::Existing,
+        &revision("v-2", &cid, 2, 2, 20, "alice"),
+        25,
+    );
     let seqs: Vec<u32> = s
         .revisions_of(&cid)
         .unwrap()
@@ -338,8 +378,7 @@ fn a_second_revision_is_numbered_two_and_touches_the_change(s: &dyn ChangeStore)
     r3.claim_ids = vec![];
     r3.claim_outcomes = vec![];
     r3.author_key_ids = vec![];
-    s.complete_intent_with_revision("i-3", None, &r3, 31)
-        .unwrap();
+    record(s, "i-3", RevisionTarget::Existing, &r3, 31);
     assert_eq!(s.revisions_of(&cid).unwrap()[2], r3);
     s.open_or_resume_intent("i-4", &repo(), &digest(4), 0, &[], "alice", 40)
         .unwrap();
@@ -348,8 +387,7 @@ fn a_second_revision_is_numbered_two_and_touches_the_change(s: &dyn ChangeStore)
     r4.seq = 4;
     r4.artifact_digest = digest(4);
     r4.declared_patch_ids = None;
-    s.complete_intent_with_revision("i-4", None, &r4, 41)
-        .unwrap();
+    record(s, "i-4", RevisionTarget::Existing, &r4, 41);
     assert_eq!(s.revisions_of(&cid).unwrap()[3].declared_patch_ids, None);
 }
 
@@ -360,9 +398,9 @@ fn an_identical_artifact_is_one_revision(s: &dyn ChangeStore) {
         .unwrap();
     // ... but its revision is refused by the store, in a typed way, and the intent stays open.
     let err = s
-        .complete_intent_with_revision(
+        .record_revision(
             "i-again",
-            Some(&change("c-again", "bob", 50)),
+            RevisionTarget::New(&change("c-again", "bob", 50)),
             &revision("v-again", "c-again", 1, 1, 10, "bob"),
             51,
         )
@@ -387,7 +425,12 @@ fn a_revision_number_is_used_once_per_change(s: &dyn ChangeStore) {
     s.open_or_resume_intent("i-2", &repo(), &digest(2), 0, &[], "alice", 20)
         .unwrap();
     let err = s
-        .complete_intent_with_revision("i-2", None, &revision("v-2", &cid, 1, 2, 10, "alice"), 21)
+        .record_revision(
+            "i-2",
+            RevisionTarget::Existing,
+            &revision("v-2", &cid, 1, 2, 10, "alice"),
+            21,
+        )
         .unwrap_err();
     assert!(
         matches!(err, StoreError::Duplicate(rule) if rule.contains("numbered once")),
@@ -451,7 +494,7 @@ fn an_intent_for_another_artifact_is_a_separate_intent(s: &dyn ChangeStore) {
 fn an_abandoned_intent_does_not_block_a_fresh_one(s: &dyn ChangeStore) {
     s.open_or_resume_intent("i-1", &repo(), &digest(1), 0, &pids(0..2), "alice", 10)
         .unwrap();
-    s.abandon_intent("i-1", 15).unwrap();
+    assert!(s.abandon_intent("i-1", 15).unwrap());
     let old = s.get_intent("i-1").unwrap().unwrap();
     assert_eq!(
         (old.state, old.completed_at),
@@ -495,13 +538,13 @@ fn a_killed_accept_records_nothing_and_the_resumed_one_records_exactly_one(s: &d
     );
     let mut rev = revision("v7", "c7", 1, 7, 99, "alice");
     rev.added_patch_ids = pids(3..8);
-    s.complete_intent_with_revision(
+    record(
+        s,
         &resumed.intent_id,
-        Some(&change("c7", "alice", 20)),
+        RevisionTarget::New(&change("c7", "alice", 20)),
         &rev,
         21,
-    )
-    .unwrap();
+    );
     s.clear_needs_recovery(&repo()).unwrap();
     assert_eq!(
         s.revisions_of("c7").unwrap().len(),
@@ -530,9 +573,9 @@ fn completion_is_atomic_when_a_failure_follows_the_revision_insert(s: &dyn Chang
         .unwrap();
     s.inject_failure(FailPoint::AfterRevisionInsert, true);
     let err = s
-        .complete_intent_with_revision(
+        .record_revision(
             "i-1",
-            Some(&change("c1", "alice", 10)),
+            RevisionTarget::New(&change("c1", "alice", 10)),
             &revision("v1", "c1", 1, 1, 10, "alice"),
             11,
         )
@@ -557,13 +600,13 @@ fn completion_is_atomic_when_a_failure_follows_the_revision_insert(s: &dyn Chang
     );
     assert_eq!(s.usage(&repo(), "alice", NOW).unwrap().accepted_bytes, 0);
     s.inject_failure(FailPoint::AfterRevisionInsert, false);
-    s.complete_intent_with_revision(
+    record(
+        s,
         "i-1",
-        Some(&change("c1", "alice", 10)),
+        RevisionTarget::New(&change("c1", "alice", 10)),
         &revision("v1", "c1", 1, 1, 10, "alice"),
         12,
-    )
-    .unwrap();
+    );
     assert_eq!(s.revisions_of("c1").unwrap().len(), 1);
     assert_eq!(
         s.get_intent("i-1").unwrap().unwrap().state,
@@ -578,8 +621,13 @@ fn a_failed_completion_of_an_existing_change_leaves_it_untouched(s: &dyn ChangeS
         .unwrap();
     s.inject_failure(FailPoint::AfterRevisionInsert, true);
     assert!(
-        s.complete_intent_with_revision("i-2", None, &revision("v-2", &cid, 2, 2, 5, "alice"), 21)
-            .is_err()
+        s.record_revision(
+            "i-2",
+            RevisionTarget::Existing,
+            &revision("v-2", &cid, 2, 2, 5, "alice"),
+            21
+        )
+        .is_err()
     );
     s.inject_failure(FailPoint::AfterRevisionInsert, false);
     assert_eq!(
@@ -599,57 +647,73 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
         .unwrap();
     let ok = revision("v1", "c1", 1, 1, 10, "alice");
     // unknown intent
-    assert!(matches!(
-        s.complete_intent_with_revision("nope", Some(&change("c1", "a", 1)), &ok, 11),
-        Err(StoreError::NotFound)
-    ));
+    assert_eq!(
+        s.record_revision("nope", RevisionTarget::New(&change("c1", "a", 1)), &ok, 11)
+            .unwrap(),
+        RecordOutcome::NotFound
+    );
     // a revision of another artifact than the intent's
     let other = revision("v1", "c1", 1, 2, 10, "alice");
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &other, 11),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &other,
+            11
+        ),
         Err(StoreError::Invalid(_))
     ));
     // a revision of another repository
     let mut elsewhere = ok.clone();
     elsewhere.repo_id = RepoId::new("other");
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &elsewhere, 11),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &elsewhere,
+            11
+        ),
         Err(StoreError::Invalid(_))
     ));
     // a new change that is not the revision's
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c-other", "a", 1)), &ok, 11),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c-other", "a", 1)),
+            &ok,
+            11
+        ),
         Err(StoreError::Invalid(_))
     ));
     // no change given and none exists
-    assert!(matches!(
-        s.complete_intent_with_revision("i-1", None, &ok, 11),
-        Err(StoreError::NotFound)
-    ));
-    // seq 0
-    let mut zero = ok.clone();
-    zero.seq = 0;
-    assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &zero, 11),
-        Err(StoreError::Invalid(_))
-    ));
+    assert_eq!(
+        s.record_revision("i-1", RevisionTarget::Existing, &ok, 11)
+            .unwrap(),
+        RecordOutcome::NotFound
+    );
     assert_eq!(
         s.get_intent("i-1").unwrap().unwrap().state,
         IntentState::Open
     );
     assert_eq!(s.get_change("c1").unwrap(), None);
     // once complete, it cannot complete again, nor be abandoned
-    s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &ok, 12)
-        .unwrap();
+    record(
+        s,
+        "i-1",
+        RevisionTarget::New(&change("c1", "a", 1)),
+        &ok,
+        12,
+    );
     let again = revision("v1b", "c1", 2, 1, 10, "alice");
-    assert!(matches!(
-        s.complete_intent_with_revision("i-1", None, &again, 13),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.abandon_intent("i-1", 14),
-        Err(StoreError::Invalid(_))
-    ));
+    assert_eq!(
+        s.record_revision("i-1", RevisionTarget::Existing, &again, 13)
+            .unwrap(),
+        RecordOutcome::IntentNotOpen
+    );
+    assert!(
+        !s.abandon_intent("i-1", 14).unwrap(),
+        "a complete intent is not abandoned"
+    );
 }
 
 fn malformed_ids_are_refused_and_nothing_is_written(s: &dyn ChangeStore) {
@@ -683,19 +747,19 @@ fn malformed_ids_are_refused_and_nothing_is_written(s: &dyn ChangeStore) {
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.added_patch_ids.push("not-hex".to_owned());
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &r, 2),
+        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
         Err(StoreError::Invalid(_))
     ));
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.declared_patch_ids = Some(vec!["x".repeat(64)]);
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &r, 2),
+        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
         Err(StoreError::Invalid(_))
     ));
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.claim_ids = vec!["Z".repeat(64)];
     assert!(matches!(
-        s.complete_intent_with_revision("i-1", Some(&change("c1", "a", 1)), &r, 2),
+        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
         Err(StoreError::Invalid(_))
     ));
     assert_eq!(s.get_change("c1").unwrap(), None);
@@ -709,49 +773,50 @@ fn only_an_open_change_changes_state(s: &dyn ChangeStore) {
     for id in ["a", "b", "c", "d"] {
         s.create_change(&change(id, "alice", 1)).unwrap();
     }
-    s.leave_open("a", ChangeState::Landed, None, 5, Some(100))
-        .unwrap();
+    leave(s, "a", ChangeState::Landed, None, 5, Some(100));
     let a = s.get_change("a").unwrap().unwrap();
     assert_eq!(
         (a.state, a.closed_reason, a.retain_until, a.updated_at),
         (ChangeState::Landed, None, Some(100), 5)
     );
-    s.leave_open("b", ChangeState::Closed, Some("withdrawn"), 6, Some(200))
-        .unwrap();
+    leave(s, "b", ChangeState::Closed, Some("withdrawn"), 6, Some(200));
     let b = s.get_change("b").unwrap().unwrap();
     assert_eq!(
         (b.state, b.closed_reason.as_deref(), b.retain_until),
         (ChangeState::Closed, Some("withdrawn"), Some(200))
     );
-    // illegal: out of a final state, back to open, closing without a reason, an unknown change
-    assert!(matches!(
-        s.leave_open("a", ChangeState::Closed, Some("x"), 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("b", ChangeState::Landed, None, 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("b", ChangeState::Open, None, 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("c", ChangeState::Open, None, 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("c", ChangeState::Closed, None, 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("c", ChangeState::Closed, Some("  "), 7, None),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        s.leave_open("zz", ChangeState::Landed, None, 7, None),
-        Err(StoreError::NotFound)
-    ));
+    // illegal: back to open, closing without a reason (nothing is read: the request itself is refused)
+    for (id, to, reason) in [
+        ("b", ChangeState::Open, None),
+        ("c", ChangeState::Open, None),
+        ("c", ChangeState::Closed, None),
+        ("c", ChangeState::Closed, Some("  ")),
+    ] {
+        assert!(
+            matches!(
+                s.leave_open(id, to, reason, 7, None, None),
+                Err(StoreError::Invalid(_))
+            ),
+            "{id} {to:?} {reason:?}"
+        );
+    }
+    // out of a final state: not an error but an answer, with the state the call found (R-1)
+    assert_eq!(
+        s.leave_open("a", ChangeState::Closed, Some("x"), 7, None, None)
+            .unwrap(),
+        LeaveOutcome::NotOpen(ChangeState::Landed)
+    );
+    assert_eq!(
+        s.leave_open("b", ChangeState::Landed, None, 7, None, None)
+            .unwrap(),
+        LeaveOutcome::NotOpen(ChangeState::Closed)
+    );
+    // an unknown change
+    assert_eq!(
+        s.leave_open("zz", ChangeState::Landed, None, 7, None, None)
+            .unwrap(),
+        LeaveOutcome::NotFound
+    );
     assert_eq!(s.get_change("c").unwrap().unwrap().state, ChangeState::Open);
     assert_eq!(
         s.get_change("a").unwrap().unwrap().state,
@@ -807,8 +872,13 @@ fn usage_is_computed_from_the_records_and_cannot_drift(s: &dyn ChangeStore) {
     // A second revision adds to the bytes, not to the open changes.
     s.open_or_resume_intent("i-x", &repo(), &digest(9), 0, &[], "alice", 30)
         .unwrap();
-    s.complete_intent_with_revision("i-x", None, &revision("v-x", &c1, 2, 9, 50, "alice"), 31)
-        .unwrap();
+    record(
+        s,
+        "i-x",
+        RevisionTarget::Existing,
+        &revision("v-x", &c1, 2, 9, 50, "alice"),
+        31,
+    );
     let u = s.usage(&repo(), "alice", NOW).unwrap();
     assert_eq!(
         (u.open_changes, u.accepted_bytes, u.repo_retained_bytes),
@@ -817,8 +887,14 @@ fn usage_is_computed_from_the_records_and_cannot_drift(s: &dyn ChangeStore) {
     // Leaving `open` frees an open-change slot, and an accepted artifact stays in the store (PK-41) so the accepted
     // bytes stay; the repository's *retained* bytes still count the closed change's artifacts until its grace
     // (`retain_until`, here 1000) has passed, because that is what occupies the disk.
-    s.leave_open(&c1, ChangeState::Closed, Some("withdrawn"), 40, Some(1000))
-        .unwrap();
+    leave(
+        s,
+        &c1,
+        ChangeState::Closed,
+        Some("withdrawn"),
+        40,
+        Some(1000),
+    );
     let u = s.usage(&repo(), "alice", NOW).unwrap();
     assert_eq!(
         (u.open_changes, u.accepted_bytes, u.repo_retained_bytes),
@@ -837,8 +913,7 @@ fn usage_is_computed_from_the_records_and_cannot_drift(s: &dyn ChangeStore) {
         "past its grace the artifacts of the closed change no longer count"
     );
     // A change that left `open` without any retention date retains nothing.
-    s.leave_open("c2", ChangeState::Landed, None, 41, None)
-        .unwrap();
+    leave(s, "c2", ChangeState::Landed, None, 41, None);
     assert_eq!(
         s.usage(&repo(), "alice", NOW).unwrap().repo_retained_bytes,
         750 - 200
@@ -852,8 +927,7 @@ fn changes_are_listed_per_repository_and_state_newest_first(s: &dyn ChangeStore)
     let mut elsewhere = change("else", "a", 9);
     elsewhere.repo_id = RepoId::new("other");
     s.create_change(&elsewhere).unwrap();
-    s.leave_open("mid", ChangeState::Landed, None, 5, None)
-        .unwrap();
+    leave(s, "mid", ChangeState::Landed, None, 5, None);
     let ids = |v: Vec<ChangeRecord>| v.into_iter().map(|c| c.change_id).collect::<Vec<_>>();
     assert_eq!(
         ids(s.list_changes(&repo(), None).unwrap()),
@@ -875,17 +949,18 @@ fn changes_are_listed_per_repository_and_state_newest_first(s: &dyn ChangeStore)
 }
 
 fn an_intent_can_only_be_abandoned_while_open(s: &dyn ChangeStore) {
-    assert!(matches!(
-        s.abandon_intent("nope", 1),
-        Err(StoreError::NotFound)
-    ));
+    assert!(!s.abandon_intent("nope", 1).unwrap(), "an unknown intent");
     s.open_or_resume_intent("i-1", &repo(), &digest(1), 0, &[], "alice", 1)
         .unwrap();
-    s.abandon_intent("i-1", 2).unwrap();
-    assert!(matches!(
-        s.abandon_intent("i-1", 3),
-        Err(StoreError::Invalid(_))
-    ));
+    assert!(s.abandon_intent("i-1", 2).unwrap());
+    // Repeating it changes nothing (it was `Invalid` before RFC 016 Amendment 1 §2.2).
+    assert!(!s.abandon_intent("i-1", 3).unwrap());
+    let i = s.get_intent("i-1").unwrap().unwrap();
+    assert_eq!(
+        (i.state, i.completed_at),
+        (IntentState::Abandoned, Some(2)),
+        "the second call did not move the time of the first"
+    );
 }
 
 /// IS-50: an accepted-but-unrecorded artifact is a debt. Its patches are in the repository and cannot be removed, so
@@ -914,20 +989,20 @@ fn an_open_intent_owes_its_bytes_until_a_revision_or_an_abandonment_replaces_it(
         .unwrap();
     assert_eq!(s.usage(&repo(), "alice", NOW).unwrap().accepted_bytes, 100);
     // The corrected re-send records its revision: the bytes are counted once, now as the revision's.
-    s.complete_intent_with_revision(
+    record(
+        s,
         "i-1",
-        Some(&change("c1", "alice", 12)),
+        RevisionTarget::New(&change("c1", "alice", 12)),
         &revision("v1", "c1", 1, 1, 100, "alice"),
         12,
-    )
-    .unwrap();
+    );
     let a = s.usage(&repo(), "alice", NOW).unwrap();
     assert_eq!(
         (a.accepted_bytes, a.repo_retained_bytes, a.open_changes),
         (100, 140, 1)
     );
     // An abandonment clears the debt (the artifact leaves the retained set; the patches stay in the repository).
-    s.abandon_intent("i-2", 13).unwrap();
+    assert!(s.abandon_intent("i-2", 13).unwrap());
     let b = s.usage(&repo(), "bob", NOW).unwrap();
     assert_eq!((b.accepted_bytes, b.repo_retained_bytes), (0, 100));
     // Another repository is not charged.

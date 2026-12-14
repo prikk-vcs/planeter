@@ -25,8 +25,8 @@ use planeter_core::review::{
     check_comment_window, check_decision, check_hide_reason, rate_check, review_standing,
 };
 use planeter_store::{
-    ChangeRecord, ChangeStore, CommentRecord, DecisionRecord, RepositoryRecord, ReviewStore,
-    RevisionRecord, StoreError,
+    ChangeRecord, ChangeStore, CommentRecord, DecisionOutcome, DecisionRecord, ModerationOutcome,
+    RepositoryRecord, ReviewStore, RevisionRecord, StoreError,
 };
 
 /// How many comment threads one page of the detail holds at most.
@@ -319,11 +319,11 @@ impl ReviewService {
             .reviews
             .hide_comment(comment_id, by, &reason, (self.now_unix)())
         {
-            Ok(()) => {}
-            Err(StoreError::Duplicate(_)) => {
+            Ok(ModerationOutcome::Done) => {}
+            Ok(ModerationOutcome::AlreadyInThatState) => {
                 return Err(ReviewError::CommentState { hidden: true });
             }
-            Err(StoreError::NotFound) => return Err(ReviewError::NotFound),
+            Ok(ModerationOutcome::NotFound) => return Err(ReviewError::NotFound),
             Err(e) => return Err(unavailable("cannot hide the comment", e)),
         }
         eprintln!(
@@ -349,11 +349,11 @@ impl ReviewService {
             .reviews
             .unhide_comment(comment_id, by, (self.now_unix)())
         {
-            Ok(()) => {}
-            Err(StoreError::Duplicate(_)) => {
+            Ok(ModerationOutcome::Done) => {}
+            Ok(ModerationOutcome::AlreadyInThatState) => {
                 return Err(ReviewError::CommentState { hidden: false });
             }
-            Err(StoreError::NotFound) => return Err(ReviewError::NotFound),
+            Ok(ModerationOutcome::NotFound) => return Err(ReviewError::NotFound),
             Err(e) => return Err(unavailable("cannot unhide the comment", e)),
         }
         eprintln!(
@@ -522,9 +522,22 @@ impl ReviewService {
             note: note.map(str::to_owned),
             created_at: now,
         };
-        self.reviews
+        match self
+            .reviews
             .record_decision(&d)
-            .map_err(|e| unavailable("cannot record the decision", e))?;
+            .map_err(|e| unavailable("cannot record the decision", e))?
+        {
+            DecisionOutcome::Recorded => {}
+            // The proposal left `open` (or the revision is not there) between the checks above and the write: the answers the checks give.
+            DecisionOutcome::ProposalNotOpen(state) => {
+                return Err(ReviewError::Decision(DecisionRefusal::NotOpen(state)));
+            }
+            DecisionOutcome::NoSuchRevision => {
+                return Err(ReviewError::Decision(DecisionRefusal::RevisionNotCurrent {
+                    current: Self::latest(&revisions),
+                }));
+            }
+        }
         eprintln!(
             "planeter: review: decision repo={} proposal={} revision={seq} reviewer={reviewer} verdict={}",
             record.repo_id.as_str(),

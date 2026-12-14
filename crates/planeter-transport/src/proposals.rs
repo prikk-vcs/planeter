@@ -32,7 +32,8 @@ use planeter_core::change::{
 };
 use planeter_prikk::{CallLimits, PrikkRepo};
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, RepoId, RepositoryRecord, RevisionRecord,
+    ChangeRecord, ChangeState, ChangeStore, LeaveOutcome, RepoId, RepositoryRecord, RevisionRecord,
+    StoreError,
 };
 
 use crate::artifacts::{ArtifactStore, Digest};
@@ -554,21 +555,26 @@ impl ProposalService {
                     self.config.grace_secs,
                 )
                 .map_err(|e| unavailable("cannot move a proposal to landed", e))?;
-                match self.changes.leave_open_observed(
+                match self.changes.leave_open(
                     &c.change_id,
-                    revisions.len() as u32,
                     ChangeState::Landed,
                     None,
                     now,
                     Some(t.retain_until),
+                    Some(revisions.len() as u32),
                 ) {
-                    Ok(true) => eprintln!(
+                    Ok(LeaveOutcome::Left) => eprintln!(
                         "planeter: proposals: landed repo={} proposal={} patches={}",
                         repo.as_str(),
                         c.change_id,
                         set.len()
                     ),
-                    Ok(false) => {} // a revision was recorded meanwhile (or it was closed): that wins
+                    // a revision was recorded meanwhile (or it was closed): that wins
+                    Ok(LeaveOutcome::NotOpen(_) | LeaveOutcome::RevisionsChanged) => {}
+                    Ok(LeaveOutcome::NotFound) => eprintln!(
+                        "planeter: proposals: cannot record a landing: {}",
+                        StoreError::NotFound
+                    ),
                     Err(e) => eprintln!("planeter: proposals: cannot record a landing: {e}"),
                 }
             }
@@ -832,12 +838,16 @@ impl ProposalService {
             Some(reason),
             now,
             Some(moved.retain_until),
+            None,
         ) {
-            Ok(()) => {}
-            // It left `open` between the read and the write (landed, or closed by somebody else): final.
-            Err(planeter_store::StoreError::Invalid(_)) => {
-                let state = self.own(record, id)?.state;
-                return Err(ProposalError::AlreadyFinal(state));
+            Ok(LeaveOutcome::Left) => {}
+            // It left `open` between the read and the write (landed, or closed by somebody else): final, and the state is the one found.
+            Ok(LeaveOutcome::NotOpen(state)) => return Err(ProposalError::AlreadyFinal(state)),
+            Ok(LeaveOutcome::NotFound | LeaveOutcome::RevisionsChanged) => {
+                return Err(unavailable(
+                    "cannot close the proposal",
+                    planeter_store::StoreError::NotFound,
+                ));
             }
             Err(e) => return Err(unavailable("cannot close the proposal", e)),
         }

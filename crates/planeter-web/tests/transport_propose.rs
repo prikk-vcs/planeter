@@ -26,7 +26,8 @@ use planeter_core::{
 use planeter_prikk::PrikkRepo;
 use planeter_store::{
     ChangeState, ChangeStore, MembershipStore, Owner, ProposalPolicy, RecoveryStore, RepoId,
-    RepositoryRecord, RepositoryStore, RevisionStore, Role, Subject, UserId, Visibility,
+    RepositoryRecord, RepositoryStore, RevisionStore, RevisionTarget, Role, Subject, UserId,
+    Visibility,
 };
 use planeter_store_sqlite::Stores;
 use planeter_transport::{
@@ -1474,6 +1475,7 @@ async fn only_the_opener_or_a_writer_adds_to_a_proposal_and_only_while_it_is_ope
             Some("withdrawn"),
             now(),
             Some(now() + 100),
+            None,
         )
         .unwrap();
     let closed = propose_as(
@@ -3410,7 +3412,7 @@ async fn a_patch_that_is_merely_absent_from_pending_is_not_landed() {
         )
         .unwrap();
     w.changes
-        .complete_intent_with_revision("i-neg", Some(&change), &revision, now())
+        .record_revision("i-neg", RevisionTarget::New(&change), &revision, now())
         .unwrap();
     assert!(pending(&w.forge).is_empty());
 

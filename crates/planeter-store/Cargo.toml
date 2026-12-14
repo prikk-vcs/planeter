@@ -13,3 +13,8 @@ description = "planeter's persistence: repository/identity records, roles and me
 # dependency of 0.12.1; it is already in the tree (tokio and others), at the same version, so no crate is added.
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+[features]
+# **Tests only.** The conformance suite (RFC 016 D-4): what any engine must do when callers race, written once over the traits and run by the
+# engine's own tests. It names no engine and carries no dependency; a production build does not see it.
+conformance = []

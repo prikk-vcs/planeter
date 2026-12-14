@@ -9,7 +9,7 @@ use planeter_core::review::{
 };
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    ReviewStore, RevisionRecord, Visibility,
+    ReviewStore, RevisionRecord, RevisionTarget, Visibility,
 };
 use planeter_store_sqlite::Stores;
 use planeter_transport::{Limited, NewComment, ReviewConfig, ReviewError, ReviewService};
@@ -128,7 +128,7 @@ impl Fixture {
             )
             .unwrap();
         self.changes
-            .complete_intent_with_revision(&intent, new, &rev, now())
+            .record_revision(&intent, RevisionTarget::from(new), &rev, now())
             .unwrap();
     }
 
@@ -144,6 +144,7 @@ impl Fixture {
                 Some("done"),
                 now(),
                 Some(now() + GRACE),
+                None,
             )
             .unwrap();
     }

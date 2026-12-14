@@ -22,8 +22,8 @@ use planeter_core::{
 };
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, MembershipStore, Owner, ProposalPolicy, RepoId,
-    RepositoryRecord, RepositoryStore, ReviewStore, RevisionRecord, RevisionStore, Role, Subject,
-    UserId, Visibility,
+    RepositoryRecord, RepositoryStore, ReviewStore, RevisionRecord, RevisionStore, RevisionTarget,
+    Role, Subject, UserId, Visibility,
 };
 use planeter_store_sqlite::Stores;
 use planeter_transport::{
@@ -284,7 +284,7 @@ impl World {
             )
             .unwrap();
         self.changes
-            .complete_intent_with_revision(&intent, new, &rev, now())
+            .record_revision(&intent, RevisionTarget::from(new), &rev, now())
             .unwrap();
     }
 
@@ -296,6 +296,7 @@ impl World {
                 Some("done"),
                 now(),
                 Some(now() + GRACE),
+                None,
             )
             .unwrap();
     }

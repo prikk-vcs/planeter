@@ -35,8 +35,8 @@ use planeter_auth::{Authenticator, InsecureStubHasher, TokenHasher, TokenRecord}
 use planeter_core::{NullAuditSink, ReadService, RepoScope, Scope, ScopeAccess};
 use planeter_prikk::PrikkRepo as _;
 use planeter_store::{
-    MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, Role, Subject, UserId,
-    Visibility,
+    MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RevisionTarget, Role,
+    Subject, UserId, Visibility,
 };
 use planeter_store_sqlite::Stores;
 use planeter_transport::{ChangesConfig, ChangesService, ProposalConfig, ProposalService};
@@ -640,7 +640,12 @@ fn fabricate(s: &Site, like: &str, name: &str, patches: &[String]) -> String {
         .unwrap();
     s.svc
         .changes
-        .complete_intent_with_revision(&format!("i-{name}"), Some(&change), &rev, real_clock())
+        .record_revision(
+            &format!("i-{name}"),
+            RevisionTarget::New(&change),
+            &rev,
+            real_clock(),
+        )
         .unwrap();
     change.change_id
 }

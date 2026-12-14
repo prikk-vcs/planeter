@@ -10,8 +10,8 @@ use planeter_store::review::check_decision;
 use planeter_store::review::check_hide;
 use planeter_store::store::Result;
 use planeter_store::{
-    CommentRecord, DecisionRecord, HiddenRecord, ModerationEntry, ReviewFailPoint, ReviewStore,
-    StoreError,
+    CommentRecord, DecisionOutcome, DecisionRecord, HiddenRecord, ModerationEntry,
+    ModerationOutcome, ReviewFailPoint, ReviewStore, StoreError,
 };
 
 // ------------------------------------------------------------------------------------------------ SQLite
@@ -283,7 +283,13 @@ impl ReviewStore for SqliteReviewStore {
         rows.map(|r| r.map(|n| n as u64).map_err(backend)).collect()
     }
 
-    fn hide_comment(&self, id: &str, by: &str, reason: &str, now: u64) -> Result<()> {
+    fn hide_comment(
+        &self,
+        id: &str,
+        by: &str,
+        reason: &str,
+        now: u64,
+    ) -> Result<ModerationOutcome> {
         check_hide(reason)?;
         let mut conn = self.db.lock()?;
         let tx = conn.transaction().map_err(backend)?;
@@ -296,8 +302,8 @@ impl ReviewStore for SqliteReviewStore {
             .optional()
             .map_err(backend)?;
         match hidden {
-            None => return Err(StoreError::NotFound),
-            Some(Some(_)) => return Err(StoreError::Duplicate("the comment is hidden already")),
+            None => return Ok(ModerationOutcome::NotFound),
+            Some(Some(_)) => return Ok(ModerationOutcome::AlreadyInThatState),
             Some(None) => {}
         }
         tx.execute(
@@ -310,10 +316,11 @@ impl ReviewStore for SqliteReviewStore {
             params![id, by, reason, now as i64],
         )
         .map_err(backend)?;
-        tx.commit().map_err(backend)
+        tx.commit().map_err(backend)?;
+        Ok(ModerationOutcome::Done)
     }
 
-    fn unhide_comment(&self, id: &str, by: &str, now: u64) -> Result<()> {
+    fn unhide_comment(&self, id: &str, by: &str, now: u64) -> Result<ModerationOutcome> {
         let mut conn = self.db.lock()?;
         let tx = conn.transaction().map_err(backend)?;
         let hidden: Option<Option<String>> = tx
@@ -325,8 +332,8 @@ impl ReviewStore for SqliteReviewStore {
             .optional()
             .map_err(backend)?;
         match hidden {
-            None => return Err(StoreError::NotFound),
-            Some(None) => return Err(StoreError::Duplicate("the comment is not hidden")),
+            None => return Ok(ModerationOutcome::NotFound),
+            Some(None) => return Ok(ModerationOutcome::AlreadyInThatState),
             Some(Some(_)) => {}
         }
         tx.execute(
@@ -339,7 +346,8 @@ impl ReviewStore for SqliteReviewStore {
             params![id, by, now as i64],
         )
         .map_err(backend)?;
-        tx.commit().map_err(backend)
+        tx.commit().map_err(backend)?;
+        Ok(ModerationOutcome::Done)
     }
 
     fn moderation_log(&self, id: &str) -> Result<Vec<ModerationEntry>> {
@@ -361,7 +369,7 @@ impl ReviewStore for SqliteReviewStore {
         rows.collect::<std::result::Result<_, _>>().map_err(backend)
     }
 
-    fn record_decision(&self, d: &DecisionRecord) -> Result<()> {
+    fn record_decision(&self, d: &DecisionRecord) -> Result<DecisionOutcome> {
         check_decision(d)?;
         let mut conn = self.db.lock()?;
         let tx = conn.transaction().map_err(backend)?;
@@ -393,7 +401,8 @@ impl ReviewStore for SqliteReviewStore {
             ],
         )
         .map_err(|e| map_write(e, "decision"))?;
-        tx.commit().map_err(backend)
+        tx.commit().map_err(backend)?;
+        Ok(DecisionOutcome::Recorded)
     }
 
     fn current_decisions(&self, change_id: &str) -> Result<Vec<DecisionRecord>> {

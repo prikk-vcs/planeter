@@ -3,13 +3,78 @@
 //! bottom.
 
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, CommentRecord, DecisionRecord, RepoId, ReviewFailPoint,
-    ReviewStore, StoreError,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, CommentRecord, DecisionOutcome,
+    DecisionRecord, ModerationOutcome, RecordOutcome, RepoId, ReviewFailPoint, ReviewStore,
+    RevisionRecord, RevisionTarget, StoreError,
 };
 use planeter_store_sqlite::{SqliteChangeStore, SqliteDb, SqliteReviewStore};
 
 fn pid(n: u64) -> String {
     format!("{n:064x}")
+}
+
+/// The calls that must succeed, said once (the outcome is checked, not dropped).
+trait Must {
+    fn decide(&self, d: &DecisionRecord);
+    fn hide(&self, id: &str, by: &str, reason: &str, now: u64);
+    fn unhide(&self, id: &str, by: &str, now: u64);
+}
+
+impl<T: ReviewStore + ?Sized> Must for T {
+    fn decide(&self, d: &DecisionRecord) {
+        assert_eq!(self.record_decision(d).unwrap(), DecisionOutcome::Recorded);
+    }
+    fn hide(&self, id: &str, by: &str, reason: &str, now: u64) {
+        assert_eq!(
+            self.hide_comment(id, by, reason, now).unwrap(),
+            ModerationOutcome::Done
+        );
+    }
+    fn unhide(&self, id: &str, by: &str, now: u64) {
+        assert_eq!(
+            self.unhide_comment(id, by, now).unwrap(),
+            ModerationOutcome::Done
+        );
+    }
+}
+
+/// Give the proposal `n` revisions (numbered 1 to `n` by the store), each recorded through its own intent: a decision is on a revision that exists.
+fn add_revisions(changes: &SqliteChangeStore, id: &str, n: u32) {
+    for k in 1..=n {
+        let iid = format!("i-{id}-{k}");
+        let digest = format!(
+            "sha256:{:064x}",
+            u64::from(k) * 1000 + id.len() as u64 + hash(id)
+        );
+        changes
+            .open_or_resume_intent(&iid, &RepoId::new("r1"), &digest, 0, &[], "alice", 1)
+            .unwrap();
+        let rev = RevisionRecord {
+            revision_id: format!("v-{id}-{k}"),
+            change_id: id.to_owned(),
+            repo_id: RepoId::new("r1"),
+            seq: k,
+            artifact_digest: digest,
+            artifact_bytes: 1,
+            declared_base: None,
+            claim_ids: vec![],
+            added_patch_ids: vec![],
+            declared_patch_ids: None,
+            claim_outcomes: Vec::<ClaimOutcome>::new(),
+            submitter: "alice".to_owned(),
+            author_key_ids: vec![],
+            created_at: 1,
+        };
+        assert!(matches!(
+            changes.record_revision(&iid, RevisionTarget::Existing, &rev, 1).unwrap(),
+            RecordOutcome::Recorded { seq } if seq == k
+        ));
+    }
+}
+
+fn hash(s: &str) -> u64 {
+    s.bytes()
+        .fold(7u64, |h, b| h.wrapping_mul(131).wrapping_add(u64::from(b)))
 }
 
 /// A proposal the comments can refer to (SQLite refers to the `changes` table).
@@ -54,7 +119,7 @@ fn sqlite_env() -> (SqliteReviewStore, impl Fn(&str)) {
     let changes = SqliteChangeStore::new(db.clone()).unwrap();
     let store = SqliteReviewStore::new(db).unwrap();
     let make = move |id: &str| {
-        let _ = changes.create_change(&ChangeRecord {
+        let made = changes.create_change(&ChangeRecord {
             change_id: id.to_owned(),
             repo_id: RepoId::new("r1"),
             title: format!("title {id}"),
@@ -67,6 +132,10 @@ fn sqlite_env() -> (SqliteReviewStore, impl Fn(&str)) {
             updated_at: 1,
             retain_until: None,
         });
+        // A decision is on a revision that exists (RFC 016 Amendment 1 §2.3): the proposals of these tests have four.
+        if made.is_ok() {
+            add_revisions(&changes, id, 4);
+        }
     };
     (store, make)
 }
@@ -341,7 +410,7 @@ fn hiding_records_who_why_and_when_and_unhiding_clears_it_and_both_are_logged(
 ) {
     make("c1");
     s.add_comment(&comment("a", "c1", "bob", 10)).unwrap();
-    s.hide_comment("a", "alice", "Off topic.", 50).unwrap();
+    s.hide("a", "alice", "Off topic.", 50);
     let c = s.get_comment("a").unwrap().unwrap();
     let h = c.hidden.expect("hidden");
     assert_eq!(
@@ -353,10 +422,10 @@ fn hiding_records_who_why_and_when_and_unhiding_clears_it_and_both_are_logged(
         comment("a", "c1", "bob", 10).body,
         "the body is untouched"
     );
-    s.unhide_comment("a", "dave", 60).unwrap();
+    s.unhide("a", "dave", 60);
     assert_eq!(s.get_comment("a").unwrap().unwrap().hidden, None);
     // Hidden again, with another reason: a comment can go back and forth, and the log keeps all of it.
-    s.hide_comment("a", "alice", "Again.", 70).unwrap();
+    s.hide("a", "alice", "Again.", 70);
     let log = s.moderation_log("a").unwrap();
     assert_eq!(
         log.iter()
@@ -377,28 +446,28 @@ fn hiding_twice_or_unhiding_a_visible_comment_is_refused_and_an_unknown_comment_
 ) {
     make("c1");
     s.add_comment(&comment("a", "c1", "bob", 10)).unwrap();
-    assert!(matches!(
-        s.unhide_comment("a", "alice", 20),
-        Err(StoreError::Duplicate(_))
-    ));
-    s.hide_comment("a", "alice", "r", 20).unwrap();
-    assert!(matches!(
-        s.hide_comment("a", "alice", "again", 30),
-        Err(StoreError::Duplicate(_))
-    ));
+    assert_eq!(
+        s.unhide_comment("a", "alice", 20).unwrap(),
+        ModerationOutcome::AlreadyInThatState
+    );
+    s.hide("a", "alice", "r", 20);
+    assert_eq!(
+        s.hide_comment("a", "alice", "again", 30).unwrap(),
+        ModerationOutcome::AlreadyInThatState
+    );
     assert_eq!(
         s.get_comment("a").unwrap().unwrap().hidden.unwrap().reason,
         "r",
         "the first hide stands"
     );
-    assert!(matches!(
-        s.hide_comment("ghost", "alice", "r", 1),
-        Err(StoreError::NotFound)
-    ));
-    assert!(matches!(
-        s.unhide_comment("ghost", "alice", 1),
-        Err(StoreError::NotFound)
-    ));
+    assert_eq!(
+        s.hide_comment("ghost", "alice", "r", 1).unwrap(),
+        ModerationOutcome::NotFound
+    );
+    assert_eq!(
+        s.unhide_comment("ghost", "alice", 1).unwrap(),
+        ModerationOutcome::NotFound
+    );
     assert!(matches!(
         s.hide_comment("a", "alice", "  ", 1),
         Err(StoreError::Invalid(_))
@@ -442,12 +511,9 @@ fn a_decision_round_trips_and_the_current_ones_come_back_in_order(
     make: MakeChange,
 ) {
     make("c1");
-    s.record_decision(&decision("c1", 2, "carol", "approve", 20))
-        .unwrap();
-    s.record_decision(&decision("c1", 1, "dave", "request-changes", 10))
-        .unwrap();
-    s.record_decision(&decision("c1", 2, "bob", "approve", 30))
-        .unwrap();
+    s.decide(&decision("c1", 2, "carol", "approve", 20));
+    s.decide(&decision("c1", 1, "dave", "request-changes", 10));
+    s.decide(&decision("c1", 2, "bob", "approve", 30));
     let cur = s.current_decisions("c1").unwrap();
     assert_eq!(
         cur.iter()
@@ -469,13 +535,11 @@ fn a_second_decision_replaces_the_first_and_moves_it_to_the_history(
     make: MakeChange,
 ) {
     make("c1");
-    s.record_decision(&decision("c1", 1, "bob", "request-changes", 10))
-        .unwrap();
-    s.record_decision(&decision("c1", 1, "bob", "approve", 20))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "request-changes", 10));
+    s.decide(&decision("c1", 1, "bob", "approve", 20));
     let mut third = decision("c1", 1, "bob", "request-changes", 30);
     third.note = None;
-    s.record_decision(&third).unwrap();
+    s.decide(&third);
     let cur = s.current_decisions("c1").unwrap();
     assert_eq!(
         cur,
@@ -494,10 +558,8 @@ fn a_second_decision_replaces_the_first_and_moves_it_to_the_history(
 
 fn a_decision_on_another_revision_is_another_decision(s: &dyn ReviewStore, make: MakeChange) {
     make("c1");
-    s.record_decision(&decision("c1", 1, "bob", "approve", 10))
-        .unwrap();
-    s.record_decision(&decision("c1", 2, "bob", "request-changes", 20))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "approve", 10));
+    s.decide(&decision("c1", 2, "bob", "request-changes", 20));
     assert_eq!(
         s.current_decisions("c1").unwrap().len(),
         2,
@@ -528,22 +590,17 @@ fn the_store_refuses_what_a_decision_may_not_be(s: &dyn ReviewStore, make: MakeC
     assert!(s.current_decisions("c1").unwrap().is_empty());
     let mut ok = decision("c1", 1, "bob", "approve", 1);
     ok.note = Some("n".repeat(2048));
-    s.record_decision(&ok).unwrap();
+    s.decide(&ok);
 }
 
 fn decision_times_count_the_replaced_ones_too(s: &dyn ReviewStore, make: MakeChange) {
     make("c1");
     make("c2");
-    s.record_decision(&decision("c1", 1, "bob", "approve", 100))
-        .unwrap();
-    s.record_decision(&decision("c1", 1, "bob", "request-changes", 200))
-        .unwrap();
-    s.record_decision(&decision("c1", 2, "bob", "approve", 300))
-        .unwrap();
-    s.record_decision(&decision("c1", 1, "carol", "approve", 150))
-        .unwrap();
-    s.record_decision(&decision("c2", 1, "bob", "approve", 120))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "approve", 100));
+    s.decide(&decision("c1", 1, "bob", "request-changes", 200));
+    s.decide(&decision("c1", 2, "bob", "approve", 300));
+    s.decide(&decision("c1", 1, "carol", "approve", 150));
+    s.decide(&decision("c2", 1, "bob", "approve", 120));
     let mut t = s.decision_times("c1", "bob", 0).unwrap();
     t.sort_unstable();
     assert_eq!(
@@ -563,12 +620,9 @@ fn decision_times_count_the_replaced_ones_too(s: &dyn ReviewStore, make: MakeCha
 fn decisions_on_picks_the_named_revision_of_each_proposal(s: &dyn ReviewStore, make: MakeChange) {
     make("c1");
     make("c2");
-    s.record_decision(&decision("c1", 1, "bob", "approve", 10))
-        .unwrap();
-    s.record_decision(&decision("c1", 2, "carol", "approve", 20))
-        .unwrap();
-    s.record_decision(&decision("c2", 1, "bob", "request-changes", 30))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "approve", 10));
+    s.decide(&decision("c1", 2, "carol", "approve", 20));
+    s.decide(&decision("c2", 1, "bob", "request-changes", 30));
     let got = s
         .decisions_on(&[("c1".to_owned(), 2), ("c2".to_owned(), 1)])
         .unwrap();
@@ -586,8 +640,7 @@ fn a_failure_after_the_history_insert_leaves_the_current_decision_untouched(
     make: MakeChange,
 ) {
     make("c1");
-    s.record_decision(&decision("c1", 1, "bob", "approve", 10))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "approve", 10));
     s.inject_failure(ReviewFailPoint::AfterHistoryInsert, true);
     let err = s
         .record_decision(&decision("c1", 1, "bob", "request-changes", 20))
@@ -605,8 +658,7 @@ fn a_failure_after_the_history_insert_leaves_the_current_decision_untouched(
         "and nothing leaked into the history"
     );
     // The same call works once the failure is gone.
-    s.record_decision(&decision("c1", 1, "bob", "request-changes", 20))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "request-changes", 20));
     assert_eq!(
         s.current_decisions("c1").unwrap()[0].verdict,
         "request-changes"
@@ -618,8 +670,7 @@ fn comments_and_decisions_of_one_proposal_are_not_another_s(s: &dyn ReviewStore,
     make("c1");
     make("c2");
     s.add_comment(&comment("a", "c1", "bob", 1)).unwrap();
-    s.record_decision(&decision("c1", 1, "bob", "approve", 1))
-        .unwrap();
+    s.decide(&decision("c1", 1, "bob", "approve", 1));
     assert!(s.comment_threads("c2", None, 10).unwrap().is_empty());
     assert!(s.current_decisions("c2").unwrap().is_empty());
 }
@@ -645,7 +696,8 @@ fn raw_sqlite() -> (SqliteDb, SqliteReviewStore) {
                     updated_at: 1,
                     retain_until: None,
                 })
-                .unwrap()
+                .unwrap();
+            add_revisions(&changes, id, 4);
         })
     };
     make("c1");
@@ -658,11 +710,9 @@ fn raw_sqlite() -> (SqliteDb, SqliteReviewStore) {
 fn sqlite_refuses_an_edit_or_a_delete_of_a_comment_and_of_the_logs() {
     let (db, s) = raw_sqlite();
     s.add_comment(&comment("a", "c1", "bob", 10)).unwrap();
-    s.hide_comment("a", "alice", "r", 20).unwrap();
-    s.record_decision(&decision("c1", 1, "bob", "approve", 10))
-        .unwrap();
-    s.record_decision(&decision("c1", 1, "bob", "request-changes", 20))
-        .unwrap();
+    s.hide("a", "alice", "r", 20);
+    s.decide(&decision("c1", 1, "bob", "approve", 10));
+    s.decide(&decision("c1", 1, "bob", "request-changes", 20));
     let conn = db.lock().unwrap();
     for sql in [
         "UPDATE comments SET body = 'edited' WHERE comment_id = 'a'",
@@ -769,6 +819,7 @@ fn the_part_5_schema_gets_the_review_tables_once_and_survives_three_reopens() {
                 retain_until: None,
             })
             .unwrap();
+        add_revisions(&changes, "c1", 2);
         let conn = db.lock().unwrap();
         let n: i64 = conn
             .query_row(
@@ -792,11 +843,9 @@ fn the_part_5_schema_gets_the_review_tables_once_and_survives_three_reopens() {
         s.add_comment(&comment(&format!("m{round}"), "c1", "bob", round))
             .unwrap();
         if round == 1 {
-            s.record_decision(&decision("c1", 1, "bob", "approve", round))
-                .unwrap();
+            s.decide(&decision("c1", 1, "bob", "approve", round));
         } else {
-            s.record_decision(&decision("c1", 1, "bob", "request-changes", round))
-                .unwrap();
+            s.decide(&decision("c1", 1, "bob", "request-changes", round));
         }
         // The schema is the same object count after every round.
         let conn = db.lock().unwrap();
@@ -835,8 +884,7 @@ fn sqlite_concurrent_decisions_leave_one_current_decision_per_reviewer() {
                 } else {
                     "request-changes"
                 };
-                s.record_decision(&decision("c1", 1, who, verdict, 1000 + t * 100 + i))
-                    .unwrap();
+                s.decide(&decision("c1", 1, who, verdict, 1000 + t * 100 + i));
             }
         }));
     }

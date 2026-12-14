@@ -35,8 +35,8 @@ use planeter_core::{CallLimits, HostingService, LeaseClass, LeaseError, LeaseMan
 use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
 use planeter_prikk::{PrikkError, PrikkRepo};
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, RepoId, RepositoryRecord,
-    RevisionRecord, StoreError as RecordError,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, RecordOutcome, RepoId,
+    RepositoryRecord, RevisionRecord, RevisionTarget,
 };
 
 use crate::artifacts::{AcceptDir, ArtifactStore, Digest, StoreError, UploadWriter};
@@ -1037,6 +1037,8 @@ impl ProposeService {
                 )
             }
         };
+        // The number the caller computed before the accept is the quota's (`Plan::next_seq`); the store gives the revision **its own**, the
+        // next one of the proposal at the moment of the record (RFC 016 Amendment 1 §2.2): this value is ignored by `record_revision`.
         let seq = plan.next_seq;
         let mut key_ids: Vec<String> = Vec::new();
         for line in &report.claim_lines {
@@ -1075,19 +1077,37 @@ impl ProposeService {
             author_key_ids: key_ids,
             created_at: now,
         };
-        if let Err(e) = self.changes.complete_intent_with_revision(
-            &intent.intent_id,
-            new_change.as_ref(),
-            &revision,
-            now,
-        ) {
+        let target = match &new_change {
+            Some(c) => RevisionTarget::New(c),
+            None => RevisionTarget::Existing,
+        };
+        let seq = match self
+            .changes
+            .record_revision(&intent.intent_id, target, &revision, now)
+        {
+            Ok(RecordOutcome::Recorded { seq }) => seq,
             // The accept finished but its record did not save: the intent is still open, a re-send resumes it.
-            let cause = match e {
-                RecordError::Duplicate(_) => IncompleteCause::Recording,
-                _ => IncompleteCause::Recording,
-            };
-            return Err(self.incomplete(record, up, &intent, cause, &e.to_string(), lease_wait));
-        }
+            Ok(other) => {
+                return Err(self.incomplete(
+                    record,
+                    up,
+                    &intent,
+                    IncompleteCause::Recording,
+                    &format!("the record was refused: {other:?}"),
+                    lease_wait,
+                ));
+            }
+            Err(e) => {
+                return Err(self.incomplete(
+                    record,
+                    up,
+                    &intent,
+                    IncompleteCause::Recording,
+                    &e.to_string(),
+                    lease_wait,
+                ));
+            }
+        };
         drop(lease);
 
         // The response: every added patch is classified from facts (pending from `sync pending`, sealed from `log`),

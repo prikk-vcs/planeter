@@ -1376,7 +1376,23 @@ impl RecoveryService {
         // 7. the intents an administrator named are abandoned (the accepted patches stay in the repository).
         for id in abandon {
             let s = rec.begin("abandon-intent")?;
-            match self.changes.abandon_intent(id, (self.now_unix)()) {
+            // Only an open intent is abandoned (the store's rule); a run that names one that is not open, or not there, is stopped, with the
+            // words it always said.
+            let abandoned = self
+                .changes
+                .abandon_intent(id, (self.now_unix)())
+                .and_then(|done| {
+                    if done {
+                        return Ok(());
+                    }
+                    match self.changes.get_intent(id)? {
+                        None => Err(planeter_store::StoreError::NotFound),
+                        Some(_) => Err(planeter_store::StoreError::Invalid(
+                            "only an open intent can be abandoned".to_owned(),
+                        )),
+                    }
+                });
+            match abandoned {
                 Ok(()) => rec.end(s, "ok", &format!("intent {id} abandoned by {}", rec.id)),
                 Err(e) => {
                     rec.end(s, "stopped", &e.to_string());

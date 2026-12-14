@@ -7,7 +7,8 @@ use planeter_store::change::validate_leave;
 use planeter_store::store::Result;
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentRecord, IntentState,
-    RepoFlags, RepoId, RevisionRecord, StoreError, Usage, pack_ids, unpack_ids,
+    LeaveOutcome, RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget, StoreError,
+    Usage, pack_ids, unpack_ids,
 };
 
 // ------------------------------------------------------------------------------------------------ SQLite
@@ -427,36 +428,9 @@ impl ChangeStore for SqliteChangeStore {
         reason: Option<&str>,
         now: u64,
         retain_until: Option<u64>,
-    ) -> Result<()> {
-        let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
-        let state: Option<String> = tx
-            .query_row(
-                "SELECT state FROM changes WHERE change_id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(backend)?;
-        let from = ChangeState::parse(&state.ok_or(StoreError::NotFound)?)?;
-        validate_leave(from, to, reason)?;
-        tx.execute(
-            "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1",
-            params![id, to.as_str(), (to == ChangeState::Closed).then(|| reason.unwrap_or_default().to_owned()), now as i64, retain_until.map(|v| v as i64)],
-        )
-        .map_err(backend)?;
-        tx.commit().map_err(backend)
-    }
-
-    fn leave_open_observed(
-        &self,
-        id: &str,
-        revisions_seen: u32,
-        to: ChangeState,
-        reason: Option<&str>,
-        now: u64,
-        retain_until: Option<u64>,
-    ) -> Result<bool> {
+        expect_revisions: Option<u32>,
+    ) -> Result<LeaveOutcome> {
+        validate_leave(ChangeState::Open, to, reason)?;
         let mut conn = self.db.lock()?;
         let tx = conn.transaction().map_err(backend)?;
         let row: Option<(String, i64)> = tx
@@ -467,19 +441,23 @@ impl ChangeStore for SqliteChangeStore {
             )
             .optional()
             .map_err(backend)?;
-        let (state, seen) = row.ok_or(StoreError::NotFound)?;
+        let Some((state, seen)) = row else {
+            return Ok(LeaveOutcome::NotFound);
+        };
         let from = ChangeState::parse(&state)?;
-        if from != ChangeState::Open || seen != i64::from(revisions_seen) {
-            return Ok(false);
+        if from != ChangeState::Open {
+            return Ok(LeaveOutcome::NotOpen(from));
         }
-        validate_leave(from, to, reason)?;
+        if expect_revisions.is_some_and(|k| seen != i64::from(k)) {
+            return Ok(LeaveOutcome::RevisionsChanged);
+        }
         tx.execute(
-            "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1 AND state = 'open'",
+            "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1",
             params![id, to.as_str(), (to == ChangeState::Closed).then(|| reason.unwrap_or_default().to_owned()), now as i64, retain_until.map(|v| v as i64)],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(true)
+        Ok(LeaveOutcome::Left)
     }
 
     fn count_changes(&self, repo: &RepoId, state: Option<ChangeState>) -> Result<u64> {
@@ -625,37 +603,25 @@ impl ChangeStore for SqliteChangeStore {
         rows.map(|r| r.map_err(backend)?).collect()
     }
 
-    fn abandon_intent(&self, id: &str, now: u64) -> Result<()> {
+    fn abandon_intent(&self, id: &str, now: u64) -> Result<bool> {
         let conn = self.db.lock()?;
         let n = conn
             .execute("UPDATE intents SET state = 'abandoned', completed_at = ?2 WHERE intent_id = ?1 AND state = 'open'", params![id, now as i64])
             .map_err(backend)?;
-        if n == 1 {
-            return Ok(());
-        }
-        let exists: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM intents WHERE intent_id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(backend)?;
-        match exists {
-            None => Err(StoreError::NotFound),
-            Some(_) => Err(StoreError::Invalid(
-                "only an open intent can be abandoned".to_owned(),
-            )),
-        }
+        Ok(n == 1)
     }
 
-    fn complete_intent_with_revision(
+    fn record_revision(
         &self,
         intent_id: &str,
-        new_change: Option<&ChangeRecord>,
+        target: RevisionTarget<'_>,
         revision: &RevisionRecord,
         now: u64,
-    ) -> Result<()> {
+    ) -> Result<RecordOutcome> {
+        let new_change = match target {
+            RevisionTarget::New(c) => Some(c),
+            RevisionTarget::Existing => None,
+        };
         // Everything that can be refused without the database is refused first.
         let claim_ids = pack_ids(&revision.claim_ids)?;
         let added = pack_ids(&revision.added_patch_ids)?;
@@ -687,12 +653,12 @@ impl ChangeStore for SqliteChangeStore {
             )
             .optional()
             .map_err(backend)?
-            .transpose()?
-            .ok_or(StoreError::NotFound)?;
+            .transpose()?;
+        let Some(intent) = intent else {
+            return Ok(RecordOutcome::NotFound);
+        };
         if intent.state != IntentState::Open {
-            return Err(StoreError::Invalid(
-                "only an open intent can be completed".to_owned(),
-            ));
+            return Ok(RecordOutcome::IntentNotOpen);
         }
         if intent.repo_id != revision.repo_id || intent.artifact_digest != revision.artifact_digest
         {
@@ -721,7 +687,7 @@ impl ChangeStore for SqliteChangeStore {
                 .optional()
                 .map_err(backend)?;
             if known.is_none() {
-                return Err(StoreError::NotFound);
+                return Ok(RecordOutcome::NotFound);
             }
         }
         // The two uniqueness rules are told apart by checking before the insert, so each refusal is typed.
@@ -771,7 +737,8 @@ impl ChangeStore for SqliteChangeStore {
             params![revision.change_id, now as i64],
         )
         .map_err(backend)?;
-        tx.commit().map_err(backend)
+        tx.commit().map_err(backend)?;
+        Ok(RecordOutcome::Recorded { seq: revision.seq })
     }
 
     fn repo_flags(&self, repo: &RepoId) -> Result<RepoFlags> {

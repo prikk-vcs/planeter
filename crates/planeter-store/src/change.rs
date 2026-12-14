@@ -17,9 +17,17 @@
 //!
 //! `state` is one of three words (a CHECK constraint); `UNIQUE(change_id, seq)`; `UNIQUE(repo_id, artifact_digest)`
 //! (an identical artifact is one revision); at most **one open intent per (repository, artifact)**; a change leaves
-//! `open` once and never returns; and [`ChangeStore::complete_intent_with_revision`] inserts the revision (and the
+//! `open` once and never returns; and [`ChangeStore::record_revision`] inserts the revision (and the
 //! change, if the push opened one) and closes the intent in **one transaction**: any failure leaves the intent
 //! `open` and nothing else written.
+//!
+//! # Whole operations (RFC 016 Amendment 1 §2.2, R-1, R-2)
+//!
+//! **A check and the act that relies on it are one operation.** [`ChangeStore::leave_open`] moves a proposal only if it is still open
+//! (and, when asked, still has the revisions the caller saw); [`ChangeStore::record_revision`] records only into a proposal that is still
+//! open and gives the revision **the next number itself**; a caller that loses a race is told so by name ([`LeaveOutcome`], [`RecordOutcome`]),
+//! never by an error. Each is one *immediate* transaction in the SQLite engine: of two callers (on one handle or on two connections of one
+//! file) one waits for the other, and then sees what the other did.
 
 use crate::model::RepoId;
 use crate::store::{Result, StoreError};
@@ -184,6 +192,41 @@ pub enum FailPoint {
     AfterRevisionInsert,
 }
 
+/// What [`ChangeStore::leave_open`] did (R-1: a refusal that two honest callers can meet is an answer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveOutcome {
+    /// The proposal was open (and had the revisions asked for) and is now `landed` or `closed`.
+    Left,
+    /// It was not open: the state the call found. (Of a close and a landing that race, this is the loser's answer.)
+    NotOpen(ChangeState),
+    /// There is no such proposal.
+    NotFound,
+    /// It is open, but has not the number of revisions the caller observed (a revision was recorded since): nothing was changed.
+    RevisionsChanged,
+}
+
+/// Which proposal [`ChangeStore::record_revision`] records into.
+#[derive(Debug, Clone, Copy)]
+pub enum RevisionTarget<'a> {
+    /// The push opens this proposal: it is inserted, open, in the same transaction (its revision is number 1).
+    New(&'a ChangeRecord),
+    /// The push is to an existing proposal, which must be open (`revision.change_id` names it).
+    Existing,
+}
+
+/// What [`ChangeStore::record_revision`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordOutcome {
+    /// The revision was written with this number and the intent is `complete`.
+    Recorded { seq: u32 },
+    /// The intent is not open (abandoned, or already complete): nothing was written.
+    IntentNotOpen,
+    /// The proposal is not open: the state found. Nothing was written, **the intent is left as it was** (the caller decides).
+    ProposalNotOpen(ChangeState),
+    /// There is no such intent, or no such proposal.
+    NotFound,
+}
+
 // ------------------------------------------------------------------------------------------------ ids
 
 /// Pack 64-character lowercase hex ids into 32 raw bytes each.
@@ -231,8 +274,13 @@ pub trait ChangeStore: Send + Sync {
         repo_id: &RepoId,
         state: Option<ChangeState>,
     ) -> Result<Vec<ChangeRecord>>;
-    /// Move an `open` change to `landed` or `closed`. Any other transition is [`StoreError::Invalid`]; a
-    /// change that is not `open` never changes again. `reason` is required for `closed`.
+    /// Move an **open** proposal to `landed` or `closed` (the one operation that replaces `leave_open` and `leave_open_observed`).
+    ///
+    /// The move is made only if the proposal is open **at the moment of the write** and, when `expect_revisions` is `Some(k)`, has exactly
+    /// *k* revisions then (RFC 005 part 5, T1: a compare-and-set: a revision recorded since the caller looked wins, and the move is
+    /// discarded). Of a close and a landing that race, one is [`LeaveOutcome::Left`] and the other [`LeaveOutcome::NotOpen`], naming the state
+    /// it found. `reason` is required for `closed`; `to` is never `open`: a request that breaks either is [`StoreError::Invalid`] and
+    /// nothing is read.
     fn leave_open(
         &self,
         change_id: &str,
@@ -240,21 +288,8 @@ pub trait ChangeStore: Send + Sync {
         reason: Option<&str>,
         now: u64,
         retain_until: Option<u64>,
-    ) -> Result<()>;
-
-    /// Like [`ChangeStore::leave_open`], **conditional on what was observed** (RFC 005 part 5, T1: a compare-and-set): it
-    /// applies only if the change is still `open` **and** has exactly `revisions_seen` revisions. `Ok(true)` — applied;
-    /// `Ok(false)` — not applied because a revision was recorded (or the change left `open`) since the observation, which
-    /// then wins and is discarded. A change that does not exist is [`StoreError::NotFound`].
-    fn leave_open_observed(
-        &self,
-        change_id: &str,
-        revisions_seen: u32,
-        to: ChangeState,
-        reason: Option<&str>,
-        now: u64,
-        retain_until: Option<u64>,
-    ) -> Result<bool>;
+        expect_revisions: Option<u32>,
+    ) -> Result<LeaveOutcome>;
     /// How many changes the repository has, optionally only those in `state`.
     fn count_changes(&self, repo_id: &RepoId, state: Option<ChangeState>) -> Result<u64>;
 
@@ -303,19 +338,27 @@ pub trait ChangeStore: Send + Sync {
     fn get_intent(&self, intent_id: &str) -> Result<Option<IntentRecord>>;
     /// The repository's open intents, oldest first.
     fn open_intents(&self, repo_id: &RepoId) -> Result<Vec<IntentRecord>>;
-    /// Give up an open intent. [`StoreError::Invalid`] unless it is open.
-    fn abandon_intent(&self, intent_id: &str, now: u64) -> Result<()>;
-    /// **Atomically**: insert `new_change` (if the push opened one) and `revision`, and close the intent as
-    /// `complete` with the revision's id. The intent must be `open`; its repository, digest and the revision's must
-    /// agree. Any failure — a constraint, an invalid id, an armed [`FailPoint`] — leaves the intent `open` and
-    /// writes nothing.
-    fn complete_intent_with_revision(
+    /// Give up an intent: `true` if it was open and is now abandoned; `false` if it was not open (or is unknown): **only an open intent is
+    /// changed, and repeating the call changes nothing**.
+    fn abandon_intent(&self, intent_id: &str, now: u64) -> Result<bool>;
+    /// **In one transaction**: the intent is open; the target proposal is **open** (a new one is inserted by this call); the revision gets
+    /// **the next number of its proposal, assigned here** (`revision.seq` is ignored on the way in and is what [`RecordOutcome::Recorded`]
+    /// returns); the revision is written and the intent closes as `complete` with the revision's id. Of two pushes to one proposal at once, both
+    /// are recorded, numbered 1 and 2 or 2 and 3 in the order the engine serialised them; of a push and a close, exactly one wins (a push
+    /// after the close is [`RecordOutcome::ProposalNotOpen`] and writes nothing; a close that expected the revisions the push would
+    /// have added is [`LeaveOutcome::RevisionsChanged`]). The number the caller computed before the accept is for the quota and for nothing else
+    /// (RFC 016 Amendment 1 §2.2: IS-118 a, b).
+    ///
+    /// The intent's repository and digest and the revision's must agree and the revision must name the proposal ([`StoreError::Invalid`]
+    /// otherwise); an artifact already recorded in the repository is [`StoreError::Duplicate`]. Any failure — a constraint, an invalid id, an armed
+    /// [`FailPoint`] — leaves the intent `open` and writes nothing.
+    fn record_revision(
         &self,
         intent_id: &str,
-        new_change: Option<&ChangeRecord>,
+        target: RevisionTarget<'_>,
         revision: &RevisionRecord,
         now: u64,
-    ) -> Result<()>;
+    ) -> Result<RecordOutcome>;
 
     // -- the recovery flag
     fn repo_flags(&self, repo_id: &RepoId) -> Result<RepoFlags>;
@@ -325,6 +368,8 @@ pub trait ChangeStore: Send + Sync {
     fn flagged_repos(&self) -> Result<Vec<RepoId>>;
 
     // -- usage (for the quotas)
+    /// What the quotas are computed from: **one snapshot**. A reader racing a writer that adds a proposal with its revisions sees all of it or
+    /// none of it, never part (the quotas rest on it).
     fn usage(&self, repo_id: &RepoId, principal: &str, now: u64) -> Result<Usage>;
 
     /// Test seam: arm or disarm a failure point.
@@ -346,5 +391,15 @@ pub fn validate_leave(from: ChangeState, to: ChangeState, reason: Option<&str>) 
             StoreError::Invalid("a change is closed with a reason".to_owned()),
         ),
         _ => Ok(()),
+    }
+}
+
+impl<'a> From<Option<&'a ChangeRecord>> for RevisionTarget<'a> {
+    /// `Some(change)`: the push opens it; `None`: the push is to an existing proposal.
+    fn from(change: Option<&'a ChangeRecord>) -> Self {
+        match change {
+            Some(c) => RevisionTarget::New(c),
+            None => RevisionTarget::Existing,
+        }
     }
 }

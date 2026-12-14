@@ -12,7 +12,7 @@ use planeter_core::Assurance;
 use planeter_core::{HostingService, LeaseManager, new_boot_id};
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, Owner, ProposalPolicy, RepoId, RepositoryRecord,
-    RepositoryStore, RevisionRecord, RevisionStore, Visibility,
+    RepositoryStore, RevisionRecord, RevisionStore, RevisionTarget, Visibility,
 };
 use planeter_store_sqlite::Stores;
 use planeter_transport::{
@@ -274,7 +274,7 @@ impl Fixture {
             .unwrap();
         let first = (seq == 1).then_some(change);
         self.changes
-            .complete_intent_with_revision(&intent, first, &rev, T0)
+            .record_revision(&intent, RevisionTarget::from(first), &rev, T0)
             .unwrap();
     }
     /// Store an artifact object under a digest of this test's choosing, by writing the file where the store keeps it.
@@ -302,7 +302,14 @@ impl Fixture {
     }
     fn close(&self, id: &str) {
         self.changes
-            .leave_open(id, ChangeState::Closed, Some("done"), T0, Some(T0 + GRACE))
+            .leave_open(
+                id,
+                ChangeState::Closed,
+                Some("done"),
+                T0,
+                Some(T0 + GRACE),
+                None,
+            )
             .unwrap();
     }
 }
@@ -784,7 +791,7 @@ fn a_file_two_revisions_name_stays_while_either_is_needed() {
         )
         .unwrap();
     f.changes
-        .complete_intent_with_revision("i-open", Some(&change), &rev, T0)
+        .record_revision("i-open", RevisionTarget::New(&change), &rev, T0)
         .unwrap();
     let r = f.svc.sweep();
     assert_eq!((r.removed, r.kept), (0, 1), "{r:?}");
@@ -797,6 +804,7 @@ fn a_file_two_revisions_name_stays_while_either_is_needed() {
             Some("done"),
             T0,
             Some(T0 + GRACE),
+            None,
         )
         .unwrap();
     assert_eq!(f.svc.sweep().removed, 1);

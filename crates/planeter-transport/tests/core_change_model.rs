@@ -12,7 +12,7 @@ use planeter_core::change::{
 };
 use planeter_core::read::Assurance;
 use planeter_store::{
-    ChangeState, IntentRecord, IntentState, ProposalPolicy, RepoId, RevisionRecord,
+    ChangeState, IntentRecord, IntentState, ProposalPolicy, RepoId, RevisionRecord, RevisionTarget,
 };
 use planeter_store_sqlite::Stores;
 
@@ -188,7 +188,7 @@ fn a_killed_accept_records_nothing_and_the_resumed_one_records_exactly_one_from_
         retain_until: None,
     };
     store
-        .complete_intent_with_revision(&resumed.intent_id, Some(&change), &rev, 21)
+        .record_revision(&resumed.intent_id, RevisionTarget::New(&change), &rev, 21)
         .unwrap();
     assert_eq!(store.revisions_of("c1").unwrap().len(), 1);
     // 6. a repeat of the same artifact is the same revision; the intent is complete, so nothing derives from it

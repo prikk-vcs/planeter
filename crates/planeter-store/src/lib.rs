@@ -6,6 +6,8 @@
 //! production **SQLite** backend (RFC 001 IQ-4), which since RFC 016 is the crate `planeter-store-sqlite`, behind the same traits.
 
 pub mod change;
+#[cfg(feature = "conformance")]
+pub mod conformance;
 pub mod delivery;
 pub mod key_events;
 pub mod lease;
@@ -20,7 +22,8 @@ pub mod store;
 
 pub use change::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentRecord, IntentState,
-    RepoFlags, RevisionRecord, Usage, pack_ids, unpack_ids,
+    LeaveOutcome, RecordOutcome, RepoFlags, RevisionRecord, RevisionTarget, Usage, pack_ids,
+    unpack_ids,
 };
 pub use delivery::{
     DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, StartRefusal, TransitionError,
@@ -34,7 +37,8 @@ pub use model::{
 };
 pub use recovery::{DETAIL_MAX_BYTES, RecoveryRecord, RecoveryStep, RecoveryStore};
 pub use review::{
-    CommentRecord, DecisionRecord, HiddenRecord, ModerationEntry, ReviewFailPoint, ReviewStore,
+    CommentRecord, DecisionOutcome, DecisionRecord, HiddenRecord, ModerationEntry,
+    ModerationOutcome, ReviewFailPoint, ReviewStore,
 };
 pub use revision::RevisionStore;
 pub use stage::{ClaimError, StageLimits, StageRecord, StageRefusal, StageState, StageStore};

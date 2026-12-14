@@ -83,6 +83,28 @@ pub struct ModerationEntry {
     pub at: u64,
 }
 
+/// What [`ReviewStore::hide_comment`] and [`ReviewStore::unhide_comment`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModerationOutcome {
+    /// The comment changed state and the entry was written (in one transaction).
+    Done,
+    /// The comment was already in the state asked for (hidden, or visible): nothing was written.
+    AlreadyInThatState,
+    /// There is no such comment.
+    NotFound,
+}
+
+/// What [`ReviewStore::record_decision`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionOutcome {
+    /// The decision is the reviewer's current one on that revision (a replaced one is in the history).
+    Recorded,
+    /// The proposal is not open: the state found. Nothing was written.
+    ProposalNotOpen(crate::change::ChangeState),
+    /// The proposal has no such revision (or there is no such proposal). Nothing was written.
+    NoSuchRevision,
+}
+
 /// A failure point the tests can arm to prove atomicity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewFailPoint {
@@ -110,18 +132,30 @@ pub trait ReviewStore: Send + Sync {
     /// When `author` commented on the proposal after `since` (exclusive), for the rate limit.
     fn comment_times(&self, change_id: &str, author: &str, since: u64) -> Result<Vec<u64>>;
 
-    /// Hide a comment with a reason. [`StoreError::NotFound`]; [`StoreError::Duplicate`] if it is hidden already.
-    fn hide_comment(&self, comment_id: &str, by: &str, reason: &str, now: u64) -> Result<()>;
-    /// Make a hidden comment visible again. [`StoreError::NotFound`]; [`StoreError::Duplicate`] if it is not hidden.
-    fn unhide_comment(&self, comment_id: &str, by: &str, now: u64) -> Result<()>;
+    /// Hide a comment with a reason. **One transaction**: the comment is hidden, and the log entry is written, only if it was **not** hidden
+    /// when the call took its turn ([`ModerationOutcome::Done`]); otherwise nothing is written ([`ModerationOutcome::AlreadyInThatState`]).
+    /// Of two moderators racing for one comment, one is `Done`, the other `AlreadyInThatState`, and **one** entry is in the log.
+    fn hide_comment(
+        &self,
+        comment_id: &str,
+        by: &str,
+        reason: &str,
+        now: u64,
+    ) -> Result<ModerationOutcome>;
+    /// Make a hidden comment visible again; the same rule the other way: it is shown, and the entry written, only if it was hidden.
+    fn unhide_comment(&self, comment_id: &str, by: &str, now: u64) -> Result<ModerationOutcome>;
     /// Every hide and unhide of a comment, oldest first.
     fn moderation_log(&self, comment_id: &str) -> Result<Vec<ModerationEntry>>;
 
-    /// Record a decision. If the reviewer has a current decision on that revision it is replaced (and kept in the history).
-    fn record_decision(&self, d: &DecisionRecord) -> Result<()>;
+    /// Record a decision, in **one immediate transaction**: the proposal is open and has the revision the decision is on; the reviewer's
+    /// current decision on that revision, if any, is copied to the history; the new one is written. A decision on a proposal that is not open
+    /// is [`DecisionOutcome::ProposalNotOpen`] with the state found (so that a decision racing a close is never recorded after it); a revision the
+    /// proposal does not have (or a proposal that does not exist) is [`DecisionOutcome::NoSuchRevision`]. Nothing is written in either case.
+    fn record_decision(&self, d: &DecisionRecord) -> Result<DecisionOutcome>;
     /// Every current decision of the proposal, by revision then reviewer.
     fn current_decisions(&self, change_id: &str) -> Result<Vec<DecisionRecord>>;
-    /// The current decisions of several proposals, each on the named revision only (the list's review word).
+    /// The current decisions of several proposals, each on the named revision only (the list's review word). **One snapshot; one answer per
+    /// distinct pair** (a pair given twice is read once), **in the order (proposal, revision), and within one pair by reviewer**.
     fn decisions_on(&self, pairs: &[(String, u32)]) -> Result<Vec<DecisionRecord>>;
     /// The decisions that were replaced, oldest first (with `created_at` of the replaced decision).
     fn decision_history(&self, change_id: &str) -> Result<Vec<DecisionRecord>>;
