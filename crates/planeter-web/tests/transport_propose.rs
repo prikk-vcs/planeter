@@ -4601,15 +4601,15 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
     )
     .await;
     assert_eq!(
-        refused_early.status,
-        StatusCode::CONFLICT,
+        (refused_early.status, refused_early.code().as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "proposal_not_open"),
         "{}",
         text(&refused_early)
     );
     let refused_early = (refused_early.status, refused_early.code());
 
     // The race: the close comes between the accept and the record.
-    let id = make_proposal(&mut w, "forge", "tok-alice", "During", 1).await;
+    let id = make_proposal_on(&mut w, "forge", "tok-alice", "During", 1, false).await;
     w.client.commit(1);
     let art = w.client.artifact(&w.forge, "during");
     let pending_before = pending(&w.forge);
@@ -4667,7 +4667,7 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
 
     // **The same state as an incomplete accept's after its intent was given up** (the procedure of `docs/propose.md`): make that accept
     // (the run dies after the real accept: the repository is flagged and the intent stays open), and let recovery abandon its intent.
-    let other = make_proposal(&mut w, "forge", "tok-alice", "Other", 1).await;
+    let other = make_proposal_on(&mut w, "forge", "tok-alice", "Other", 1, false).await;
     w.client.commit(1);
     let art2 = w.client.artifact(&w.forge, "incomplete");
     std::fs::write(&ctrl, "die-after-real").unwrap();
