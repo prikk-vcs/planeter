@@ -44,9 +44,6 @@ struct Repos {
 }
 
 impl RepositoryStore for Repos {
-    fn create(&self, r: RepositoryRecord) -> Result<(), StoreError> {
-        self.inner.create(r)
-    }
     fn get(&self, id: &RepoId) -> Result<Option<RepositoryRecord>, StoreError> {
         self.inner.get(id)
     }

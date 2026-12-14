@@ -114,9 +114,22 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 /// A record is `ready` or `creating` (RFC 004 part 7). Everything that reads a repository by id or name sees `ready`
 /// records only; [`RepositoryStore::delete`] removes a record in either state.
 pub trait RepositoryStore: Send + Sync {
-    /// Insert a new record. Fails with [`StoreError::Conflict`] if its `repo_id` or its `owner/name`
-    /// already exists.
-    fn create(&self, record: RepositoryRecord) -> Result<()>;
+    /// **For tests: a ready record in one call.** It is [`RepositoryStore::reserve`] with no limit, then [`RepositoryStore::mark_ready`] with no
+    /// key events; a store implements neither more nor less for it. A taken `repo_id` is [`StoreError::Conflict`]`(`[`Rule::RepositoryId`]`)` and a
+    /// taken `owner/name` (in either state) is `Conflict(`[`Rule::RepositoryName`]`)`. No server code calls it: a repository is made by the
+    /// creation's own steps (reserve, the files, then ready with its key events).
+    fn create(&self, record: RepositoryRecord) -> Result<()> {
+        let repo_id = record.repo_id.clone();
+        match self.reserve(record, None)? {
+            Reservation::Reserved => self.mark_ready(&repo_id, &[]),
+            Reservation::IdTaken => Err(StoreError::Conflict(Rule::RepositoryId)),
+            Reservation::NameTaken => Err(StoreError::Conflict(Rule::RepositoryName)),
+            // No limit was given, so the owner cannot be at one; a store that says so anyway has broken `reserve`'s contract.
+            Reservation::OwnerAtLimit { .. } => Err(StoreError::Backend(
+                "reserve with no limit answered OwnerAtLimit".to_owned(),
+            )),
+        }
+    }
 
     /// Fetch a record by its stable id.
     fn get(&self, repo_id: &RepoId) -> Result<Option<RepositoryRecord>>;

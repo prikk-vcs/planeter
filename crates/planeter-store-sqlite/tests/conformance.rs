@@ -295,9 +295,6 @@ struct CountThenReserve {
 }
 
 impl RepositoryStore for CountThenReserve {
-    fn create(&self, r: RepositoryRecord) -> Result<()> {
-        self.inner.create(r)
-    }
     fn get(&self, id: &RepoId) -> Result<Option<RepositoryRecord>> {
         self.inner.get(id)
     }

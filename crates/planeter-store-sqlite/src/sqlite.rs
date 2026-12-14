@@ -341,16 +341,11 @@ enum Placed {
 }
 
 impl SqliteRepositoryStore {
-    /// Insert `record` in `state` (`ready` or `creating`) **in one transaction that takes the write lock first** (RFC 016 Amendment 1 R-2): the
+    /// Insert `record` in the state `creating` **in one transaction that takes the write lock first** (RFC 016 Amendment 1 R-2): the
     /// owner's limit (when there is one; counted as [`RepositoryStore::count_owned`] counts), a taken id and a taken `owner/name` (in either state)
     /// are looked at, and the row is written, with no other writer between, on any handle. The checks are explicit so that the answer names what
     /// is taken; a constraint failure of the insert itself (which no other writer can now cause) is read as the same answers.
-    fn place(
-        &self,
-        record: RepositoryRecord,
-        state: &str,
-        owner_limit: Option<u64>,
-    ) -> Result<Placed> {
+    fn place(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Placed> {
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -394,7 +389,7 @@ impl SqliteRepositoryStore {
         }
         tx.execute(
             "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, \
-             prikk_format_version, path, proposals, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             prikk_format_version, path, proposals, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'creating')",
             params![
                 record.repo_id.as_str(),
                 kind,
@@ -405,7 +400,6 @@ impl SqliteRepositoryStore {
                 record.prikk_format_version,
                 record.path.to_string_lossy().into_owned(),
                 record.proposals.as_str(),
-                state,
             ],
         )
         .map_err(backend)?;
@@ -415,15 +409,6 @@ impl SqliteRepositoryStore {
 }
 
 impl RepositoryStore for SqliteRepositoryStore {
-    fn create(&self, record: RepositoryRecord) -> Result<()> {
-        match self.place(record, "ready", None)? {
-            Placed::Done => Ok(()),
-            Placed::IdTaken => Err(StoreError::Conflict(Rule::RepositoryId)),
-            Placed::NameTaken => Err(StoreError::Conflict(Rule::RepositoryName)),
-            Placed::AtLimit { .. } => unreachable!("create has no limit"),
-        }
-    }
-
     fn get(&self, repo_id: &RepoId) -> Result<Option<RepositoryRecord>> {
         let conn = self.db.lock()?;
         let row = conn
@@ -468,7 +453,7 @@ impl RepositoryStore for SqliteRepositoryStore {
     }
 
     fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
-        Ok(match self.place(record, "creating", owner_limit)? {
+        Ok(match self.place(record, owner_limit)? {
             Placed::Done => Reservation::Reserved,
             Placed::IdTaken => Reservation::IdTaken,
             Placed::NameTaken => Reservation::NameTaken,
@@ -733,14 +718,27 @@ mod tests {
             Some(RepoId::new("r1"))
         );
         // Duplicate owner/name and duplicate id both conflict.
+        // (`create` is the trait's provided method: reserve with no limit, then ready with no events; the rule named is the one broken.)
         assert!(matches!(
             s.create(record("r2", Owner::User("alice".into()), "app")),
-            Err(StoreError::Conflict(_))
+            Err(StoreError::Conflict(Rule::RepositoryName))
         ));
         assert!(matches!(
             s.create(record("r1", Owner::User("bob".into()), "other")),
-            Err(StoreError::Conflict(_))
+            Err(StoreError::Conflict(Rule::RepositoryId))
         ));
+        // A name held by a record still being created is taken for `create` too, and what `create` made is ready (visible) at once.
+        assert_eq!(
+            s.reserve(record("r3", Owner::User("alice".into()), "next"), None)
+                .unwrap(),
+            Reservation::Reserved
+        );
+        assert!(matches!(
+            s.create(record("r4", Owner::User("alice".into()), "next")),
+            Err(StoreError::Conflict(Rule::RepositoryName))
+        ));
+        assert!(s.get(&RepoId::new("r3")).unwrap().is_none());
+        assert!(s.get(&RepoId::new("r4")).unwrap().is_none());
         s.delete(&RepoId::new("r1")).unwrap();
         assert!(matches!(
             s.delete(&RepoId::new("r1")),

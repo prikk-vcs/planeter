@@ -253,9 +253,6 @@ fn down<T>() -> StoreResult<T> {
 }
 
 impl RepositoryStore for Unreadable {
-    fn create(&self, _: RepositoryRecord) -> StoreResult<()> {
-        down()
-    }
     fn get(&self, _: &RepoId) -> StoreResult<Option<RepositoryRecord>> {
         down()
     }
