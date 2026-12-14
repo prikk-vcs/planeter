@@ -224,11 +224,12 @@ impl ReviewStore for SqliteReviewStore {
         limit: usize,
     ) -> Result<Vec<CommentRecord>> {
         let conn = self.db.lock()?;
-        // **Held, not changed (RFC 016 R-4, D2b T1.3 stop condition):** `t` is the time of a *cursor a person can send* (`?after=<time>.<id>`
-        // parses as a `u64`), and a time above `i64::MAX` wraps here to a negative bound, which today answers "from the first comment".
-        // Under the integer rule it would be refused, and **a value a person can send would be refused where it was wrapped before**:
-        // the handoff says to stop and say so, so this one cast stays as it was (see the review request).
-        let (t, id) = after.map(|(t, id)| (t as i64, id)).unwrap_or((-1, ""));
+        // The time of a cursor is a person's value (`?after=<time>.<id>`); the transport refuses one above `i64::MAX` as a malformed cursor,
+        // and a time that does not fit is `Invalid` here too, never wrapped to "from the first comment" (RFC 016 Amendment 1 R-4).
+        let (t, id) = match after {
+            Some((t, id)) => (to_db(t)?, id),
+            None => (-1, ""),
+        };
         let mut stmt = conn
             .prepare(&format!(
                 "{SELECT_COMMENT} WHERE change_id = ?1 AND parent_id IS NULL AND (created_at > ?2 OR (created_at = ?2 AND comment_id > ?3)) ORDER BY created_at, comment_id LIMIT ?4"

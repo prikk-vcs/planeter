@@ -156,6 +156,11 @@ fn cursor(c: &CommentRecord) -> String {
 fn parse_cursor(s: &str) -> Result<(u64, String), ReviewError> {
     let (t, id) = s.split_once('.').ok_or(ReviewError::BadCursor)?;
     let t: u64 = t.parse().map_err(|_| ReviewError::BadCursor)?;
+    // The cursor is a person's value; every cursor this service hands out holds a stored time, and no stored time is above `i64::MAX`.
+    // A time the database cannot hold is a malformed cursor, not "from the first comment" (RFC 016 Amendment 1 R-4).
+    if i64::try_from(t).is_err() {
+        return Err(ReviewError::BadCursor);
+    }
     if id.is_empty()
         || id.len() > 64
         || !id
