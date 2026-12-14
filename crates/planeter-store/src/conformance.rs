@@ -923,12 +923,8 @@ fn check_one_done(
     }
 }
 
-/// **`decisions_on`** (§2.3): **one answer per distinct pair, in the order (proposal, revision)**; and, on two handles, **one snapshot**: a
-/// writer that decides on proposal `a` and then on `b` each round is never seen with `b` ahead of `a`.
-pub fn decisions_on_answers_each_pair_once_in_order_from_one_snapshot(
-    world: &dyn World,
-    race: Race,
-) {
+/// **`decisions_on`** (§2.3): **one answer per distinct pair, in the order (proposal, revision)**, and by reviewer within a pair.
+pub fn decisions_on_answers_each_pair_once_in_order(world: &dyn World, race: Race) {
     const OP: &str = "decisions_on";
     let handles = world.fresh(1);
     for id in ["b", "a"] {
@@ -974,8 +970,20 @@ pub fn decisions_on_answers_each_pair_once_in_order_from_one_snapshot(
             (&got, &want),
         );
     }
-    // The snapshot, on two handles. The reader asks for `a`, a hundred others and `b`: a wide window, in which the writer (which decides on `a`
-    // and then on `b` each round) commits many times. In one snapshot `b` is never ahead of `a`.
+}
+
+/// **`decisions_on` is one snapshot** (§2.3), on two handles. The reader asks for `a`, a hundred others and `b`: a wide window, in which the
+/// writer (which decides on `a` and then on `b` each round) commits many times. In one snapshot `b` is never ahead of `a`.
+pub fn decisions_on_is_one_snapshot(world: &dyn World, race: Race) {
+    const OP: &str = "decisions_on (one snapshot)";
+    let d = |c: &str, who: &str, at: u64| DecisionRecord {
+        change_id: c.to_owned(),
+        revision_seq: 1,
+        reviewer: who.to_owned(),
+        verdict: "approve".to_owned(),
+        note: None,
+        created_at: at,
+    };
     let race = Race {
         way: Way::TwoHandles,
         ..race
@@ -1115,6 +1123,7 @@ pub fn run_all(world: &dyn World, way: Way) {
     an_intent_is_abandoned_once_and_a_record_races_it_safely(world, race);
     a_decision_is_never_recorded_after_the_close(world, race);
     racing_moderators_make_one_log_entry(world, race);
-    decisions_on_answers_each_pair_once_in_order_from_one_snapshot(world, race);
+    decisions_on_answers_each_pair_once_in_order(world, race);
+    decisions_on_is_one_snapshot(world, race);
     usage_is_one_snapshot(world, race);
 }

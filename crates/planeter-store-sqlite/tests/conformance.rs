@@ -108,9 +108,17 @@ fn usage_is_one_snapshot() {
 }
 
 #[test]
-fn decisions_on_answers_each_pair_once_in_order_from_one_snapshot() {
-    conformance::decisions_on_answers_each_pair_once_in_order_from_one_snapshot(
-        &Engine::new("decisions-on"),
+fn decisions_on_answers_each_pair_once_in_order() {
+    conformance::decisions_on_answers_each_pair_once_in_order(
+        &Engine::new("decisions-on-order"),
+        Race::new(Way::Threads),
+    );
+}
+
+#[test]
+fn decisions_on_is_one_snapshot() {
+    conformance::decisions_on_is_one_snapshot(
+        &Engine::new("decisions-on-snapshot"),
         Race::new(Way::TwoHandles),
     );
 }

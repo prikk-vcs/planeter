@@ -1887,6 +1887,7 @@ REAL={real}
 if [ "$1" = sync ] && [ "$2" = accept ]; then
   case "$(cat {ctrl})" in
     die-after-real) "$REAL" "$@"; kill -9 $$ ;;
+    pause-after-real) "$REAL" "$@"; rc=$?; touch {ctrl}.reached; while [ ! -e {ctrl}.release ]; do sleep 0.05; done; exit $rc ;;
     unreadable) echo "this is not what accept prints"; exit 0 ;;
     flood) head -c 40000000 /dev/zero | tr '\0' ' '; exit 0 ;;
     refuse) echo "error: the artifact is damaged" >&2; exit 1 ;;
@@ -4500,4 +4501,254 @@ async fn the_advertisement_carries_the_propose_bounds_and_the_tips_update_seq() 
     );
     let log: serde_json::Value = serde_json::from_str(&log).unwrap();
     assert_eq!(log["blocks"][0]["update_seq"], seq);
+}
+
+// ------------------------------------------------------------------------------------------------ RFC 016 D2a, T3: a close during the accept
+
+/// The pause of the stand-in: the accept has finished (the patches are in the repository) and waits for the test to say go. The test closes the
+/// proposal **in that instant**, which is the one the amendment is about (RFC 016 Amendment 1 §3): between the accept and the record.
+async fn push_while_closing(
+    w: &World,
+    ctrl: &Path,
+    proposal: &str,
+    art: &[u8],
+    close_it: bool,
+) -> (Reply, Option<Reply>) {
+    let reached = PathBuf::from(format!("{}.reached", ctrl.display()));
+    let release = PathBuf::from(format!("{}.release", ctrl.display()));
+    let _ = std::fs::remove_file(&reached);
+    let _ = std::fs::remove_file(&release);
+    std::fs::write(ctrl, "pause-after-real").unwrap();
+    let push = propose_as(
+        w,
+        "forge",
+        "tok-alice",
+        serde_json::json!({"proposal": proposal}),
+        art,
+    );
+    let closer = async {
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while !reached.exists() {
+            assert!(std::time::Instant::now() < end, "the accept never finished");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let closed = if close_it {
+            let r = close_as(
+                w,
+                "forge",
+                proposal,
+                Some("tok-alice"),
+                r#"{"reason":"closed while the push was received"}"#,
+            )
+            .await;
+            assert_eq!(r.status, StatusCode::OK, "{}", text(&r));
+            Some(r)
+        } else {
+            None
+        };
+        std::fs::write(&release, "go").unwrap();
+        closed
+    };
+    let (pushed, closed) = tokio::join!(push, closer);
+    std::fs::write(ctrl, "pass").unwrap();
+    (pushed, closed)
+}
+
+/// Amendment 1 §3 and §9 item 3 (IS-118 a): a proposal closed **while its push is being accepted**. The push is refused with the answer of the
+/// early check; **no revision is recorded on the closed proposal; no recovery flag is set; the intent is abandoned; the artifact is kept**; and
+/// what prikk accepted is in the repository, **where recovery and the pages find it exactly as they find an incomplete accept's after its intent
+/// was given up** (the second half of the test makes that accept and gives its intent up, and compares the two).
+#[tokio::test]
+async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an_incomplete_accept_leaves()
+ {
+    if skip() {
+        return;
+    }
+    let base =
+        std::env::temp_dir().join(format!("planeter-standin-closing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let (script, ctrl) = standin(&base);
+    let mut w = world(
+        "close-during-accept",
+        Opts {
+            binary: Some(script),
+            ..Opts::default()
+        },
+    );
+    let repo = RepoId::new("r-forge");
+    let record = w.store.get(&repo).unwrap().unwrap();
+
+    // The answer of the early check, for a proposal that is already closed.
+    let early = make_proposal(&mut w, "forge", "tok-alice", "Early", 1).await;
+    w.client.commit(1);
+    let art_early = w.client.artifact(&w.forge, "early");
+    let r = close_as(
+        &w,
+        "forge",
+        &early,
+        Some("tok-alice"),
+        r#"{"reason":"done"}"#,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", text(&r));
+    let refused_early = propose_as(
+        &w,
+        "forge",
+        "tok-alice",
+        serde_json::json!({"proposal": early}),
+        &art_early,
+    )
+    .await;
+    assert_eq!(
+        refused_early.status,
+        StatusCode::CONFLICT,
+        "{}",
+        text(&refused_early)
+    );
+    let refused_early = (refused_early.status, refused_early.code());
+
+    // The race: the close comes between the accept and the record.
+    let id = make_proposal(&mut w, "forge", "tok-alice", "During", 1).await;
+    w.client.commit(1);
+    let art = w.client.artifact(&w.forge, "during");
+    let pending_before = pending(&w.forge);
+    let (pushed, closed) = push_while_closing(&w, &ctrl, &id, &art, true).await;
+    assert!(closed.is_some());
+    assert_eq!(
+        (pushed.status, pushed.code()),
+        refused_early,
+        "the pusher is told what the early check says: {}",
+        text(&pushed)
+    );
+    assert_eq!(
+        w.changes.revisions_of(&id).unwrap().len(),
+        1,
+        "no revision on a closed proposal"
+    );
+    assert_eq!(
+        w.changes.get_change(&id).unwrap().unwrap().state,
+        ChangeState::Closed
+    );
+    assert!(
+        !w.changes.repo_flags(&repo).unwrap().needs_recovery,
+        "no recovery flag: the repository is whole"
+    );
+    assert!(
+        w.changes.open_intents(&repo).unwrap().is_empty(),
+        "the intent was given up"
+    );
+    assert!(
+        object_exists(&w, &art),
+        "the artifact is kept under the ordinary retention"
+    );
+    let after_refusal = pending(&w.forge);
+    assert_eq!(
+        after_refusal.len(),
+        pending_before.len() + 1,
+        "what prikk accepted is in the repository and cannot be taken back"
+    );
+
+    // The readers. (1) Recovery: it reads the flag, the open intents, the locks and the lease records, and finds nothing to do.
+    let plan = w.recovery.plan(&record).unwrap();
+    assert!(
+        !plan.flagged && plan.intents.is_empty() && plan.holders.is_empty(),
+        "{plan:?}"
+    );
+    // (2) The pages: the proposal's detail (closed, its one revision) and the repository's list read the pending set of the repository, and the
+    // leftover patch is in no revision of any proposal.
+    let detail = detail_of(&w, &id).await;
+    assert_eq!(detail["state"], "closed", "{detail}");
+    assert_eq!(
+        detail["revisions"].as_array().map(Vec::len),
+        Some(1),
+        "{detail}"
+    );
+
+    // **The same state as an incomplete accept's after its intent was given up** (the procedure of `docs/propose.md`): make that accept
+    // (the run dies after the real accept: the repository is flagged and the intent stays open), and let recovery abandon its intent.
+    let other = make_proposal(&mut w, "forge", "tok-alice", "Other", 1).await;
+    w.client.commit(1);
+    let art2 = w.client.artifact(&w.forge, "incomplete");
+    std::fs::write(&ctrl, "die-after-real").unwrap();
+    let died = propose_as(
+        &w,
+        "forge",
+        "tok-alice",
+        serde_json::json!({"proposal": other}),
+        &art2,
+    )
+    .await;
+    assert_eq!(
+        (died.status, died.code().as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "incomplete")
+    );
+    std::fs::write(&ctrl, "pass").unwrap();
+    assert!(w.changes.repo_flags(&repo).unwrap().needs_recovery);
+    let intents = w.changes.open_intents(&repo).unwrap();
+    assert_eq!(intents.len(), 1);
+    let run = w
+        .recovery
+        .recover(&record, "alice", &[intents[0].intent_id.clone()])
+        .unwrap();
+    assert_eq!(
+        run.outcome,
+        planeter_transport::RecoveryOutcome::Recovered,
+        "{:?}",
+        run.stopped
+    );
+    // After that run the repository is in the state the refusal left it in: no flag, no open intent, the accepted patch pending with no revision.
+    assert!(!w.changes.repo_flags(&repo).unwrap().needs_recovery);
+    assert!(w.changes.open_intents(&repo).unwrap().is_empty());
+    assert_eq!(pending(&w.forge).len(), after_refusal.len() + 1);
+    let plan2 = w.recovery.plan(&record).unwrap();
+    assert_eq!(
+        (
+            plan.flagged,
+            plan.intents.len(),
+            plan.holders.len(),
+            plan.blockers.len()
+        ),
+        (
+            plan2.flagged,
+            plan2.intents.len(),
+            plan2.holders.len(),
+            plan2.blockers.len()
+        ),
+        "recovery reads the two states alike"
+    );
+    assert_eq!(
+        w.changes.revisions_of(&other).unwrap().len(),
+        1,
+        "the incomplete accept's patch is in no revision either"
+    );
+}
+
+/// A push that **wins** the race against a close that was not made is as it always was (the control of the test above): recorded, numbered, open.
+#[tokio::test]
+async fn a_push_that_nobody_closes_during_its_accept_is_recorded_as_always() {
+    if skip() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!(
+        "planeter-standin-notclosing-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let (script, ctrl) = standin(&base);
+    let mut w = world(
+        "no-close-during-accept",
+        Opts {
+            binary: Some(script),
+            ..Opts::default()
+        },
+    );
+    let id = make_proposal(&mut w, "forge", "tok-alice", "Open", 1).await;
+    w.client.commit(1);
+    let art = w.client.artifact(&w.forge, "second");
+    let (pushed, _) = push_while_closing(&w, &ctrl, &id, &art, false).await;
+    assert_eq!(pushed.status, StatusCode::OK, "{}", text(&pushed));
+    assert_eq!(pushed.json()["revision"]["seq"], 2);
+    assert_eq!(w.changes.revisions_of(&id).unwrap().len(), 2);
 }
