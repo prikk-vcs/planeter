@@ -129,7 +129,7 @@ suite!(
     a_revision_round_trips_every_field,
     a_second_revision_is_numbered_two_and_touches_the_change,
     an_identical_artifact_is_one_revision,
-    a_revision_number_is_used_once_per_change,
+    a_revision_is_numbered_by_the_store_whatever_number_the_caller_gave,
     resuming_keeps_the_first_attempts_pending_before,
     an_intent_for_another_artifact_is_a_separate_intent,
     an_abandoned_intent_does_not_block_a_fresh_one,
@@ -420,27 +420,57 @@ fn an_identical_artifact_is_one_revision(s: &dyn ChangeStore) {
     );
 }
 
-fn a_revision_number_is_used_once_per_change(s: &dyn ChangeStore) {
+/// RFC 016 Amendment 1 §2.2 (IS-118 b): the number is **assigned in the record**; what the caller computed before the accept is ignored, so a
+/// stale or repeated number is never a failure (it used to be `Duplicate`, after the accept).
+fn a_revision_is_numbered_by_the_store_whatever_number_the_caller_gave(s: &dyn ChangeStore) {
     let (cid, _) = push_new_change(s, 1, "alice", 10);
     s.open_or_resume_intent("i-2", &repo(), &digest(2), 0, &[], "alice", 20)
         .unwrap();
-    let err = s
-        .record_revision(
-            "i-2",
-            RevisionTarget::Existing,
-            &revision("v-2", &cid, 1, 2, 10, "alice"),
-            21,
-        )
-        .unwrap_err();
-    assert!(
-        matches!(err, StoreError::Duplicate(rule) if rule.contains("numbered once")),
-        "{err:?}"
+    // The caller says 1 (already used): the revision is number 2, and nothing fails.
+    let seq = record(
+        s,
+        "i-2",
+        RevisionTarget::Existing,
+        &revision("v-2", &cid, 1, 2, 10, "alice"),
+        21,
     );
-    assert_eq!(s.revisions_of(&cid).unwrap().len(), 1);
+    assert_eq!(seq, 2);
+    s.open_or_resume_intent("i-3", &repo(), &digest(3), 0, &[], "alice", 22)
+        .unwrap();
+    // The caller says 99: the next number is 3.
+    let seq = record(
+        s,
+        "i-3",
+        RevisionTarget::Existing,
+        &revision("v-3", &cid, 99, 3, 10, "alice"),
+        23,
+    );
+    assert_eq!(seq, 3);
+    let stored: Vec<(String, u32)> = s
+        .revisions_of(&cid)
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.revision_id, r.seq))
+        .collect();
     assert_eq!(
-        s.get_intent("i-2").unwrap().unwrap().state,
-        IntentState::Open
+        stored,
+        vec![
+            ("v1".to_owned(), 1),
+            ("v-2".to_owned(), 2),
+            ("v-3".to_owned(), 3)
+        ]
     );
+    // A new proposal's first revision is number 1, whatever the caller said.
+    s.open_or_resume_intent("i-n", &repo(), &digest(4), 0, &[], "alice", 30)
+        .unwrap();
+    let seq = record(
+        s,
+        "i-n",
+        RevisionTarget::New(&change("c-n", "alice", 30)),
+        &revision("v-n", "c-n", 7, 4, 10, "alice"),
+        31,
+    );
+    assert_eq!(seq, 1);
 }
 
 fn resuming_keeps_the_first_attempts_pending_before(s: &dyn ChangeStore) {

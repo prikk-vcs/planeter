@@ -163,6 +163,7 @@ suite!(
     the_store_refuses_what_a_decision_may_not_be,
     decision_times_count_the_replaced_ones_too,
     decisions_on_picks_the_named_revision_of_each_proposal,
+    decisions_on_answers_each_distinct_pair_once_in_order,
     a_failure_after_the_history_insert_leaves_the_current_decision_untouched,
     comments_and_decisions_of_one_proposal_are_not_another_s,
 );
@@ -635,6 +636,41 @@ fn decisions_on_picks_the_named_revision_of_each_proposal(s: &dyn ReviewStore, m
     assert!(s.decisions_on(&[]).unwrap().is_empty());
 }
 
+/// RFC 016 Amendment 1 §2.3 (item 8): one answer per distinct pair, in the order (proposal, revision), and by reviewer within a pair, whatever
+/// the order and the repeats of the pairs asked.
+fn decisions_on_answers_each_distinct_pair_once_in_order(s: &dyn ReviewStore, make: MakeChange) {
+    make("c1");
+    make("c2");
+    s.decide(&decision("c2", 1, "zed", "approve", 10));
+    s.decide(&decision("c1", 2, "yan", "approve", 20));
+    s.decide(&decision("c1", 2, "bob", "approve", 30));
+    s.decide(&decision("c1", 1, "bob", "approve", 40));
+    let ask = [
+        ("c2".to_owned(), 1),
+        ("c1".to_owned(), 2),
+        ("c2".to_owned(), 1),
+        ("c1".to_owned(), 1),
+        ("c1".to_owned(), 2),
+        ("c1".to_owned(), 9),
+    ];
+    let got: Vec<_> = s
+        .decisions_on(&ask)
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.change_id, d.revision_seq, d.reviewer))
+        .collect();
+    let want: Vec<(String, u32, String)> = [
+        ("c1", 1, "bob"),
+        ("c1", 2, "bob"),
+        ("c1", 2, "yan"),
+        ("c2", 1, "zed"),
+    ]
+    .into_iter()
+    .map(|(c, n, r)| (c.to_owned(), n, r.to_owned()))
+    .collect();
+    assert_eq!(got, want);
+}
+
 fn a_failure_after_the_history_insert_leaves_the_current_decision_untouched(
     s: &dyn ReviewStore,
     make: MakeChange,
@@ -703,6 +739,52 @@ fn raw_sqlite() -> (SqliteDb, SqliteReviewStore) {
     make("c1");
     let s = SqliteReviewStore::new(db.clone()).unwrap();
     (db, s)
+}
+
+/// RFC 016 Amendment 1 §2.3: a decision is recorded on an **open** proposal and on a revision it **has**; a closed or landed proposal is
+/// `ProposalNotOpen(state)` with nothing written, an unknown revision or proposal is `NoSuchRevision`.
+#[test]
+fn a_decision_is_recorded_only_on_an_open_proposal_and_an_existing_revision() {
+    let (db, s) = raw_sqlite();
+    let changes = SqliteChangeStore::new(db.clone()).unwrap();
+    assert_eq!(
+        s.record_decision(&decision("c1", 5, "bob", "approve", 10))
+            .unwrap(),
+        DecisionOutcome::NoSuchRevision
+    );
+    assert_eq!(
+        s.record_decision(&decision("nope", 1, "bob", "approve", 10))
+            .unwrap(),
+        DecisionOutcome::NoSuchRevision
+    );
+    s.decide(&decision("c1", 1, "bob", "approve", 11));
+    assert_eq!(
+        changes
+            .leave_open("c1", ChangeState::Closed, Some("done"), 20, Some(99), None)
+            .unwrap(),
+        planeter_store::LeaveOutcome::Left
+    );
+    assert_eq!(
+        s.record_decision(&decision("c1", 1, "bob", "request-changes", 30))
+            .unwrap(),
+        DecisionOutcome::ProposalNotOpen(ChangeState::Closed)
+    );
+    assert_eq!(
+        s.record_decision(&decision("c1", 1, "carol", "approve", 31))
+            .unwrap(),
+        DecisionOutcome::ProposalNotOpen(ChangeState::Closed)
+    );
+    let now: Vec<_> = s
+        .decisions_on(&[("c1".to_owned(), 1)])
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.reviewer, d.verdict))
+        .collect();
+    assert_eq!(
+        now,
+        vec![("bob".to_owned(), "approve".to_owned())],
+        "nothing was written after the close"
+    );
 }
 
 /// The database itself refuses to change a comment or to delete anything, whoever asks and however.

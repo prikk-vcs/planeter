@@ -10,7 +10,7 @@ use planeter_store::review::check_decision;
 use planeter_store::review::check_hide;
 use planeter_store::store::Result;
 use planeter_store::{
-    CommentRecord, DecisionOutcome, DecisionRecord, HiddenRecord, ModerationEntry,
+    ChangeState, CommentRecord, DecisionOutcome, DecisionRecord, HiddenRecord, ModerationEntry,
     ModerationOutcome, ReviewFailPoint, ReviewStore, StoreError,
 };
 
@@ -292,7 +292,9 @@ impl ReviewStore for SqliteReviewStore {
     ) -> Result<ModerationOutcome> {
         check_hide(reason)?;
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let hidden: Option<Option<String>> = tx
             .query_row(
                 "SELECT hidden_by FROM comments WHERE comment_id = ?1",
@@ -307,7 +309,7 @@ impl ReviewStore for SqliteReviewStore {
             Some(None) => {}
         }
         tx.execute(
-            "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1",
+            "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1 AND hidden_by IS NULL",
             params![id, by, reason, now as i64],
         )
         .map_err(|e| map_write(e, "comment"))?;
@@ -322,7 +324,9 @@ impl ReviewStore for SqliteReviewStore {
 
     fn unhide_comment(&self, id: &str, by: &str, now: u64) -> Result<ModerationOutcome> {
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let hidden: Option<Option<String>> = tx
             .query_row(
                 "SELECT hidden_by FROM comments WHERE comment_id = ?1",
@@ -337,7 +341,7 @@ impl ReviewStore for SqliteReviewStore {
             Some(Some(_)) => {}
         }
         tx.execute(
-            "UPDATE comments SET hidden_by = NULL, hidden_reason = NULL, hidden_at = NULL WHERE comment_id = ?1",
+            "UPDATE comments SET hidden_by = NULL, hidden_reason = NULL, hidden_at = NULL WHERE comment_id = ?1 AND hidden_by IS NOT NULL",
             params![id],
         )
         .map_err(backend)?;
@@ -371,8 +375,38 @@ impl ReviewStore for SqliteReviewStore {
 
     fn record_decision(&self, d: &DecisionRecord) -> Result<DecisionOutcome> {
         check_decision(d)?;
+        // One immediate transaction: the proposal is read as open and the revision as there, and the decision is written, with no other writer
+        // between (RFC 016 Amendment 1 §2.3: a decision racing a close is never recorded after it).
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
+        let state: Option<String> = tx
+            .query_row(
+                "SELECT state FROM changes WHERE change_id = ?1",
+                params![d.change_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)?;
+        match state.as_deref() {
+            None => return Ok(DecisionOutcome::NoSuchRevision),
+            Some("open") => {}
+            Some(other) => {
+                return Ok(DecisionOutcome::ProposalNotOpen(ChangeState::parse(other)?));
+            }
+        }
+        let has_revision: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM revisions WHERE change_id = ?1 AND seq = ?2",
+                params![d.change_id, i64::from(d.revision_seq)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(backend)?;
+        if has_revision.is_none() {
+            return Ok(DecisionOutcome::NoSuchRevision);
+        }
         // The replaced decision, if any, goes to the history in the same transaction.
         tx.execute(
             "INSERT INTO decision_history (change_id, revision_seq, reviewer, verdict, note, created_at, superseded_at)
@@ -417,17 +451,23 @@ impl ReviewStore for SqliteReviewStore {
     }
 
     fn decisions_on(&self, pairs: &[(String, u32)]) -> Result<Vec<DecisionRecord>> {
-        let conn = self.db.lock()?;
-        let mut stmt = conn
-            .prepare("SELECT change_id, revision_seq, reviewer, verdict, note, created_at FROM decisions WHERE change_id = ?1 AND revision_seq = ?2")
-            .map_err(backend)?;
+        // One answer per distinct pair, in the order (proposal, revision); one read transaction, so the pairs are read at one moment.
+        let distinct: std::collections::BTreeSet<(&str, u32)> =
+            pairs.iter().map(|(c, s)| (c.as_str(), *s)).collect();
+        let mut conn = self.db.lock()?;
+        let tx = conn.transaction().map_err(backend)?;
         let mut out = Vec::new();
-        for (c, s) in pairs {
-            let rows = stmt
-                .query_map(params![c, i64::from(*s)], decision_from)
+        {
+            let mut stmt = tx
+                .prepare("SELECT change_id, revision_seq, reviewer, verdict, note, created_at FROM decisions WHERE change_id = ?1 AND revision_seq = ?2 ORDER BY reviewer")
                 .map_err(backend)?;
-            for r in rows {
-                out.push(r.map_err(backend)?);
+            for (c, s) in distinct {
+                let rows = stmt
+                    .query_map(params![c, i64::from(s)], decision_from)
+                    .map_err(backend)?;
+                for r in rows {
+                    out.push(r.map_err(backend)?);
+                }
             }
         }
         Ok(out)

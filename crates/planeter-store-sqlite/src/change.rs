@@ -431,8 +431,11 @@ impl ChangeStore for SqliteChangeStore {
         expect_revisions: Option<u32>,
     ) -> Result<LeaveOutcome> {
         validate_leave(ChangeState::Open, to, reason)?;
+        // One immediate transaction: of two callers, one waits for the other and then reads what the other did (R-2).
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let row: Option<(String, i64)> = tx
             .query_row(
                 "SELECT state, (SELECT COUNT(*) FROM revisions WHERE change_id = ?1) FROM changes WHERE change_id = ?1",
@@ -452,7 +455,7 @@ impl ChangeStore for SqliteChangeStore {
             return Ok(LeaveOutcome::RevisionsChanged);
         }
         tx.execute(
-            "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1",
+            "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1 AND state = 'open'",
             params![id, to.as_str(), (to == ChangeState::Closed).then(|| reason.unwrap_or_default().to_owned()), now as i64, retain_until.map(|v| v as i64)],
         )
         .map_err(backend)?;
@@ -544,8 +547,11 @@ impl ChangeStore for SqliteChangeStore {
         now: u64,
     ) -> Result<IntentRecord> {
         let blob = pack_ids(before)?;
+        // Immediate: callers racing for one artifact take their turns, and each finds the intent the first one opened (I-2).
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let existing: Option<String> = tx
             .query_row("SELECT intent_id FROM intents WHERE repo_id = ?1 AND artifact_digest = ?2 AND state = 'open'", params![repo.as_str(), digest], |r| r.get(0))
             .optional()
@@ -618,11 +624,7 @@ impl ChangeStore for SqliteChangeStore {
         revision: &RevisionRecord,
         now: u64,
     ) -> Result<RecordOutcome> {
-        let new_change = match target {
-            RevisionTarget::New(c) => Some(c),
-            RevisionTarget::Existing => None,
-        };
-        // Everything that can be refused without the database is refused first.
+        // Everything that can be refused without the database is refused first. (`revision.seq` is not read: the number is assigned below.)
         let claim_ids = pack_ids(&revision.claim_ids)?;
         let added = pack_ids(&revision.added_patch_ids)?;
         let declared = revision
@@ -630,11 +632,6 @@ impl ChangeStore for SqliteChangeStore {
             .as_deref()
             .map(pack_ids)
             .transpose()?;
-        if revision.seq < 1 {
-            return Err(StoreError::Invalid(
-                "a revision's seq starts at 1".to_owned(),
-            ));
-        }
         let outcomes = serde_json_lite::write_pairs(
             &revision
                 .claim_outcomes
@@ -643,8 +640,11 @@ impl ChangeStore for SqliteChangeStore {
                 .collect::<Vec<_>>(),
         );
         let keys = serde_json_lite::write_strings(&revision.author_key_ids);
+        // One immediate transaction: the intent, the proposal and the number are read and written under one lock (RFC 016 Amendment 1 §2.2).
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let intent = tx
             .query_row(
                 &format!("{SELECT_INTENT} WHERE intent_id = ?1"),
@@ -666,31 +666,41 @@ impl ChangeStore for SqliteChangeStore {
                 "the revision is not of the intent's artifact".to_owned(),
             ));
         }
-        if let Some(c) = new_change {
-            if c.change_id != revision.change_id || c.repo_id != revision.repo_id {
-                return Err(StoreError::Invalid(
-                    "the change is not the revision's".to_owned(),
-                ));
-            }
-            tx.execute(
-                "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
-            )
-            .map_err(|e| if unique_violation(&e) { StoreError::Conflict("change id".to_owned()) } else { backend(e) })?;
-        } else {
-            let known: Option<i64> = tx
-                .query_row(
-                    "SELECT 1 FROM changes WHERE change_id = ?1",
-                    params![revision.change_id],
-                    |r| r.get(0),
+        match target {
+            RevisionTarget::New(c) => {
+                if c.change_id != revision.change_id || c.repo_id != revision.repo_id {
+                    return Err(StoreError::Invalid(
+                        "the change is not the revision's".to_owned(),
+                    ));
+                }
+                tx.execute(
+                    "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                    params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
                 )
-                .optional()
-                .map_err(backend)?;
-            if known.is_none() {
-                return Ok(RecordOutcome::NotFound);
+                .map_err(|e| if unique_violation(&e) { StoreError::Conflict("change id".to_owned()) } else { backend(e) })?;
+            }
+            RevisionTarget::Existing => {
+                let state: Option<String> = tx
+                    .query_row(
+                        "SELECT state FROM changes WHERE change_id = ?1",
+                        params![revision.change_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(backend)?;
+                match state {
+                    None => return Ok(RecordOutcome::NotFound),
+                    Some(state) => {
+                        let state = ChangeState::parse(&state)?;
+                        if state != ChangeState::Open {
+                            // Nothing was written; the intent is as it was (the caller decides what becomes of it).
+                            return Ok(RecordOutcome::ProposalNotOpen(state));
+                        }
+                    }
+                }
             }
         }
-        // The two uniqueness rules are told apart by checking before the insert, so each refusal is typed.
+        // An artifact already recorded in the repository is told apart before the insert, so the refusal is typed.
         let same_artifact: Option<i64> = tx
             .query_row(
                 "SELECT 1 FROM revisions WHERE repo_id = ?1 AND artifact_digest = ?2",
@@ -704,22 +714,17 @@ impl ChangeStore for SqliteChangeStore {
                 "an identical artifact is one revision",
             ));
         }
-        let same_seq: Option<i64> = tx
+        // The number is the next one of the proposal, **assigned here**, under the lock that no other recorder holds.
+        let seq: i64 = tx
             .query_row(
-                "SELECT 1 FROM revisions WHERE change_id = ?1 AND seq = ?2",
-                params![revision.change_id, revision.seq as i64],
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM revisions WHERE change_id = ?1",
+                params![revision.change_id],
                 |r| r.get(0),
             )
-            .optional()
             .map_err(backend)?;
-        if same_seq.is_some() {
-            return Err(StoreError::Duplicate(
-                "a change's revisions are numbered once",
-            ));
-        }
         tx.execute(
             "INSERT INTO revisions (revision_id, change_id, repo_id, seq, artifact_digest, artifact_bytes, declared_base, claim_ids, added_patch_ids, declared_patch_ids, claim_outcomes, submitter, author_key_ids, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-            params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), revision.seq as i64, revision.artifact_digest, revision.artifact_bytes as i64, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, revision.created_at as i64],
+            params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), seq, revision.artifact_digest, revision.artifact_bytes as i64, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, revision.created_at as i64],
         )
         .map_err(|e| map_insert(e, "a revision's identity and numbering are unique"))?;
         if self
@@ -731,14 +736,16 @@ impl ChangeStore for SqliteChangeStore {
                 "injected failure after the revision insert".to_owned(),
             ));
         }
-        tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1", params![intent_id, now as i64, revision.revision_id]).map_err(backend)?;
+        tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1 AND state = 'open'", params![intent_id, now as i64, revision.revision_id]).map_err(backend)?;
         tx.execute(
             "UPDATE changes SET updated_at = ?2 WHERE change_id = ?1",
             params![revision.change_id, now as i64],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(RecordOutcome::Recorded { seq: revision.seq })
+        Ok(RecordOutcome::Recorded {
+            seq: u32::try_from(seq).unwrap_or(u32::MAX),
+        })
     }
 
     fn repo_flags(&self, repo: &RepoId) -> Result<RepoFlags> {
@@ -788,7 +795,10 @@ impl ChangeStore for SqliteChangeStore {
     }
 
     fn usage(&self, repo: &RepoId, principal: &str, now: u64) -> Result<Usage> {
-        let conn = self.db.lock()?;
+        // **One snapshot**: the five reads are one read transaction, so a writer that moves an intent's bytes to a revision (in one transaction)
+        // is seen in all of them or in none (the quotas rest on it; RFC 016 Amendment 1 §2.2).
+        let mut conn = self.db.lock()?;
+        let conn = conn.transaction().map_err(backend)?;
         let owed_by: i64 = conn
             .query_row("SELECT COALESCE(SUM(artifact_bytes), 0) FROM intents WHERE repo_id = ?1 AND state = 'open' AND principal = ?2", params![repo.as_str(), principal], |r| r.get(0))
             .map_err(backend)?;
