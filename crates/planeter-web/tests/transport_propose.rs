@@ -4664,6 +4664,29 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
         Some(1),
         "{detail}"
     );
+    let leftover: Vec<&String> = after_refusal
+        .iter()
+        .filter(|p| !pending_before.contains(*p))
+        .collect();
+    assert_eq!(
+        leftover.len(),
+        1,
+        "one patch was accepted by the refused push"
+    );
+    assert!(
+        !detail.to_string().contains(leftover[0].as_str()),
+        "the page names no revision for the leftover patch"
+    );
+
+    // What a re-send of the refused artifact as a **new** proposal meets: its patches are pending already, so it adds nothing (the same as after
+    // recovery gave up an incomplete accept's intent). This is a finding of the review request (the pusher builds the artifact again).
+    let resent = propose_as(&w, "forge", "tok-alice", titled("Again"), &art).await;
+    assert_eq!(
+        (resent.status, resent.code().as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "no_new_content"),
+        "{}",
+        text(&resent)
+    );
 
     // **The same state as an incomplete accept's after its intent was given up** (the procedure of `docs/propose.md`): make that accept
     // (the run dies after the real accept: the repository is flagged and the intent stays open), and let recovery abandon its intent.
@@ -4700,7 +4723,8 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
     // After that run the repository is in the state the refusal left it in: no flag, no open intent, the accepted patch pending with no revision.
     assert!(!w.changes.repo_flags(&repo).unwrap().needs_recovery);
     assert!(w.changes.open_intents(&repo).unwrap().is_empty());
-    assert_eq!(pending(&w.forge).len(), after_refusal.len() + 1);
+    // (the proposal `other` itself took one patch in, and the accept that died took one more: two in all since the refusal)
+    assert_eq!(pending(&w.forge).len(), after_refusal.len() + 2);
     let plan2 = w.recovery.plan(&record).unwrap();
     assert_eq!(
         (
@@ -4721,6 +4745,30 @@ async fn a_proposal_closed_during_the_accept_refuses_the_push_and_leaves_what_an
         w.changes.revisions_of(&other).unwrap().len(),
         1,
         "the incomplete accept's patch is in no revision either"
+    );
+    // And the page of that proposal reads it the way the page of the refused one does: pending in the repository, named by no revision.
+    let detail2 = detail_of(&w, &other).await;
+    let leftover2: Vec<String> = pending(&w.forge)
+        .into_iter()
+        .filter(|p| !after_refusal.contains(p))
+        .collect();
+    assert_eq!(
+        leftover2.len(),
+        2,
+        "the proposal's own patch and the unrecorded one"
+    );
+    assert_eq!(
+        detail2["revisions"].as_array().map(Vec::len),
+        Some(1),
+        "{detail2}"
+    );
+    let named = leftover2
+        .iter()
+        .filter(|p| detail2.to_string().contains(p.as_str()))
+        .count();
+    assert_eq!(
+        named, 1,
+        "only the patch of the recorded revision is named; the leftover of the incomplete accept is not (as with the refused push)"
     );
 }
 
