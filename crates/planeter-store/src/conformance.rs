@@ -31,7 +31,7 @@ use crate::review::{
     CommentRecord, DecisionOutcome, DecisionRecord, ModerationOutcome, ReviewStore,
 };
 use crate::revision::RevisionStore;
-use crate::stage::{StageLimits, StageStore};
+use crate::stage::{Claim, Put, StageLimits, StageRecord, StageState, StageStore};
 use crate::store::{RepositoryStore, Reservation, StoreError};
 
 /// The stores of the suite, over one database (so that foreign keys hold across them).
@@ -1387,6 +1387,144 @@ pub fn racing_fills_of_one_repository_have_one_winner(world: &dyn World, race: R
     });
 }
 
+// ------------------------------------------------------------------------------------------------ D2b: stages
+
+/// A stage of `principal` holding `bytes`, for the suite.
+fn stage(id: &str, principal: &str, bytes: u64, expires_at: u64) -> StageRecord {
+    StageRecord {
+        stage_id: id.to_owned(),
+        principal: principal.to_owned(),
+        owner: Owner::User(principal.to_owned()),
+        name: "app".to_owned(),
+        visibility: Visibility::Private,
+        proposals: ProposalPolicy::default(),
+        archive_digest: "a".repeat(64),
+        archive_bytes: bytes,
+        created_at: 10,
+        expires_at,
+        state: StageState::Staged,
+        report: "{}".to_owned(),
+    }
+}
+
+/// **`put`, a principal's last place** (R-2). The principal holds one stage under a limit of two; racers put one each: **exactly one** is `Kept`,
+/// every other is `TooManyForPrincipal`, and the principal holds two.
+pub fn racing_puts_for_a_principals_last_place_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "put (a principal's last place)";
+    let limits = StageLimits {
+        per_principal: 2,
+        total_bytes: 1 << 40,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].stages
+                .put(stage("held", "alice", 1, 1000), limits)
+                .unwrap(),
+            Put::Kept,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            at(h, i)
+                .stages
+                .put(stage(&format!("s{i}"), "alice", 1, 1000), limits)
+        });
+        let kept = out.iter().filter(|r| matches!(r, Ok(Put::Kept))).count();
+        let full = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Put::TooManyForPrincipal { limit: 2 })))
+            .count();
+        let held = h[0].stages.all().unwrap().len();
+        if kept != 1 || full != out.len() - 1 || held != 2 {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Kept, every other TooManyForPrincipal, two stages held",
+                (&out, held),
+            );
+        }
+    });
+}
+
+/// **`put`, the last of the byte budget** (R-2). Stages hold 60 of 100 bytes; racers (each a principal of its own) put 40 bytes each: **exactly
+/// one** is `Kept`, every other is `BudgetExceeded`, and the stages hold 100.
+pub fn racing_puts_for_the_last_of_the_budget_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "put (the last of the byte budget)";
+    let limits = StageLimits {
+        per_principal: 100,
+        total_bytes: 100,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].stages
+                .put(stage("held", "zed", 60, 1000), limits)
+                .unwrap(),
+            Put::Kept,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            at(h, i)
+                .stages
+                .put(stage(&format!("s{i}"), &format!("p{i}"), 40, 1000), limits)
+        });
+        let kept = out.iter().filter(|r| matches!(r, Ok(Put::Kept))).count();
+        let over = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Put::BudgetExceeded { limit: 100 })))
+            .count();
+        let held: u64 = h[0]
+            .stages
+            .all()
+            .unwrap()
+            .iter()
+            .map(|r| r.archive_bytes)
+            .sum();
+        if kept != 1 || over != out.len() - 1 || held != 100 {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Kept, every other BudgetExceeded, the stages hold 100 bytes",
+                (&out, held),
+            );
+        }
+    });
+}
+
+/// **`claim`** (R-2). Racers claim one stage: **exactly one** gets `Claimed` (the record, now `confirming`), every other is `InUse`.
+pub fn racing_claims_of_one_stage_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "claim (one stage)";
+    let limits = StageLimits {
+        per_principal: 10,
+        total_bytes: 1 << 40,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].stages
+                .put(stage("s1", "alice", 1, 1000), limits)
+                .unwrap(),
+            Put::Kept,
+            "set-up"
+        );
+        let out = race_with(&race, |i| at(h, i).stages.claim("s1", "alice", 500));
+        let won = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Claim::Claimed(rec)) if rec.state == StageState::Confirming))
+            .count();
+        let in_use = out.iter().filter(|r| matches!(r, Ok(Claim::InUse))).count();
+        let stored = h[0].stages.get("s1").unwrap().map(|r| r.state);
+        if won != 1 || in_use != out.len() - 1 || stored != Some(StageState::Confirming) {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Claimed, every other InUse, the stage is confirming",
+                (&out, stored),
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1411,4 +1549,7 @@ pub fn run_all(world: &dyn World, way: Way) {
     racing_grants_leave_the_greatest_role(world, race);
     racing_bumps_are_told_different_values(world, race);
     racing_fills_of_one_repository_have_one_winner(world, race);
+    racing_puts_for_a_principals_last_place_have_one_winner(world, race);
+    racing_puts_for_the_last_of_the_budget_have_one_winner(world, race);
+    racing_claims_of_one_stage_have_one_winner(world, race);
 }

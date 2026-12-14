@@ -229,11 +229,16 @@ impl StageStore for SqliteStageStore {
         if record.expires_at <= now {
             return Ok(Claim::Expired);
         }
-        tx.execute(
-            "UPDATE repo_stages SET state = 'confirming' WHERE stage_id = ?1 AND state = 'staged'",
-            params![stage_id],
-        )
-        .map_err(backend)?;
+        // The row count is the answer (RFC 016 Amendment 1 R-2): a claim whose update changed no row did not claim, whatever it read.
+        let changed = tx
+            .execute(
+                "UPDATE repo_stages SET state = 'confirming' WHERE stage_id = ?1 AND state = 'staged'",
+                params![stage_id],
+            )
+            .map_err(backend)?;
+        if changed != 1 {
+            return Ok(Claim::InUse);
+        }
         tx.commit().map_err(backend)?;
         record.state = StageState::Confirming;
         Ok(Claim::Claimed(record))

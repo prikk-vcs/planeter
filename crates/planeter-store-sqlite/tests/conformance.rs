@@ -124,6 +124,9 @@ races!(
     racing_grants_leave_the_greatest_role,
     racing_bumps_are_told_different_values,
     racing_fills_of_one_repository_have_one_winner,
+    racing_puts_for_a_principals_last_place_have_one_winner,
+    racing_puts_for_the_last_of_the_budget_have_one_winner,
+    racing_claims_of_one_stage_have_one_winner,
 );
 
 /// These two always race on two handles (one handle would serialise the reader behind the writer), so they are run once.
