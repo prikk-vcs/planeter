@@ -84,8 +84,12 @@ impl KeyEventStore for SqliteKeyEventStore {
                 "an event of another repository".to_owned(),
             ));
         }
+        // **Immediate**: the look at the repository's rows and the writes are one step that holds the write lock from its start, so two fills,
+        // on any handle, take turns (a deferred transaction that read first could not be upgraded to a write and failed busy).
         let mut conn = self.db.lock()?;
-        let tx = conn.transaction().map_err(backend)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let any: i64 = tx
             .query_row(
                 "SELECT COUNT(*) FROM repo_key_events WHERE repo_id = ?1",
