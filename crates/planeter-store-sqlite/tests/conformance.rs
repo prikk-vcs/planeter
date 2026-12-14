@@ -26,6 +26,7 @@ struct Engine {
     base: PathBuf,
     made: AtomicUsize,
     live: Mutex<Vec<PathBuf>>,
+    template: Mutex<bool>,
 }
 
 impl Engine {
@@ -37,6 +38,7 @@ impl Engine {
             base,
             made: AtomicUsize::new(0),
             live: Mutex::new(Vec::new()),
+            template: Mutex::new(false),
         }
     }
 }
@@ -61,6 +63,16 @@ impl World for Engine {
             }
         }
         let path = dir.join("planeter.db");
+        // The schema is made once per world and copied: opening a database from nothing costs more than a round of racing.
+        let template = self.base.join("template.db");
+        {
+            let mut once = self.template.lock().unwrap();
+            if !*once {
+                drop(Stores::open(&template).expect("make the template database"));
+                *once = true;
+            }
+        }
+        std::fs::copy(&template, &path).expect("copy the template database");
         (0..connections)
             .map(|_| {
                 let s = Stores::open(&path).expect("open a handle on the fresh database");

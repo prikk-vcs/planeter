@@ -767,7 +767,15 @@ pub fn a_decision_is_never_recorded_after_the_close(world: &dyn World, race: Rac
     rounds(world, &race, |round, h| {
         open_proposal(&h[0], "c", "alice", 1);
         let closed = AtomicBool::new(false);
-        // (the close's answer, the first answer a decider got to a decision that began after the close had returned)
+        let decision = |i: usize, at: u64| DecisionRecord {
+            change_id: "c".to_owned(),
+            revision_seq: 1,
+            reviewer: format!("rev-{i}"),
+            verdict: "approve".to_owned(),
+            note: None,
+            created_at: at,
+        };
+        // (the close's answer, the answer of a decider's decision that began after the close had returned)
         let out = race_with(&race, |i| {
             let s = at(h, i);
             if i == 0 {
@@ -782,23 +790,16 @@ pub fn a_decision_is_never_recorded_after_the_close(world: &dyn World, race: Rac
                 closed.store(true, Ordering::SeqCst);
                 (Some(r), None)
             } else {
-                // Each decider decides again and again until one of its decisions began after the close returned.
-                for k in 0..200u64 {
-                    let began_after = closed.load(Ordering::SeqCst);
-                    let r = s.reviews.record_decision(&DecisionRecord {
-                        change_id: "c".to_owned(),
-                        revision_seq: 1,
-                        reviewer: format!("rev-{i}"),
-                        verdict: "approve".to_owned(),
-                        note: None,
-                        created_at: 100 + k,
-                    });
-                    if began_after {
-                        return (None, Some(r));
-                    }
-                    std::thread::yield_now();
+                // Each decider decides once as the close is on its way (the race of the window: either answer is right), waits without
+                // touching the database until the close has returned, and decides once more: that decision began after the close returned and
+                // must be refused. (Deciders that kept deciding would starve the close of the write lock, which is not what is tested.)
+                let _ = s.reviews.record_decision(&decision(i, 100));
+                let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while !closed.load(Ordering::SeqCst) {
+                    assert!(std::time::Instant::now() < end, "the close never returned");
+                    std::thread::sleep(std::time::Duration::from_micros(200));
                 }
-                (None, None)
+                (None, Some(s.reviews.record_decision(&decision(i, 101))))
             }
         });
         if !matches!(out[0].0, Some(Ok(LeaveOutcome::Left))) {
