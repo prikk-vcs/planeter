@@ -334,7 +334,7 @@ const READY: &str = "state = 'ready'";
 
 /// What [`SqliteRepositoryStore::place`] found.
 enum Placed {
-    Placed,
+    Done,
     IdTaken,
     NameTaken,
     AtLimit { owned: u64 },
@@ -410,14 +410,14 @@ impl SqliteRepositoryStore {
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(Placed::Placed)
+        Ok(Placed::Done)
     }
 }
 
 impl RepositoryStore for SqliteRepositoryStore {
     fn create(&self, record: RepositoryRecord) -> Result<()> {
         match self.place(record, "ready", None)? {
-            Placed::Placed => Ok(()),
+            Placed::Done => Ok(()),
             Placed::IdTaken => Err(StoreError::Conflict(Rule::RepositoryId)),
             Placed::NameTaken => Err(StoreError::Conflict(Rule::RepositoryName)),
             Placed::AtLimit { .. } => unreachable!("create has no limit"),
@@ -469,7 +469,7 @@ impl RepositoryStore for SqliteRepositoryStore {
 
     fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
         Ok(match self.place(record, "creating", owner_limit)? {
-            Placed::Placed => Reservation::Reserved,
+            Placed::Done => Reservation::Reserved,
             Placed::IdTaken => Reservation::IdTaken,
             Placed::NameTaken => Reservation::NameTaken,
             Placed::AtLimit { owned } => Reservation::OwnerAtLimit { owned },

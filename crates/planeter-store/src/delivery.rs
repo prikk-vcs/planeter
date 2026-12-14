@@ -230,6 +230,10 @@ impl From<StartRefusal> for Start {
 
 /// The answer of [`DeliveryStore::advance`]: **one flat enum**.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "an answer built once per call and matched at once, never kept in a collection; boxing the record would change every caller for no saving"
+)]
 pub enum Advance {
     /// This call moved the delivery: the record as it is now.
     Advanced(DeliveryRecord),
