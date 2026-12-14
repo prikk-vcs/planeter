@@ -2,6 +2,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::ints::{col_opt_u64, col_u32, col_u64, from_db, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::recovery::bounded;
 use planeter_store::store::Result;
@@ -52,10 +53,6 @@ impl SqliteRecoveries {
     }
 }
 
-fn u(v: i64) -> u64 {
-    u64::try_from(v).unwrap_or(0)
-}
-
 fn steps_of(conn: &rusqlite::Connection, id: &str) -> Result<Vec<RecoveryStep>> {
     let mut stmt = conn
         .prepare("SELECT seq, name, started_at, ended_at, outcome, detail FROM recovery_steps WHERE recovery_id = ?1 ORDER BY seq")
@@ -63,10 +60,10 @@ fn steps_of(conn: &rusqlite::Connection, id: &str) -> Result<Vec<RecoveryStep>> 
     let rows = stmt
         .query_map(params![id], |r| {
             Ok(RecoveryStep {
-                seq: u32::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
+                seq: col_u32(r, 0)?,
                 name: r.get(1)?,
-                started_at: u(r.get(2)?),
-                ended_at: r.get::<_, Option<i64>>(3)?.map(u),
+                started_at: col_u64(r, 2)?,
+                ended_at: col_opt_u64(r, 3)?,
                 outcome: r.get(4)?,
                 detail: r.get(5)?,
             })
@@ -84,8 +81,8 @@ fn run_from(
         recovery_id: row.0,
         repo_id: RepoId::new(row.1),
         actor: row.2,
-        started_at: u(row.3),
-        ended_at: row.4.map(u),
+        started_at: from_db(row.3)?,
+        ended_at: row.4.map(from_db).transpose()?,
         outcome: row.5,
         steps,
     })
@@ -100,7 +97,7 @@ impl RecoveryStore for SqliteRecoveries {
             .lock()?
             .execute(
                 "INSERT INTO recoveries (recovery_id, repo_id, actor, started_at) VALUES (?1,?2,?3,?4)",
-                params![id, repo.as_str(), actor, now as i64],
+                params![id, repo.as_str(), actor, to_db(now)?],
             )
             .map(drop)
             .map_err(|e| match e {
@@ -126,7 +123,7 @@ impl RecoveryStore for SqliteRecoveries {
         }
         conn.execute(
             "INSERT INTO recovery_steps (recovery_id, seq, name, started_at) VALUES (?1,?2,?3,?4)",
-            params![id, seq as i64, name, now as i64],
+            params![id, i64::from(seq), name, to_db(now)?],
         )
         .map(drop)
         .map_err(|e| match e {
@@ -145,7 +142,7 @@ impl RecoveryStore for SqliteRecoveries {
             .lock()?
             .execute(
                 "UPDATE recovery_steps SET ended_at = ?3, outcome = ?4, detail = ?5 WHERE recovery_id = ?1 AND seq = ?2",
-                params![id, seq as i64, now as i64, outcome, bounded(detail)],
+                params![id, i64::from(seq), to_db(now)?, outcome, bounded(detail)],
             )
             .map_err(backend)?;
         if n == 1 {
@@ -161,7 +158,7 @@ impl RecoveryStore for SqliteRecoveries {
             .lock()?
             .execute(
                 "UPDATE recoveries SET ended_at = ?2, outcome = ?3 WHERE recovery_id = ?1",
-                params![id, now as i64, outcome],
+                params![id, to_db(now)?, outcome],
             )
             .map_err(backend)?;
         if n == 1 {
@@ -199,7 +196,7 @@ impl RecoveryStore for SqliteRecoveries {
             .prepare(&format!("{SELECT_RUN} WHERE repo_id = ?1 ORDER BY started_at DESC, recovery_id DESC LIMIT ?2"))
             .map_err(backend)?;
         let rows: Vec<_> = stmt
-            .query_map(params![repo.as_str(), limit as i64], |r| {
+            .query_map(params![repo.as_str(), to_db(limit as u64)?], |r| {
                 Ok((
                     r.get(0)?,
                     r.get(1)?,

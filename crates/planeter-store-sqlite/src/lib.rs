@@ -11,6 +11,7 @@ mod auth;
 mod change;
 mod delivery;
 mod events;
+mod ints;
 mod key_events;
 mod lease;
 mod recovery;

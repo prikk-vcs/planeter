@@ -2,6 +2,7 @@
 
 use rusqlite::params;
 
+use crate::ints::{from_db, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::store::Result;
 use planeter_store::{KeyEvent, KeyEventStore, KeySource, RepoId, StoreError};
@@ -57,7 +58,7 @@ fn insert(conn: &rusqlite::Connection, e: &KeyEvent) -> Result<usize> {
             e.source.as_str(),
             e.detail,
             e.delivery_id,
-            i64::try_from(e.recorded_at).unwrap_or(i64::MAX),
+            to_db(e.recorded_at)?,
             i64::from(e.backfilled)
         ],
     )
@@ -132,7 +133,7 @@ impl KeyEventStore for SqliteKeyEventStore {
                 source: KeySource::parse(&source)?,
                 detail,
                 delivery_id,
-                recorded_at: u64::try_from(at).unwrap_or(0),
+                recorded_at: from_db(at)?,
                 backfilled: backfilled != 0,
             });
         }

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::ints::{from_db, to_db};
 use planeter_store::store::Result;
 use planeter_store::{
     MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
@@ -302,7 +303,7 @@ impl SqliteRepositoryStore {
             owner: owner_from(&owner_kind, owner)?,
             name,
             visibility: vis_from(&visibility)?,
-            created_at: u64::try_from(created_at).unwrap_or(0),
+            created_at: from_db(created_at)?,
             prikk_format_version: fmt,
             proposals: proposals_from(&proposals)?,
             path: PathBuf::from(path),
@@ -367,7 +368,7 @@ impl SqliteRepositoryStore {
                 handle,
                 record.name,
                 vis_str(record.visibility),
-                i64::try_from(record.created_at).unwrap_or(i64::MAX),
+                to_db(record.created_at)?,
                 record.prikk_format_version,
                 record.path.to_string_lossy().into_owned(),
                 record.proposals.as_str(),
@@ -568,7 +569,7 @@ impl RepositoryStore for SqliteRepositoryStore {
                 |r| r.get(0),
             )
             .map_err(backend)?;
-        Ok(u64::try_from(n).unwrap_or(0))
+        from_db(n)
     }
 }
 

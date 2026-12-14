@@ -2,6 +2,7 @@
 
 use rusqlite::params;
 
+use crate::ints::{col_u64, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::store::Result;
 use planeter_store::{HolderRecord, LeaseRecordStore, RepoId};
@@ -50,7 +51,7 @@ impl LeaseRecordStore for SqliteLeaseRecords {
                     h.class,
                     h.operation,
                     h.boot_id,
-                    i64::try_from(h.since_unix).unwrap_or(i64::MAX)
+                    to_db(h.since_unix)?
                 ],
             )
             .map_err(backend)?;
@@ -84,7 +85,7 @@ impl LeaseRecordStore for SqliteLeaseRecords {
                     class: r.get(2)?,
                     operation: r.get(3)?,
                     boot_id: r.get(4)?,
-                    since_unix: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                    since_unix: col_u64(r, 5)?,
                 })
             })
             .map_err(backend)?;

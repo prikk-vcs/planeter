@@ -2,6 +2,7 @@
 
 use rusqlite::params;
 
+use crate::ints::from_db;
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::store::Result;
 use planeter_store::{RepoId, RevisionStore};
@@ -41,7 +42,7 @@ impl RevisionStore for SqliteRevisions {
             .map_err(backend)?;
         let mut rows = stmt.query(params![repo_id.as_str()]).map_err(backend)?;
         match rows.next().map_err(backend)? {
-            Some(r) => Ok(u64::try_from(r.get::<_, i64>(0).map_err(backend)?).unwrap_or(0)),
+            Some(r) => Ok(from_db(r.get::<_, i64>(0).map_err(backend)?)?),
             None => Ok(0),
         }
     }
@@ -62,6 +63,6 @@ impl RevisionStore for SqliteRevisions {
                 |r| r.get(0),
             )
             .map_err(backend)?;
-        Ok(u64::try_from(n).unwrap_or(0))
+        from_db(n)
     }
 }

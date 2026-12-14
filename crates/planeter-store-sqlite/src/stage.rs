@@ -2,6 +2,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::ints::{from_db, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::stage::refusal;
 use planeter_store::store::Result;
@@ -109,9 +110,9 @@ fn decode(row: Row) -> Result<StageRecord> {
         proposals: ProposalPolicy::parse(&proposals)
             .map_err(|e| StoreError::Backend(e.to_string()))?,
         archive_digest: digest,
-        archive_bytes: u64::try_from(bytes).unwrap_or(0),
-        created_at: u64::try_from(created).unwrap_or(0),
-        expires_at: u64::try_from(expires).unwrap_or(0),
+        archive_bytes: from_db(bytes)?,
+        created_at: from_db(created)?,
+        expires_at: from_db(expires)?,
         state: StageState::parse(&state)?,
         report,
     })
@@ -181,9 +182,9 @@ impl StageStore for SqliteStageStore {
                 },
                 record.proposals.as_str(),
                 record.archive_digest,
-                i64::try_from(record.archive_bytes).unwrap_or(i64::MAX),
-                i64::try_from(record.created_at).unwrap_or(i64::MAX),
-                i64::try_from(record.expires_at).unwrap_or(i64::MAX),
+                to_db(record.archive_bytes)?,
+                to_db(record.created_at)?,
+                to_db(record.expires_at)?,
                 record.state.as_str(),
                 record.report,
             ],
@@ -261,7 +262,7 @@ impl StageStore for SqliteStageStore {
     }
 
     fn expired(&self, now: u64) -> Result<Vec<StageRecord>> {
-        let now = i64::try_from(now).unwrap_or(i64::MAX);
+        let now = to_db(now)?;
         self.query(
             &format!(
                 "SELECT {COLUMNS} FROM repo_stages WHERE state = 'staged' AND expires_at <= ?1 ORDER BY stage_id"

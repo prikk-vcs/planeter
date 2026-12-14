@@ -2,6 +2,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::ints::{from_db, from_db_u32, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::change::validate_leave;
 use planeter_store::store::Result;
@@ -126,9 +127,9 @@ fn change_from(r: ChangeRow) -> Result<ChangeRecord> {
         state: ChangeState::parse(&r.5)?,
         closed_reason: r.6,
         opened_by: r.7,
-        opened_at: u64::try_from(r.8).unwrap_or(0),
-        updated_at: u64::try_from(r.9).unwrap_or(0),
-        retain_until: r.10.map(|v| u64::try_from(v).unwrap_or(0)),
+        opened_at: from_db(r.8)?,
+        updated_at: from_db(r.9)?,
+        retain_until: r.10.map(from_db).transpose()?,
     })
 }
 
@@ -163,9 +164,9 @@ fn revision_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Result<RevisionRecor
             revision_id: r.get(0).map_err(backend)?,
             change_id: r.get(1).map_err(backend)?,
             repo_id: RepoId::new(r.get::<_, String>(2).map_err(backend)?),
-            seq: u32::try_from(r.get::<_, i64>(3).map_err(backend)?).unwrap_or(0),
+            seq: from_db_u32(r.get::<_, i64>(3).map_err(backend)?)?,
             artifact_digest: r.get(4).map_err(backend)?,
-            artifact_bytes: u64::try_from(r.get::<_, i64>(5).map_err(backend)?).unwrap_or(0),
+            artifact_bytes: from_db(r.get::<_, i64>(5).map_err(backend)?)?,
             declared_base: r.get(6).map_err(backend)?,
             claim_ids: unpack_ids(&claim_ids)?,
             added_patch_ids: unpack_ids(&added)?,
@@ -177,7 +178,7 @@ fn revision_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Result<RevisionRecor
             submitter: r.get(11).map_err(backend)?,
             author_key_ids: serde_json_lite::parse_strings(&keys)
                 .ok_or_else(|| StoreError::Invalid("author_key_ids".to_owned()))?,
-            created_at: u64::try_from(r.get::<_, i64>(13).map_err(backend)?).unwrap_or(0),
+            created_at: from_db(r.get::<_, i64>(13).map_err(backend)?)?,
         })
     })();
     Ok(rec)
@@ -362,15 +363,16 @@ fn intent_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Result<IntentRecord>> 
             artifact_digest: r.get(2).map_err(backend)?,
             pending_before: unpack_ids(&blob)?,
             principal: r.get(4).map_err(backend)?,
-            started_at: u64::try_from(r.get::<_, i64>(5).map_err(backend)?).unwrap_or(0),
-            attempts: u32::try_from(r.get::<_, i64>(6).map_err(backend)?).unwrap_or(0),
+            started_at: from_db(r.get::<_, i64>(5).map_err(backend)?)?,
+            attempts: from_db_u32(r.get::<_, i64>(6).map_err(backend)?)?,
             state: IntentState::parse(&state)?,
             completed_at: r
                 .get::<_, Option<i64>>(8)
                 .map_err(backend)?
-                .map(|v| u64::try_from(v).unwrap_or(0)),
+                .map(from_db)
+                .transpose()?,
             revision_id: r.get(9).map_err(backend)?,
-            artifact_bytes: u64::try_from(r.get::<_, i64>(10).map_err(backend)?).unwrap_or(0),
+            artifact_bytes: from_db(r.get::<_, i64>(10).map_err(backend)?)?,
         })
     })();
     Ok(rec)
@@ -384,7 +386,7 @@ impl ChangeStore for SqliteChangeStore {
             .lock()?
             .execute(
                 "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
+                params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, to_db(c.opened_at)?, to_db(c.updated_at)?, c.retain_until.map(to_db).transpose()?],
             )
             .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::ChangeId) } else { backend(e) })?;
         Ok(())
@@ -456,7 +458,7 @@ impl ChangeStore for SqliteChangeStore {
         }
         tx.execute(
             "UPDATE changes SET state = ?2, closed_reason = ?3, updated_at = ?4, retain_until = ?5 WHERE change_id = ?1 AND state = 'open'",
-            params![id, to.as_str(), (to == ChangeState::Closed).then(|| reason.unwrap_or_default().to_owned()), now as i64, retain_until.map(|v| v as i64)],
+            params![id, to.as_str(), (to == ChangeState::Closed).then(|| reason.unwrap_or_default().to_owned()), to_db(now)?, retain_until.map(to_db).transpose()?],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
@@ -472,7 +474,7 @@ impl ChangeStore for SqliteChangeStore {
                 |r| r.get(0),
             )
             .map_err(backend)?;
-        Ok(u64::try_from(n).unwrap_or(0))
+        from_db(n)
     }
 
     fn expired_revisions(
@@ -489,7 +491,7 @@ impl ChangeStore for SqliteChangeStore {
             .map_err(backend)?;
         let rows = stmt
             .query_map(
-                params![now as i64, limit as i64, after.unwrap_or("")],
+                params![to_db(now)?, to_db(limit as u64)?, after.unwrap_or("")],
                 revision_from,
             )
             .map_err(backend)?;
@@ -501,7 +503,7 @@ impl ChangeStore for SqliteChangeStore {
         let needed: i64 = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM revisions r JOIN changes c ON c.change_id = r.change_id WHERE r.artifact_digest = ?1 AND (c.state = 'open' OR c.retain_until IS NULL OR c.retain_until >= ?2)) OR EXISTS(SELECT 1 FROM intents WHERE artifact_digest = ?1 AND state = 'open')",
-                params![digest, now as i64],
+                params![digest, to_db(now)?],
                 |r| r.get(0),
             )
             .map_err(backend)?;
@@ -568,7 +570,7 @@ impl ChangeStore for SqliteChangeStore {
             None => {
                 tx.execute(
                     "INSERT INTO intents (intent_id, repo_id, artifact_digest, pending_before, principal, started_at, attempts, state, artifact_bytes) VALUES (?1,?2,?3,?4,?5,?6,1,'open',?7)",
-                    params![intent_id, repo.as_str(), digest, blob, principal, now as i64, artifact_bytes as i64],
+                    params![intent_id, repo.as_str(), digest, blob, principal, to_db(now)?, to_db(artifact_bytes)?],
                 )
                 .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::IntentId) } else { backend(e) })?;
                 intent_id.to_owned()
@@ -612,7 +614,7 @@ impl ChangeStore for SqliteChangeStore {
     fn abandon_intent(&self, id: &str, now: u64) -> Result<bool> {
         let conn = self.db.lock()?;
         let n = conn
-            .execute("UPDATE intents SET state = 'abandoned', completed_at = ?2 WHERE intent_id = ?1 AND state = 'open'", params![id, now as i64])
+            .execute("UPDATE intents SET state = 'abandoned', completed_at = ?2 WHERE intent_id = ?1 AND state = 'open'", params![id, to_db(now)?])
             .map_err(backend)?;
         Ok(n == 1)
     }
@@ -675,7 +677,7 @@ impl ChangeStore for SqliteChangeStore {
                 }
                 tx.execute(
                     "INSERT INTO changes (change_id, repo_id, title, description, target_ref, state, closed_reason, opened_by, opened_at, updated_at, retain_until) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                    params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, c.opened_at as i64, c.updated_at as i64, c.retain_until.map(|v| v as i64)],
+                    params![c.change_id, c.repo_id.as_str(), c.title, c.description, c.target_ref, c.state.as_str(), c.closed_reason, c.opened_by, to_db(c.opened_at)?, to_db(c.updated_at)?, c.retain_until.map(to_db).transpose()?],
                 )
                 .map_err(|e| if unique_violation(&e) { StoreError::Conflict(Rule::ChangeId) } else { backend(e) })?;
             }
@@ -725,7 +727,7 @@ impl ChangeStore for SqliteChangeStore {
             .map_err(|_| StoreError::Backend("a revision number does not fit".to_owned()))?;
         tx.execute(
             "INSERT INTO revisions (revision_id, change_id, repo_id, seq, artifact_digest, artifact_bytes, declared_base, claim_ids, added_patch_ids, declared_patch_ids, claim_outcomes, submitter, author_key_ids, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-            params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), seq, revision.artifact_digest, revision.artifact_bytes as i64, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, revision.created_at as i64],
+            params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), seq, revision.artifact_digest, to_db(revision.artifact_bytes)?, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, to_db(revision.created_at)?],
         )
         .map_err(|e| map_insert(e, Rule::RevisionIdentity))?;
         if self
@@ -738,13 +740,13 @@ impl ChangeStore for SqliteChangeStore {
             ));
         }
         // The row count is the answer: the intent was read as open under this lock, so one row changes; if none did, nothing is recorded.
-        let closed = tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1 AND state = 'open'", params![intent_id, now as i64, revision.revision_id]).map_err(backend)?;
+        let closed = tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1 AND state = 'open'", params![intent_id, to_db(now)?, revision.revision_id]).map_err(backend)?;
         if closed != 1 {
             return Ok(RecordOutcome::IntentNotOpen);
         }
         tx.execute(
             "UPDATE changes SET updated_at = ?2 WHERE change_id = ?1",
-            params![revision.change_id, now as i64],
+            params![revision.change_id, to_db(now)?],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
@@ -761,19 +763,20 @@ impl ChangeStore for SqliteChangeStore {
             )
             .optional()
             .map_err(backend)?;
-        Ok(
-            row.map_or_else(RepoFlags::default, |(n, reason, since)| RepoFlags {
-                needs_recovery: n == 1,
-                reason,
-                since: since.map(|v| u64::try_from(v).unwrap_or(0)),
-            }),
-        )
+        let Some((n, reason, since)) = row else {
+            return Ok(RepoFlags::default());
+        };
+        Ok(RepoFlags {
+            needs_recovery: n == 1,
+            reason,
+            since: since.map(from_db).transpose()?,
+        })
     }
 
     fn set_needs_recovery(&self, repo: &RepoId, reason: &str, now: u64) -> Result<()> {
         self.db
             .lock()?
-            .execute("INSERT INTO repo_flags (repo_id, needs_recovery, reason, since) VALUES (?1, 1, ?2, ?3) ON CONFLICT(repo_id) DO UPDATE SET needs_recovery = 1, reason = ?2, since = ?3", params![repo.as_str(), reason, now as i64])
+            .execute("INSERT INTO repo_flags (repo_id, needs_recovery, reason, since) VALUES (?1, 1, ?2, ?3) ON CONFLICT(repo_id) DO UPDATE SET needs_recovery = 1, reason = ?2, since = ?3", params![repo.as_str(), reason, to_db(now)?])
             .map_err(backend)?;
         Ok(())
     }
@@ -815,12 +818,12 @@ impl ChangeStore for SqliteChangeStore {
             .query_row("SELECT COALESCE(SUM(artifact_bytes), 0) FROM revisions WHERE repo_id = ?1 AND submitter = ?2", params![repo.as_str(), principal], |r| r.get(0))
             .map_err(backend)?;
         let retained: i64 = conn
-            .query_row("SELECT COALESCE(SUM(r.artifact_bytes), 0) FROM revisions r JOIN changes c ON c.change_id = r.change_id WHERE r.repo_id = ?1 AND (c.state = 'open' OR (c.retain_until IS NOT NULL AND c.retain_until >= ?2))", params![repo.as_str(), now as i64], |r| r.get(0))
+            .query_row("SELECT COALESCE(SUM(r.artifact_bytes), 0) FROM revisions r JOIN changes c ON c.change_id = r.change_id WHERE r.repo_id = ?1 AND (c.state = 'open' OR (c.retain_until IS NOT NULL AND c.retain_until >= ?2))", params![repo.as_str(), to_db(now)?], |r| r.get(0))
             .map_err(backend)?;
         Ok(Usage {
-            open_changes: u64::try_from(open_changes).unwrap_or(0),
-            accepted_bytes: u64::try_from(accepted.saturating_add(owed_by)).unwrap_or(0),
-            repo_retained_bytes: u64::try_from(retained.saturating_add(owed_all)).unwrap_or(0),
+            open_changes: from_db(open_changes)?,
+            accepted_bytes: from_db(accepted.saturating_add(owed_by))?,
+            repo_retained_bytes: from_db(retained.saturating_add(owed_all))?,
         })
     }
 

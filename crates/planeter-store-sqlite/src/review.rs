@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::ints::{col_opt_u32, col_opt_u64, col_u32, col_u64, from_db, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::review::check_comment;
 use planeter_store::review::check_decision;
@@ -130,25 +131,21 @@ const SELECT_COMMENT: &str = "SELECT comment_id, change_id, revision_seq, patch_
 fn comment_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<CommentRecord> {
     let hidden_by: Option<String> = r.get(11)?;
     let hidden_reason: Option<String> = r.get(12)?;
-    let hidden_at: Option<i64> = r.get(13)?;
+    let hidden_at: Option<u64> = col_opt_u64(r, 13)?;
     Ok(CommentRecord {
         comment_id: r.get(0)?,
         change_id: r.get(1)?,
-        revision_seq: r.get::<_, i64>(2)? as u32,
+        revision_seq: col_u32(r, 2)?,
         patch_id: r.get(3)?,
         path: r.get(4)?,
-        line_from: r.get::<_, Option<i64>>(5)?.map(|n| n as u32),
-        line_to: r.get::<_, Option<i64>>(6)?.map(|n| n as u32),
+        line_from: col_opt_u32(r, 5)?,
+        line_to: col_opt_u32(r, 6)?,
         parent: r.get(7)?,
         author: r.get(8)?,
         body: r.get(9)?,
-        created_at: r.get::<_, i64>(10)? as u64,
+        created_at: col_u64(r, 10)?,
         hidden: match (hidden_by, hidden_reason, hidden_at) {
-            (Some(by), Some(reason), Some(at)) => Some(HiddenRecord {
-                by,
-                reason,
-                at: at as u64,
-            }),
+            (Some(by), Some(reason), Some(at)) => Some(HiddenRecord { by, reason, at }),
             _ => None,
         },
     })
@@ -157,11 +154,11 @@ fn comment_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<CommentRecord> {
 fn decision_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<DecisionRecord> {
     Ok(DecisionRecord {
         change_id: r.get(0)?,
-        revision_seq: r.get::<_, i64>(1)? as u32,
+        revision_seq: col_u32(r, 1)?,
         reviewer: r.get(2)?,
         verdict: r.get(3)?,
         note: r.get(4)?,
-        created_at: r.get::<_, i64>(5)? as u64,
+        created_at: col_u64(r, 5)?,
     })
 }
 
@@ -202,7 +199,7 @@ impl ReviewStore for SqliteReviewStore {
                 c.parent,
                 c.author,
                 c.body,
-                c.created_at as i64
+                to_db(c.created_at)?
             ],
         )
         .map_err(|e| map_write(e, Rule::CommentId))?;
@@ -227,6 +224,10 @@ impl ReviewStore for SqliteReviewStore {
         limit: usize,
     ) -> Result<Vec<CommentRecord>> {
         let conn = self.db.lock()?;
+        // **Held, not changed (RFC 016 R-4, D2b T1.3 stop condition):** `t` is the time of a *cursor a person can send* (`?after=<time>.<id>`
+        // parses as a `u64`), and a time above `i64::MAX` wraps here to a negative bound, which today answers "from the first comment".
+        // Under the integer rule it would be refused, and **a value a person can send would be refused where it was wrapped before**:
+        // the handoff says to stop and say so, so this one cast stays as it was (see the review request).
         let (t, id) = after.map(|(t, id)| (t as i64, id)).unwrap_or((-1, ""));
         let mut stmt = conn
             .prepare(&format!(
@@ -234,7 +235,10 @@ impl ReviewStore for SqliteReviewStore {
             ))
             .map_err(backend)?;
         let rows = stmt
-            .query_map(params![change_id, t, id, limit as i64], comment_from)
+            .query_map(
+                params![change_id, t, id, to_db(limit as u64)?],
+                comment_from,
+            )
             .map_err(backend)?;
         rows.collect::<std::result::Result<_, _>>().map_err(backend)
     }
@@ -267,7 +271,7 @@ impl ReviewStore for SqliteReviewStore {
                 |r| r.get(0),
             )
             .map_err(backend)?;
-        Ok(n as u64)
+        from_db(n)
     }
 
     fn comment_times(&self, change_id: &str, author: &str, since: u64) -> Result<Vec<u64>> {
@@ -276,11 +280,9 @@ impl ReviewStore for SqliteReviewStore {
             .prepare("SELECT created_at FROM comments WHERE change_id = ?1 AND author = ?2 AND created_at > ?3")
             .map_err(backend)?;
         let rows = stmt
-            .query_map(params![change_id, author, since as i64], |r| {
-                r.get::<_, i64>(0)
-            })
+            .query_map(params![change_id, author, to_db(since)?], |r| col_u64(r, 0))
             .map_err(backend)?;
-        rows.map(|r| r.map(|n| n as u64).map_err(backend)).collect()
+        rows.map(|r| r.map_err(backend)).collect()
     }
 
     fn hide_comment(
@@ -312,7 +314,7 @@ impl ReviewStore for SqliteReviewStore {
         let changed = tx
             .execute(
                 "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1 AND hidden_by IS NULL",
-                params![id, by, reason, now as i64],
+                params![id, by, reason, to_db(now)?],
             )
             .map_err(|e| map_write(e, Rule::Comment))?;
         if changed != 1 {
@@ -320,7 +322,7 @@ impl ReviewStore for SqliteReviewStore {
         }
         tx.execute(
             "INSERT INTO comment_moderation (comment_id, action, by_user, reason, at) VALUES (?1, 'hide', ?2, ?3, ?4)",
-            params![id, by, reason, now as i64],
+            params![id, by, reason, to_db(now)?],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
@@ -356,7 +358,7 @@ impl ReviewStore for SqliteReviewStore {
         }
         tx.execute(
             "INSERT INTO comment_moderation (comment_id, action, by_user, reason, at) VALUES (?1, 'unhide', ?2, NULL, ?3)",
-            params![id, by, now as i64],
+            params![id, by, to_db(now)?],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
@@ -375,7 +377,7 @@ impl ReviewStore for SqliteReviewStore {
                     action: r.get(1)?,
                     by: r.get(2)?,
                     reason: r.get(3)?,
-                    at: r.get::<_, i64>(4)? as u64,
+                    at: col_u64(r, 4)?,
                 })
             })
             .map_err(backend)?;
@@ -422,7 +424,7 @@ impl ReviewStore for SqliteReviewStore {
             "INSERT INTO decision_history (change_id, revision_seq, reviewer, verdict, note, created_at, superseded_at)
              SELECT change_id, revision_seq, reviewer, verdict, note, created_at, ?4 FROM decisions
              WHERE change_id = ?1 AND revision_seq = ?2 AND reviewer = ?3",
-            params![d.change_id, i64::from(d.revision_seq), d.reviewer, d.created_at as i64],
+            params![d.change_id, i64::from(d.revision_seq), d.reviewer, to_db(d.created_at)?],
         )
         .map_err(|e| map_write(e, Rule::Decision))?;
         if self.fail_after_history.load(Ordering::Relaxed) {
@@ -442,7 +444,7 @@ impl ReviewStore for SqliteReviewStore {
                     d.reviewer,
                     d.verdict,
                     d.note,
-                    d.created_at as i64
+                    to_db(d.created_at)?
                 ],
             )
             .map_err(|e| map_write(e, Rule::Decision))?;
@@ -508,11 +510,11 @@ impl ReviewStore for SqliteReviewStore {
             )
             .map_err(backend)?;
         let rows = stmt
-            .query_map(params![change_id, reviewer, since as i64], |r| {
-                r.get::<_, i64>(0)
+            .query_map(params![change_id, reviewer, to_db(since)?], |r| {
+                col_u64(r, 0)
             })
             .map_err(backend)?;
-        rows.map(|r| r.map(|n| n as u64).map_err(backend)).collect()
+        rows.map(|r| r.map_err(backend)).collect()
     }
 
     fn inject_failure(&self, point: ReviewFailPoint, on: bool) {

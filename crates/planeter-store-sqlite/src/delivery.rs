@@ -2,6 +2,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
+use crate::ints::{from_db, to_db};
 use crate::sqlite::{SqliteDb, backend};
 use planeter_store::delivery::applied;
 use planeter_store::delivery::refusal;
@@ -104,15 +105,15 @@ fn decode(row: Row) -> Result<DeliveryRecord> {
         principal,
         state: DeliveryState::parse(&state)?,
         archive_digest: digest,
-        archive_bytes: u64::try_from(bytes).unwrap_or(0),
+        archive_bytes: from_db(bytes)?,
         stage_dir: dir,
         old_tip: old,
         new_tip: new,
         report_json: report,
         reason,
-        created_at: u64::try_from(created).unwrap_or(0),
-        updated_at: u64::try_from(updated).unwrap_or(0),
-        finished_at: finished.map(|f| u64::try_from(f).unwrap_or(0)),
+        created_at: from_db(created)?,
+        updated_at: from_db(updated)?,
+        finished_at: finished.map(from_db).transpose()?,
     })
 }
 
@@ -139,10 +140,6 @@ impl SqliteDeliveryStore {
         }
         Ok(out)
     }
-}
-
-fn i(v: u64) -> i64 {
-    i64::try_from(v).unwrap_or(i64::MAX)
 }
 
 impl DeliveryStore for SqliteDeliveryStore {
@@ -173,15 +170,15 @@ impl DeliveryStore for SqliteDeliveryStore {
                 record.principal,
                 record.state.as_str(),
                 record.archive_digest,
-                i(record.archive_bytes),
+                to_db(record.archive_bytes)?,
                 record.stage_dir,
                 record.old_tip,
                 record.new_tip,
                 record.report_json,
                 record.reason,
-                i(record.created_at),
-                i(record.updated_at),
-                record.finished_at.map(i),
+                to_db(record.created_at)?,
+                to_db(record.updated_at)?,
+                record.finished_at.map(to_db).transpose()?,
             ],
         )
         .map_err(backend)?;
@@ -205,7 +202,7 @@ impl DeliveryStore for SqliteDeliveryStore {
             .lock()?
             .execute(
                 "UPDATE deliveries SET archive_digest = ?2, archive_bytes = ?3 WHERE delivery_id = ?1 AND state = 'staged'",
-                params![delivery_id, digest, i(bytes)],
+                params![delivery_id, digest, to_db(bytes)?],
             )
             .map_err(backend)?;
         Ok(n == 1)
@@ -252,8 +249,8 @@ impl DeliveryStore for SqliteDeliveryStore {
                 next.new_tip,
                 next.report_json,
                 next.reason,
-                i(next.updated_at),
-                next.finished_at.map(i),
+                to_db(next.updated_at)?,
+                next.finished_at.map(to_db).transpose()?,
             ],
         )
         .map_err(backend)?;
