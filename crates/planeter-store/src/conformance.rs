@@ -22,7 +22,9 @@ use crate::change::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentState, LeaveOutcome, NewRevision,
     RecordOutcome, RevisionTarget,
 };
-use crate::delivery::{DeliveryRecord, DeliveryState, DeliveryStore, Start};
+use crate::delivery::{
+    Advance, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, Start,
+};
 use crate::key_events::{KeyEvent, KeyEventStore, KeySource};
 use crate::membership::{MembershipStore, Role, UserId};
 use crate::model::{Owner, ProposalPolicy, RepoId, RepositoryRecord, Visibility};
@@ -1590,6 +1592,125 @@ enum Side2 {
     Sweep(Result<bool, StoreError>),
 }
 
+/// A delivery of `principal` for `repo`, for the suite.
+fn delivery(id: &str, repo: &str, principal: &str, bytes: u64) -> DeliveryRecord {
+    DeliveryRecord {
+        delivery_id: id.to_owned(),
+        repo_id: RepoId::new(repo),
+        principal: principal.to_owned(),
+        state: DeliveryState::Staged,
+        archive_digest: String::new(),
+        archive_bytes: bytes,
+        stage_dir: id.to_owned(),
+        old_tip: None,
+        new_tip: None,
+        report_json: None,
+        reason: None,
+        created_at: 10,
+        updated_at: 10,
+        finished_at: None,
+    }
+}
+
+/// **`DeliveryStore::advance`** (R-2). Racers move one `staged` delivery to different states: **exactly one** is `Advanced`, every other is
+/// `Changed` naming the state it found, which is the state the winner left; and the stored state is the winner's.
+pub fn racing_advances_of_one_delivery_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "advance (one delivery)";
+    const TO: [DeliveryState; 4] = [
+        DeliveryState::Reported,
+        DeliveryState::Failed,
+        DeliveryState::Abandoned,
+        DeliveryState::Expired,
+    ];
+    let limits = StageLimits {
+        per_principal: 10,
+        total_bytes: 1 << 40,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].deliveries
+                .start(delivery("d1", "r1", "alice", 1), limits)
+                .unwrap(),
+            Start::Started,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            at(h, i).deliveries.advance(
+                "d1",
+                DeliveryState::Staged,
+                TO[i % TO.len()],
+                DeliveryUpdate::default(),
+                20,
+            )
+        });
+        let won: Vec<DeliveryState> = out
+            .iter()
+            .filter_map(|r| match r {
+                Ok(Advance::Advanced(rec)) => Some(rec.state),
+                _ => None,
+            })
+            .collect();
+        let stored = h[0].deliveries.get("d1").unwrap().map(|r| r.state);
+        let losers_ok = out.iter().all(|r| match r {
+            Ok(Advance::Advanced(_)) => true,
+            Ok(Advance::Changed { actual }) => Some(*actual) == stored,
+            _ => false,
+        });
+        if won.len() != 1 || stored != Some(won[0]) || !losers_ok {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Advanced, every other Changed naming the winner's state, the stored state is the winner's",
+                (&out, stored),
+            );
+        }
+    });
+}
+
+/// **`DeliveryStore::start`, a principal's last place** (R-2). The principal has one delivery in flight under a limit of two; racers start one each
+/// for repositories of their own: **exactly one** is `Started`, every other is `TooManyForPrincipal`.
+pub fn racing_starts_for_a_principals_last_place_have_one_winner(world: &dyn World, race: Race) {
+    const OP: &str = "start (a principal's last place)";
+    let limits = StageLimits {
+        per_principal: 2,
+        total_bytes: 1 << 40,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].deliveries
+                .start(delivery("held", "rh", "alice", 1), limits)
+                .unwrap(),
+            Start::Started,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            at(h, i).deliveries.start(
+                delivery(&format!("d{i}"), &format!("r{i}"), "alice", 1),
+                limits,
+            )
+        });
+        let started = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Start::Started)))
+            .count();
+        let full = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Start::TooManyForPrincipal { limit: 2 })))
+            .count();
+        let live = h[0].deliveries.non_final().unwrap().len();
+        if started != 1 || full != out.len() - 1 || live != 2 {
+            fail(
+                OP,
+                &race,
+                round,
+                "exactly one Started, every other TooManyForPrincipal, two in flight",
+                (&out, live),
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1618,4 +1739,6 @@ pub fn run_all(world: &dyn World, way: Way) {
     racing_puts_for_the_last_of_the_budget_have_one_winner(world, race);
     racing_claims_of_one_stage_have_one_winner(world, race);
     a_claim_and_a_sweep_at_the_edge_of_the_expiry_have_one_winner(world, race);
+    racing_advances_of_one_delivery_have_one_winner(world, race);
+    racing_starts_for_a_principals_last_place_have_one_winner(world, race);
 }

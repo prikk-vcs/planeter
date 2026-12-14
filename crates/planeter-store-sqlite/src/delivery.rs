@@ -239,21 +239,37 @@ impl DeliveryStore for SqliteDeliveryStore {
             return Ok(e.into());
         }
         let next = applied(row, to, update, now);
-        tx.execute(
-            "UPDATE deliveries SET state = ?2, old_tip = ?3, new_tip = ?4, report_json = ?5, reason = ?6, updated_at = ?7, finished_at = ?8 \
-             WHERE delivery_id = ?1",
-            params![
-                delivery_id,
-                next.state.as_str(),
-                next.old_tip,
-                next.new_tip,
-                next.report_json,
-                next.reason,
-                to_db(next.updated_at)?,
-                next.finished_at.map(to_db).transpose()?,
-            ],
-        )
-        .map_err(backend)?;
+        // `AND state = from` and the row count are the answer (RFC 016 Amendment 1 R-2): the update says whether it moved the row from the state
+        // the caller named, whatever was read before it.
+        let changed = tx
+            .execute(
+                "UPDATE deliveries SET state = ?2, old_tip = ?3, new_tip = ?4, report_json = ?5, reason = ?6, updated_at = ?7, finished_at = ?8 \
+                 WHERE delivery_id = ?1 AND state = ?9",
+                params![
+                    delivery_id,
+                    next.state.as_str(),
+                    next.old_tip,
+                    next.new_tip,
+                    next.report_json,
+                    next.reason,
+                    to_db(next.updated_at)?,
+                    next.finished_at.map(to_db).transpose()?,
+                    from.as_str(),
+                ],
+            )
+            .map_err(backend)?;
+        if changed != 1 {
+            let actual: String = tx
+                .query_row(
+                    "SELECT state FROM deliveries WHERE delivery_id = ?1",
+                    params![delivery_id],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            return Ok(Advance::Changed {
+                actual: DeliveryState::parse(&actual)?,
+            });
+        }
         tx.commit().map_err(backend)?;
         Ok(Advance::Advanced(next))
     }

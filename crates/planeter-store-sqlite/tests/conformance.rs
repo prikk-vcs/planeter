@@ -128,6 +128,8 @@ races!(
     racing_puts_for_the_last_of_the_budget_have_one_winner,
     racing_claims_of_one_stage_have_one_winner,
     a_claim_and_a_sweep_at_the_edge_of_the_expiry_have_one_winner,
+    racing_advances_of_one_delivery_have_one_winner,
+    racing_starts_for_a_principals_last_place_have_one_winner,
 );
 
 /// These two always race on two handles (one handle would serialise the reader behind the writer), so they are run once.
