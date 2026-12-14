@@ -332,13 +332,45 @@ const SELECT_REPO: &str = "SELECT repo_id, owner_kind, owner, name, visibility, 
 /// Only the `ready` rows: a `creating` repository is invisible to every read by id, name or owner.
 const READY: &str = "state = 'ready'";
 
+/// What [`SqliteRepositoryStore::place`] found.
+enum Placed {
+    Placed,
+    IdTaken,
+    NameTaken,
+    AtLimit { owned: u64 },
+}
+
 impl SqliteRepositoryStore {
-    /// Insert `record` in `state` (`ready` or `creating`); a taken id or `owner/name` (in either state) is a conflict.
-    fn insert(&self, record: RepositoryRecord, state: &str) -> Result<()> {
-        let conn = self.db.lock()?;
+    /// Insert `record` in `state` (`ready` or `creating`) **in one transaction that takes the write lock first** (RFC 016 Amendment 1 R-2): the
+    /// owner's limit (when there is one; counted as [`RepositoryStore::count_owned`] counts), a taken id and a taken `owner/name` (in either state)
+    /// are looked at, and the row is written, with no other writer between, on any handle. The checks are explicit so that the answer names what
+    /// is taken; a constraint failure of the insert itself (which no other writer can now cause) is read as the same answers.
+    fn place(
+        &self,
+        record: RepositoryRecord,
+        state: &str,
+        owner_limit: Option<u64>,
+    ) -> Result<Placed> {
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let (kind, handle) = owner_parts(&record.owner);
-        // Explicit conflict checks, so the message names what is taken (a bare constraint failure would not).
-        let by_id: Option<String> = conn
+        if let Some(limit) = owner_limit {
+            let n: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM repositories WHERE owner_kind = ?1 AND owner = ?2",
+                    params![kind, handle],
+                    |r| r.get(0),
+                )
+                .map_err(backend)?;
+            let owned = from_db(n)?;
+            if owned >= limit {
+                return Ok(Placed::AtLimit { owned });
+            }
+        }
+        // Explicit conflict checks, so the answer names what is taken (a bare constraint failure would not).
+        let by_id: Option<String> = tx
             .query_row(
                 "SELECT repo_id FROM repositories WHERE repo_id = ?1",
                 params![record.repo_id.as_str()],
@@ -347,9 +379,9 @@ impl SqliteRepositoryStore {
             .optional()
             .map_err(backend)?;
         if by_id.is_some() {
-            return Err(StoreError::Conflict(Rule::RepositoryId));
+            return Ok(Placed::IdTaken);
         }
-        let by_name: Option<String> = conn
+        let by_name: Option<String> = tx
             .query_row(
                 "SELECT repo_id FROM repositories WHERE owner_kind = ?1 AND owner = ?2 AND name = ?3",
                 params![kind, handle, record.name],
@@ -358,9 +390,9 @@ impl SqliteRepositoryStore {
             .optional()
             .map_err(backend)?;
         if by_name.is_some() {
-            return Err(StoreError::Conflict(Rule::RepositoryName));
+            return Ok(Placed::NameTaken);
         }
-        conn.execute(
+        tx.execute(
             "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, \
              prikk_format_version, path, proposals, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
@@ -377,13 +409,19 @@ impl SqliteRepositoryStore {
             ],
         )
         .map_err(backend)?;
-        Ok(())
+        tx.commit().map_err(backend)?;
+        Ok(Placed::Placed)
     }
 }
 
 impl RepositoryStore for SqliteRepositoryStore {
     fn create(&self, record: RepositoryRecord) -> Result<()> {
-        self.insert(record, "ready")
+        match self.place(record, "ready", None)? {
+            Placed::Placed => Ok(()),
+            Placed::IdTaken => Err(StoreError::Conflict(Rule::RepositoryId)),
+            Placed::NameTaken => Err(StoreError::Conflict(Rule::RepositoryName)),
+            Placed::AtLimit { .. } => unreachable!("create has no limit"),
+        }
     }
 
     fn get(&self, repo_id: &RepoId) -> Result<Option<RepositoryRecord>> {
@@ -512,18 +550,12 @@ impl RepositoryStore for SqliteRepositoryStore {
     }
 
     fn reserve(&self, record: RepositoryRecord, owner_limit: Option<u64>) -> Result<Reservation> {
-        if let Some(limit) = owner_limit {
-            let owned = self.count_owned(&record.owner)?;
-            if owned >= limit {
-                return Ok(Reservation::OwnerAtLimit { owned });
-            }
-        }
-        match self.insert(record, "creating") {
-            Ok(()) => Ok(Reservation::Reserved),
-            Err(StoreError::Conflict(Rule::RepositoryId)) => Ok(Reservation::IdTaken),
-            Err(StoreError::Conflict(Rule::RepositoryName)) => Ok(Reservation::NameTaken),
-            Err(e) => Err(e),
-        }
+        Ok(match self.place(record, "creating", owner_limit)? {
+            Placed::Placed => Reservation::Reserved,
+            Placed::IdTaken => Reservation::IdTaken,
+            Placed::NameTaken => Reservation::NameTaken,
+            Placed::AtLimit { owned } => Reservation::OwnerAtLimit { owned },
+        })
     }
 
     fn mark_ready(&self, repo_id: &RepoId, key_events: &[KeyEvent]) -> Result<()> {
@@ -531,21 +563,30 @@ impl RepositoryStore for SqliteRepositoryStore {
             .iter()
             .map(KeyEvent::checked)
             .collect::<Result<_>>()?;
-        {
-            let conn = self.db.lock()?;
-            let n = conn
-                .execute(
-                    "UPDATE repositories SET state = 'ready' WHERE repo_id = ?1 AND state = 'creating'",
-                    params![repo_id.as_str()],
-                )
-                .map_err(backend)?;
-            if n == 0 {
-                return Err(StoreError::NotFound);
-            }
+        if checked.iter().any(|e| &e.repo_id != repo_id) {
+            return Err(StoreError::Invalid(
+                "an event of another repository".to_owned(),
+            ));
+        }
+        // One transaction: the repository becomes ready and its first events are written, or neither (RFC 016 Amendment 1 R-2). The row count of
+        // the conditional update is the answer: a second call changes no row and writes no event.
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
+        let n = tx
+            .execute(
+                "UPDATE repositories SET state = 'ready' WHERE repo_id = ?1 AND state = 'creating'",
+                params![repo_id.as_str()],
+            )
+            .map_err(backend)?;
+        if n != 1 {
+            return Err(StoreError::NotFound);
         }
         for e in &checked {
-            insert_key_event(&*self.db.lock()?, e)?;
+            insert_key_event(&tx, e)?;
         }
+        tx.commit().map_err(backend)?;
         Ok(())
     }
 

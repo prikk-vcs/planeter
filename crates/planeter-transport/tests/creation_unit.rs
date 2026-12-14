@@ -128,6 +128,9 @@ struct Fix {
     repos: Arc<Repos>,
     members: Arc<Members>,
     stages: Arc<dyn planeter_store::StageStore>,
+    /// The key-event store **of the same database** as `repos` (the events of a creation are written by the step that makes the repository
+    /// ready, in that database).
+    key_events: Arc<dyn planeter_store::KeyEventStore>,
     hosting: Arc<HostingService>,
     svc: CreationService,
 }
@@ -254,6 +257,7 @@ fn fixture_with(name: &str, wrapper: Option<&str>, tweak: impl FnOnce(&mut Creat
         repos,
         members,
         stages,
+        key_events: stores.key_events.clone(),
         hosting,
         svc,
     }
@@ -1417,26 +1421,24 @@ fn a_report_over_the_output_cap_refuses_the_stage_and_removes_the_repository_who
 
 // ---------------------------------------------------------------------------------------------------- RFC 013 D-4: the record of where each key came from
 
-fn with_events(
-    fix: Fix,
-    store: Arc<dyn planeter_store::KeyEventStore>,
-) -> (Fix, Arc<planeter_transport::Metrics>) {
+fn with_events(fix: Fix) -> (Fix, Arc<planeter_transport::Metrics>) {
     let metrics = Arc::new(planeter_transport::Metrics::new());
-    let svc = fix.svc.with_key_events(store, metrics.clone());
+    let svc = fix
+        .svc
+        .with_key_events(fix.key_events.clone(), metrics.clone());
     (Fix { svc, ..fix }, metrics)
 }
 
 #[test]
 fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_none_for_a_key_left_out()
  {
-    let stores = Stores::open_in_memory().unwrap();
     need_prikk!();
     let (archive, keys) = two_key_archive(
         &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keyev-two"),
         "two",
     );
-    let store = stores.key_events.clone();
-    let (fix, metrics) = with_events(fixture("keyev-partial"), store.clone());
+    let (fix, metrics) = with_events(fixture("keyev-partial"));
+    let store = fix.key_events.clone();
     let s = stage(&fix, &archive, "app").unwrap();
     // adopt the first key, leave the second out
     let req = AdoptionRequest {
@@ -1471,8 +1473,8 @@ fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_no
     assert!(metrics.snapshot().key_events.is_empty(), "nothing failed");
 
     // Both typed: both recorded, and the order is the store's (same instant: by key id)
-    let store2 = stores.key_events.clone();
-    let (fix2, _) = with_events(fixture("keyev-both"), store2.clone());
+    let (fix2, _) = with_events(fixture("keyev-both"));
+    let store2 = fix2.key_events.clone();
     let s2 = stage(&fix2, &archive, "app").unwrap();
     // (the first one typed as a person pastes it: grouped, in capitals: the row still holds the key as prikk writes it)
     let pasted_both = AdoptionRequest {
@@ -1508,7 +1510,6 @@ fn a_created_repository_has_exactly_its_adopted_keys_recorded_as_creation_and_no
 /// was counted and the repository stayed; it could then be seen ready without its events.)
 #[test]
 fn the_events_of_a_creation_are_written_with_the_ready_step_or_not_at_all() {
-    let stores = Stores::open_in_memory().unwrap();
     need_prikk!();
     let (archive, keys) = simple_archive(
         &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keyev-fail"),
@@ -1516,8 +1517,8 @@ fn the_events_of_a_creation_are_written_with_the_ready_step_or_not_at_all() {
         4,
         0,
     );
-    let store = stores.key_events.clone();
-    let (fix, _metrics) = with_events(fixture("keyev-failing"), store.clone());
+    let (fix, _metrics) = with_events(fixture("keyev-failing"));
+    let store = fix.key_events.clone();
     let s = stage(&fix, &archive, "app").unwrap();
     fix.repos.fail_ready.store(true, Ordering::SeqCst);
     let failed = fix
