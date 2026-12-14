@@ -188,7 +188,12 @@ fn a_killed_accept_records_nothing_and_the_resumed_one_records_exactly_one_from_
         retain_until: None,
     };
     store
-        .record_revision(&resumed.intent_id, RevisionTarget::New(&change), &rev, 21)
+        .record_revision(
+            &resumed.intent_id,
+            RevisionTarget::New(&change),
+            &rev.as_new(),
+            21,
+        )
         .unwrap();
     assert_eq!(store.revisions_of("c1").unwrap().len(), 1);
     // 6. a repeat of the same artifact is the same revision; the intent is complete, so nothing derives from it

@@ -643,7 +643,7 @@ fn fabricate(s: &Site, like: &str, name: &str, patches: &[String]) -> String {
         .record_revision(
             &format!("i-{name}"),
             RevisionTarget::New(&change),
-            &rev,
+            &rev.as_new(),
             real_clock(),
         )
         .unwrap();

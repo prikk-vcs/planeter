@@ -22,8 +22,8 @@ pub mod store;
 
 pub use change::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentRecord, IntentState,
-    LeaveOutcome, RecordOutcome, RepoFlags, RevisionRecord, RevisionTarget, Usage, pack_ids,
-    unpack_ids,
+    LeaveOutcome, NewRevision, RecordOutcome, RepoFlags, RevisionRecord, RevisionTarget, Usage,
+    pack_ids, unpack_ids,
 };
 pub use delivery::{
     DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, StartRefusal, TransitionError,

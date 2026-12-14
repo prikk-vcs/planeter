@@ -93,7 +93,7 @@ fn record(
     r: &RevisionRecord,
     now: u64,
 ) -> u32 {
-    match s.record_revision(intent, target, r, now).unwrap() {
+    match s.record_revision(intent, target, &r.as_new(), now).unwrap() {
         RecordOutcome::Recorded { seq } => seq,
         other => panic!("the revision was not recorded: {other:?}"),
     }
@@ -401,7 +401,7 @@ fn an_identical_artifact_is_one_revision(s: &dyn ChangeStore) {
         .record_revision(
             "i-again",
             RevisionTarget::New(&change("c-again", "bob", 50)),
-            &revision("v-again", "c-again", 1, 1, 10, "bob"),
+            &revision("v-again", "c-again", 1, 1, 10, "bob").as_new(),
             51,
         )
         .unwrap_err();
@@ -606,7 +606,7 @@ fn completion_is_atomic_when_a_failure_follows_the_revision_insert(s: &dyn Chang
         .record_revision(
             "i-1",
             RevisionTarget::New(&change("c1", "alice", 10)),
-            &revision("v1", "c1", 1, 1, 10, "alice"),
+            &revision("v1", "c1", 1, 1, 10, "alice").as_new(),
             11,
         )
         .unwrap_err();
@@ -654,7 +654,7 @@ fn a_failed_completion_of_an_existing_change_leaves_it_untouched(s: &dyn ChangeS
         s.record_revision(
             "i-2",
             RevisionTarget::Existing,
-            &revision("v-2", &cid, 2, 2, 5, "alice"),
+            &revision("v-2", &cid, 2, 2, 5, "alice").as_new(),
             21
         )
         .is_err()
@@ -678,8 +678,13 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
     let ok = revision("v1", "c1", 1, 1, 10, "alice");
     // unknown intent
     assert_eq!(
-        s.record_revision("nope", RevisionTarget::New(&change("c1", "a", 1)), &ok, 11)
-            .unwrap(),
+        s.record_revision(
+            "nope",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &ok.as_new(),
+            11
+        )
+        .unwrap(),
         RecordOutcome::NotFound
     );
     // a revision of another artifact than the intent's
@@ -688,7 +693,7 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
         s.record_revision(
             "i-1",
             RevisionTarget::New(&change("c1", "a", 1)),
-            &other,
+            &other.as_new(),
             11
         ),
         Err(StoreError::Invalid(_))
@@ -700,7 +705,7 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
         s.record_revision(
             "i-1",
             RevisionTarget::New(&change("c1", "a", 1)),
-            &elsewhere,
+            &elsewhere.as_new(),
             11
         ),
         Err(StoreError::Invalid(_))
@@ -710,14 +715,14 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
         s.record_revision(
             "i-1",
             RevisionTarget::New(&change("c-other", "a", 1)),
-            &ok,
+            &ok.as_new(),
             11
         ),
         Err(StoreError::Invalid(_))
     ));
     // no change given and none exists
     assert_eq!(
-        s.record_revision("i-1", RevisionTarget::Existing, &ok, 11)
+        s.record_revision("i-1", RevisionTarget::Existing, &ok.as_new(), 11)
             .unwrap(),
         RecordOutcome::NotFound
     );
@@ -736,7 +741,7 @@ fn completion_refuses_what_does_not_belong_together(s: &dyn ChangeStore) {
     );
     let again = revision("v1b", "c1", 2, 1, 10, "alice");
     assert_eq!(
-        s.record_revision("i-1", RevisionTarget::Existing, &again, 13)
+        s.record_revision("i-1", RevisionTarget::Existing, &again.as_new(), 13)
             .unwrap(),
         RecordOutcome::IntentNotOpen
     );
@@ -777,19 +782,34 @@ fn malformed_ids_are_refused_and_nothing_is_written(s: &dyn ChangeStore) {
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.added_patch_ids.push("not-hex".to_owned());
     assert!(matches!(
-        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &r.as_new(),
+            2
+        ),
         Err(StoreError::Invalid(_))
     ));
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.declared_patch_ids = Some(vec!["x".repeat(64)]);
     assert!(matches!(
-        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &r.as_new(),
+            2
+        ),
         Err(StoreError::Invalid(_))
     ));
     let mut r = revision("v1", "c1", 1, 1, 1, "alice");
     r.claim_ids = vec!["Z".repeat(64)];
     assert!(matches!(
-        s.record_revision("i-1", RevisionTarget::New(&change("c1", "a", 1)), &r, 2),
+        s.record_revision(
+            "i-1",
+            RevisionTarget::New(&change("c1", "a", 1)),
+            &r.as_new(),
+            2
+        ),
         Err(StoreError::Invalid(_))
     ));
     assert_eq!(s.get_change("c1").unwrap(), None);

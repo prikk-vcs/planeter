@@ -143,6 +143,50 @@ pub struct RevisionRecord {
     pub created_at: u64,
 }
 
+/// A revision as it is **handed to the store** ([`ChangeStore::record_revision`]): a [`RevisionRecord`] **without its number**. The number is
+/// assigned by the record, under the store's lock (RFC 016 Amendment 1 §2.2), so a caller has none to give.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRevision {
+    pub revision_id: String,
+    pub change_id: String,
+    pub repo_id: RepoId,
+    pub artifact_digest: String,
+    pub artifact_bytes: u64,
+    /// The block id the submitter says it built against (D-3); `None` records `base: none`.
+    pub declared_base: Option<String>,
+    pub claim_ids: Vec<String>,
+    /// What this accept newly stored (pending-after minus the intent's pending-before).
+    pub added_patch_ids: Vec<String>,
+    /// The patch ids the submitter says its artifact contains; `None` for a push by plain prikk.
+    pub declared_patch_ids: Option<Vec<String>>,
+    pub claim_outcomes: Vec<ClaimOutcome>,
+    pub submitter: String,
+    pub author_key_ids: Vec<String>,
+    pub created_at: u64,
+}
+
+impl RevisionRecord {
+    /// This record as it is handed to the store: without its number (what a test that has a stored record to write again, or builds one with a
+    /// number in mind, uses).
+    pub fn as_new(&self) -> NewRevision {
+        NewRevision {
+            revision_id: self.revision_id.clone(),
+            change_id: self.change_id.clone(),
+            repo_id: self.repo_id.clone(),
+            artifact_digest: self.artifact_digest.clone(),
+            artifact_bytes: self.artifact_bytes,
+            declared_base: self.declared_base.clone(),
+            claim_ids: self.claim_ids.clone(),
+            added_patch_ids: self.added_patch_ids.clone(),
+            declared_patch_ids: self.declared_patch_ids.clone(),
+            claim_outcomes: self.claim_outcomes.clone(),
+            submitter: self.submitter.clone(),
+            author_key_ids: self.author_key_ids.clone(),
+            created_at: self.created_at,
+        }
+    }
+}
+
 /// A journal entry for one artifact being accepted (RFC 004 D-3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntentRecord {
@@ -342,12 +386,11 @@ pub trait ChangeStore: Send + Sync {
     /// changed, and repeating the call changes nothing**.
     fn abandon_intent(&self, intent_id: &str, now: u64) -> Result<bool>;
     /// **In one transaction**: the intent is open; the target proposal is **open** (a new one is inserted by this call); the revision gets
-    /// **the next number of its proposal, assigned here** (`revision.seq` is ignored on the way in and is what [`RecordOutcome::Recorded`]
+    /// **the next number of its proposal, assigned here** (a [`NewRevision`] has none; the number is what [`RecordOutcome::Recorded`]
     /// returns); the revision is written and the intent closes as `complete` with the revision's id. Of two pushes to one proposal at once, both
     /// are recorded, numbered 1 and 2 or 2 and 3 in the order the engine serialised them; of a push and a close, exactly one wins (a push
     /// after the close is [`RecordOutcome::ProposalNotOpen`] and writes nothing; a close that expected the revisions the push would
-    /// have added is [`LeaveOutcome::RevisionsChanged`]). The number the caller computed before the accept is for the quota and for nothing else
-    /// (RFC 016 Amendment 1 §2.2: IS-118 a, b).
+    /// have added is [`LeaveOutcome::RevisionsChanged`]). A caller has no number to give (RFC 016 Amendment 1 §2.2: IS-118 a, b).
     ///
     /// The intent's repository and digest and the revision's must agree and the revision must name the proposal ([`StoreError::Invalid`]
     /// otherwise); an artifact already recorded in the repository is [`StoreError::Duplicate`]. Any failure — a constraint, an invalid id, an armed
@@ -356,7 +399,7 @@ pub trait ChangeStore: Send + Sync {
         &self,
         intent_id: &str,
         target: RevisionTarget<'_>,
-        revision: &RevisionRecord,
+        revision: &NewRevision,
         now: u64,
     ) -> Result<RecordOutcome>;
 

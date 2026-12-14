@@ -274,7 +274,7 @@ impl Fixture {
             .unwrap();
         let first = (seq == 1).then_some(change);
         self.changes
-            .record_revision(&intent, RevisionTarget::from(first), &rev, T0)
+            .record_revision(&intent, RevisionTarget::from(first), &rev.as_new(), T0)
             .unwrap();
     }
     /// Store an artifact object under a digest of this test's choosing, by writing the file where the store keeps it.
@@ -791,7 +791,7 @@ fn a_file_two_revisions_name_stays_while_either_is_needed() {
         )
         .unwrap();
     f.changes
-        .record_revision("i-open", RevisionTarget::New(&change), &rev, T0)
+        .record_revision("i-open", RevisionTarget::New(&change), &rev.as_new(), T0)
         .unwrap();
     let r = f.svc.sweep();
     assert_eq!((r.removed, r.kept), (0, 1), "{r:?}");

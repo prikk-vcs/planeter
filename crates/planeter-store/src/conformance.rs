@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 
 use crate::change::{
-    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentState, LeaveOutcome, RecordOutcome,
-    RevisionRecord, RevisionTarget,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentState, LeaveOutcome, NewRevision,
+    RecordOutcome, RevisionTarget,
 };
 use crate::delivery::{DeliveryRecord, DeliveryState, DeliveryStore, StartRefusal};
 use crate::model::RepoId;
@@ -158,19 +158,11 @@ fn change(id: &str, by: &str) -> ChangeRecord {
 
 /// A revision of `change_id` for the artifact `digest`, as a caller that derived its number before the accept would send it (`seq` is ignored by
 /// `record_revision`).
-fn revision(
-    id: &str,
-    change_id: &str,
-    seq: u32,
-    digest: &str,
-    bytes: u64,
-    by: &str,
-) -> RevisionRecord {
-    RevisionRecord {
+fn revision(id: &str, change_id: &str, digest: &str, bytes: u64, by: &str) -> NewRevision {
+    NewRevision {
         revision_id: id.to_owned(),
         change_id: change_id.to_owned(),
         repo_id: repo(),
-        seq,
         artifact_digest: digest.to_owned(),
         artifact_bytes: bytes,
         declared_base: None,
@@ -199,7 +191,7 @@ fn open_proposal(s: &Stores, id: &str, by: &str, bytes: u64) {
         .record_revision(
             &intent,
             RevisionTarget::New(&change(id, by)),
-            &revision(&format!("v-{id}-1"), id, 1, &dig, bytes, by),
+            &revision(&format!("v-{id}-1"), id, &dig, bytes, by),
             11,
         )
         .expect("set-up: record");
@@ -299,7 +291,7 @@ pub fn a_push_and_a_close_that_expects_no_revision_have_one_winner(world: &dyn W
                 let r = s.changes.record_revision(
                     "i1",
                     RevisionTarget::Existing,
-                    &revision("v1", "c", 1, &digest(round, 1), 5, "alice"),
+                    &revision("v1", "c", &digest(round, 1), 5, "alice"),
                     20,
                 );
                 Side::Push(r)
@@ -461,14 +453,7 @@ pub fn pushes_to_one_proposal_are_all_recorded_and_numbered_once(world: &dyn Wor
             at(h, i).changes.record_revision(
                 &format!("i-{i}"),
                 RevisionTarget::Existing,
-                &revision(
-                    &format!("v-{i}"),
-                    "c",
-                    2,
-                    &digest(round, 10 + i),
-                    1,
-                    "alice",
-                ),
+                &revision(&format!("v-{i}"), "c", &digest(round, 10 + i), 1, "alice"),
                 20,
             )
         });
@@ -529,7 +514,7 @@ pub fn one_artifact_is_one_revision(world: &dyn World, race: Race) {
             at(h, i).changes.record_revision(
                 "i1",
                 RevisionTarget::Existing,
-                &revision(&format!("v-{i}"), "c", 1, &dig, 1, "alice"),
+                &revision(&format!("v-{i}"), "c", &dig, 1, "alice"),
                 20,
             )
         });
@@ -580,14 +565,7 @@ pub fn i4_revisions_are_numbered_once_each(world: &dyn World, race: Race) {
             at(h, i).changes.record_revision(
                 &format!("i-{i}"),
                 RevisionTarget::Existing,
-                &revision(
-                    &format!("v-{i}"),
-                    "c",
-                    2,
-                    &digest(round, 10 + i),
-                    1,
-                    "alice",
-                ),
+                &revision(&format!("v-{i}"), "c", &digest(round, 10 + i), 1, "alice"),
                 20,
             )
         });
@@ -646,7 +624,7 @@ pub fn an_intent_is_abandoned_once_and_a_record_races_it_safely(world: &dyn Worl
                 Side::Push(s.changes.record_revision(
                     "i1",
                     RevisionTarget::Existing,
-                    &revision("v1", "c", 1, &digest(round, 1), 1, "alice"),
+                    &revision("v1", "c", &digest(round, 1), 1, "alice"),
                     20,
                 ))
             } else {
@@ -723,7 +701,7 @@ pub fn usage_is_one_snapshot(world: &dyn World, race: Race) {
                 .record_revision(
                     &intent,
                     RevisionTarget::New(&change(&id, "alice")),
-                    &revision(&format!("v{k}"), &id, 1, &dig, B, "alice"),
+                    &revision(&format!("v{k}"), &id, &dig, B, "alice"),
                     11,
                 )
                 .unwrap();

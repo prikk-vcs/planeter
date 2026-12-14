@@ -66,7 +66,7 @@ fn add_revisions(changes: &SqliteChangeStore, id: &str, n: u32) {
             created_at: 1,
         };
         assert!(matches!(
-            changes.record_revision(&iid, RevisionTarget::Existing, &rev, 1).unwrap(),
+            changes.record_revision(&iid, RevisionTarget::Existing, &rev.as_new(), 1).unwrap(),
             RecordOutcome::Recorded { seq } if seq == k
         ));
     }

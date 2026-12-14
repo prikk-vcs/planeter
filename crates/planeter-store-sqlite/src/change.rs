@@ -7,8 +7,8 @@ use planeter_store::change::validate_leave;
 use planeter_store::store::Result;
 use planeter_store::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, FailPoint, IntentRecord, IntentState,
-    LeaveOutcome, RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget, StoreError,
-    Usage, pack_ids, unpack_ids,
+    LeaveOutcome, NewRevision, RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget,
+    StoreError, Usage, pack_ids, unpack_ids,
 };
 
 // ------------------------------------------------------------------------------------------------ SQLite
@@ -621,10 +621,10 @@ impl ChangeStore for SqliteChangeStore {
         &self,
         intent_id: &str,
         target: RevisionTarget<'_>,
-        revision: &RevisionRecord,
+        revision: &NewRevision,
         now: u64,
     ) -> Result<RecordOutcome> {
-        // Everything that can be refused without the database is refused first. (`revision.seq` is not read: the number is assigned below.)
+        // Everything that can be refused without the database is refused first. (A `NewRevision` has no number: it is assigned below.)
         let claim_ids = pack_ids(&revision.claim_ids)?;
         let added = pack_ids(&revision.added_patch_ids)?;
         let declared = revision
@@ -722,6 +722,9 @@ impl ChangeStore for SqliteChangeStore {
                 |r| r.get(0),
             )
             .map_err(backend)?;
+        // A number that does not fit is a fault of the store, never a saturated number (RFC 016 R-4); it is found before anything is written.
+        let assigned = u32::try_from(seq)
+            .map_err(|_| StoreError::Backend("a revision number does not fit".to_owned()))?;
         tx.execute(
             "INSERT INTO revisions (revision_id, change_id, repo_id, seq, artifact_digest, artifact_bytes, declared_base, claim_ids, added_patch_ids, declared_patch_ids, claim_outcomes, submitter, author_key_ids, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![revision.revision_id, revision.change_id, revision.repo_id.as_str(), seq, revision.artifact_digest, revision.artifact_bytes as i64, revision.declared_base, claim_ids, added, declared, outcomes, revision.submitter, keys, revision.created_at as i64],
@@ -736,16 +739,18 @@ impl ChangeStore for SqliteChangeStore {
                 "injected failure after the revision insert".to_owned(),
             ));
         }
-        tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1 AND state = 'open'", params![intent_id, now as i64, revision.revision_id]).map_err(backend)?;
+        // The row count is the answer: the intent was read as open under this lock, so one row changes; if none did, nothing is recorded.
+        let closed = tx.execute("UPDATE intents SET state = 'complete', completed_at = ?2, revision_id = ?3 WHERE intent_id = ?1 AND state = 'open'", params![intent_id, now as i64, revision.revision_id]).map_err(backend)?;
+        if closed != 1 {
+            return Ok(RecordOutcome::IntentNotOpen);
+        }
         tx.execute(
             "UPDATE changes SET updated_at = ?2 WHERE change_id = ?1",
             params![revision.change_id, now as i64],
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(RecordOutcome::Recorded {
-            seq: u32::try_from(seq).unwrap_or(u32::MAX),
-        })
+        Ok(RecordOutcome::Recorded { seq: assigned })
     }
 
     fn repo_flags(&self, repo: &RepoId) -> Result<RepoFlags> {

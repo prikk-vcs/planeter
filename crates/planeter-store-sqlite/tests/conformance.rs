@@ -15,8 +15,8 @@ use std::time::Duration;
 use planeter_store::conformance::{self, Race, Stores as SuiteStores, Way, World};
 use planeter_store::store::Result;
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, FailPoint, IntentRecord, LeaveOutcome, RecordOutcome,
-    RepoFlags, RepoId, RevisionRecord, RevisionTarget, Usage,
+    ChangeRecord, ChangeState, ChangeStore, FailPoint, IntentRecord, LeaveOutcome, NewRevision,
+    RecordOutcome, RepoFlags, RepoId, RevisionRecord, RevisionTarget, Usage,
 };
 use planeter_store_sqlite::Stores;
 
@@ -229,7 +229,7 @@ impl ChangeStore for TwoCalls {
         &self,
         intent_id: &str,
         target: RevisionTarget<'_>,
-        revision: &RevisionRecord,
+        revision: &NewRevision,
         now: u64,
     ) -> Result<RecordOutcome> {
         self.inner.record_revision(intent_id, target, revision, now)

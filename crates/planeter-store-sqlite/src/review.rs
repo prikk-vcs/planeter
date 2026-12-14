@@ -308,11 +308,16 @@ impl ReviewStore for SqliteReviewStore {
             Some(Some(_)) => return Ok(ModerationOutcome::AlreadyInThatState),
             Some(None) => {}
         }
-        tx.execute(
-            "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1 AND hidden_by IS NULL",
-            params![id, by, reason, now as i64],
-        )
-        .map_err(|e| map_write(e, "comment"))?;
+        // The row count is the answer (RFC 016 R-2): the log entry is written only when this call changed the row.
+        let changed = tx
+            .execute(
+                "UPDATE comments SET hidden_by = ?2, hidden_reason = ?3, hidden_at = ?4 WHERE comment_id = ?1 AND hidden_by IS NULL",
+                params![id, by, reason, now as i64],
+            )
+            .map_err(|e| map_write(e, "comment"))?;
+        if changed != 1 {
+            return Ok(ModerationOutcome::AlreadyInThatState);
+        }
         tx.execute(
             "INSERT INTO comment_moderation (comment_id, action, by_user, reason, at) VALUES (?1, 'hide', ?2, ?3, ?4)",
             params![id, by, reason, now as i64],
@@ -340,11 +345,15 @@ impl ReviewStore for SqliteReviewStore {
             Some(None) => return Ok(ModerationOutcome::AlreadyInThatState),
             Some(Some(_)) => {}
         }
-        tx.execute(
-            "UPDATE comments SET hidden_by = NULL, hidden_reason = NULL, hidden_at = NULL WHERE comment_id = ?1 AND hidden_by IS NOT NULL",
-            params![id],
-        )
-        .map_err(backend)?;
+        let changed = tx
+            .execute(
+                "UPDATE comments SET hidden_by = NULL, hidden_reason = NULL, hidden_at = NULL WHERE comment_id = ?1 AND hidden_by IS NOT NULL",
+                params![id],
+            )
+            .map_err(backend)?;
+        if changed != 1 {
+            return Ok(ModerationOutcome::AlreadyInThatState);
+        }
         tx.execute(
             "INSERT INTO comment_moderation (comment_id, action, by_user, reason, at) VALUES (?1, 'unhide', ?2, NULL, ?3)",
             params![id, by, now as i64],
@@ -407,7 +416,8 @@ impl ReviewStore for SqliteReviewStore {
         if has_revision.is_none() {
             return Ok(DecisionOutcome::NoSuchRevision);
         }
-        // The replaced decision, if any, goes to the history in the same transaction.
+        // The replaced decision, if any, goes to the history in the same transaction: the copy is a conditional `INSERT … SELECT` whose row
+        // count (0 or 1) is whether there was one to replace, and the decision itself is one row, written once (RFC 016 R-2).
         tx.execute(
             "INSERT INTO decision_history (change_id, revision_seq, reviewer, verdict, note, created_at, superseded_at)
              SELECT change_id, revision_seq, reviewer, verdict, note, created_at, ?4 FROM decisions
@@ -420,21 +430,25 @@ impl ReviewStore for SqliteReviewStore {
                 "injected failure after the history insert".to_owned(),
             ));
         }
-        tx.execute(
-            "INSERT INTO decisions (change_id, revision_seq, reviewer, verdict, note, created_at)
+        let written = tx
+            .execute(
+                "INSERT INTO decisions (change_id, revision_seq, reviewer, verdict, note, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (change_id, revision_seq, reviewer)
              DO UPDATE SET verdict = excluded.verdict, note = excluded.note, created_at = excluded.created_at",
-            params![
-                d.change_id,
-                i64::from(d.revision_seq),
-                d.reviewer,
-                d.verdict,
-                d.note,
-                d.created_at as i64
-            ],
-        )
-        .map_err(|e| map_write(e, "decision"))?;
+                params![
+                    d.change_id,
+                    i64::from(d.revision_seq),
+                    d.reviewer,
+                    d.verdict,
+                    d.note,
+                    d.created_at as i64
+                ],
+            )
+            .map_err(|e| map_write(e, "decision"))?;
+        if written != 1 {
+            return Err(StoreError::Backend("a decision was not written".to_owned()));
+        }
         tx.commit().map_err(backend)?;
         Ok(DecisionOutcome::Recorded)
     }

@@ -3413,7 +3413,12 @@ async fn a_patch_that_is_merely_absent_from_pending_is_not_landed() {
         )
         .unwrap();
     w.changes
-        .record_revision("i-neg", RevisionTarget::New(&change), &revision, now())
+        .record_revision(
+            "i-neg",
+            RevisionTarget::New(&change),
+            &revision.as_new(),
+            now(),
+        )
         .unwrap();
     assert!(pending(&w.forge).is_empty());
 

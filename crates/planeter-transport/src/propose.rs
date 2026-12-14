@@ -35,8 +35,8 @@ use planeter_core::{CallLimits, HostingService, LeaseClass, LeaseError, LeaseMan
 use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
 use planeter_prikk::{PrikkError, PrikkRepo};
 use planeter_store::{
-    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, RecordOutcome, RepoId,
-    RepositoryRecord, RevisionRecord, RevisionTarget, StoreError as RecordError,
+    ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentRecord, NewRevision, RecordOutcome,
+    RepoId, RepositoryRecord, RevisionRecord, RevisionTarget, StoreError as RecordError,
 };
 
 use crate::artifacts::{AcceptDir, ArtifactStore, Digest, StoreError, UploadWriter};
@@ -401,8 +401,6 @@ impl ProposeError {
 pub struct Plan {
     /// The proposal this push adds a revision to; `None` when it opens one.
     pub existing: Option<ChangeRecord>,
-    /// The number of the revision this push would be (1 for a new proposal).
-    pub next_seq: u32,
     /// A quota refusal that is held back until the artifact's digest is known: a repeat of an artifact that is
     /// already recorded is answered with its revision, whatever the quotas now say.
     deferred_quota: Option<QuotaRefusal>,
@@ -711,10 +709,8 @@ impl ProposeService {
         {
             return Err(ProposeError::BaseUnknown);
         }
-        let next_seq = u32::try_from(revisions + 1).unwrap_or(u32::MAX);
         Ok(Plan {
             existing,
-            next_seq,
             deferred_quota,
             usage,
             request,
@@ -1051,9 +1047,6 @@ impl ProposeService {
                 )
             }
         };
-        // The number the caller computed before the accept is the quota's (`Plan::next_seq`); the store gives the revision **its own**, the
-        // next one of the proposal at the moment of the record (RFC 016 Amendment 1 §2.2): this value is ignored by `record_revision`.
-        let seq = plan.next_seq;
         let mut key_ids: Vec<String> = Vec::new();
         for line in &report.claim_lines {
             for k in &line.key_ids {
@@ -1071,11 +1064,10 @@ impl ProposeService {
             })
             .collect();
         let declared_ids = derived.declared.clone().into_stored();
-        let revision = RevisionRecord {
+        let revision = NewRevision {
             revision_id: new_id('v'),
             change_id: change_id.clone(),
             repo_id: repo.clone(),
-            seq,
             artifact_digest: record_key.clone(),
             artifact_bytes: up.size,
             declared_base: meta.base.clone(),
@@ -1105,11 +1097,17 @@ impl ProposeService {
             // abandoned** (it would owe its bytes for ever), **the artifact is kept** under the ordinary retention (it was kept above), **no recovery
             // flag is set** (the repository is whole), and the pusher is told what the early check says.
             Ok(RecordOutcome::ProposalNotOpen(state)) => {
-                let _ = self
+                // Said in the line: a failed abandon leaves the intent open, and an open intent owes its bytes until a re-send closes it.
+                let abandoned = match self
                     .changes
-                    .abandon_intent(&intent.intent_id, (self.now_unix)());
+                    .abandon_intent(&intent.intent_id, (self.now_unix)())
+                {
+                    Ok(true) => "intent abandoned".to_owned(),
+                    Ok(false) => "intent was not open".to_owned(),
+                    Err(e) => format!("intent NOT abandoned ({e}); it stays open until a re-send"),
+                };
                 eprintln!(
-                    "planeter: propose: the proposal left `open` ({}) while the accept ran repo={} intent={} proposal={}",
+                    "planeter: propose: the proposal left `open` ({}) while the accept ran repo={} intent={} proposal={}: {abandoned}",
                     state.as_str(),
                     repo.as_str(),
                     intent.intent_id,

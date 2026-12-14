@@ -284,7 +284,7 @@ impl World {
             )
             .unwrap();
         self.changes
-            .record_revision(&intent, RevisionTarget::from(new), &rev, now())
+            .record_revision(&intent, RevisionTarget::from(new), &rev.as_new(), now())
             .unwrap();
     }
 

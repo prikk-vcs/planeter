@@ -1332,7 +1332,12 @@ async fn a_revision_with_two_heads_is_not_one_change_and_the_refusal_is_remember
         )
         .unwrap();
     w.changes
-        .record_revision("i-two-heads", RevisionTarget::New(&change), &two, now())
+        .record_revision(
+            "i-two-heads",
+            RevisionTarget::New(&change),
+            &two.as_new(),
+            now(),
+        )
         .unwrap();
     let r = list(&w, "c-two-heads").await;
     assert_eq!(
@@ -2237,7 +2242,12 @@ async fn every_reason_the_view_is_unavailable_is_a_plain_page_with_the_engines_s
         )
         .unwrap();
     w.changes
-        .record_revision("i-two-heads", RevisionTarget::New(&change), &two, now())
+        .record_revision(
+            "i-two-heads",
+            RevisionTarget::New(&change),
+            &two.as_new(),
+            now(),
+        )
         .unwrap();
     let uri = "/alice/forge/proposals/c-two-heads/revisions/1/changes";
     let (en, ja) = (
