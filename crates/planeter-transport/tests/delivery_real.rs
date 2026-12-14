@@ -311,7 +311,7 @@ fn a_second_delivery_is_busy_while_one_is_in_flight_and_the_engine_takes_the_use
         &planeter_store::RepositoryRecord,
         &str,
         // …and, for a person's act, the authorization asked again under the lease (RFC 016 Amendment 1 R-3)
-        &dyn Fn() -> Result<(), planeter_transport::Denied>,
+        planeter_transport::Recheck<'_>,
     ) -> Result<planeter_transport::Installed, DeliveryError> = DeliveryService::confirm;
     let (id, report) = deliver(&s, &fx.d1).unwrap();
     assert!(report.is_acceptable());

@@ -31,7 +31,7 @@ use planeter_store::{
     ProposalPolicy, RecoveryStore, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
     Subject, UserId, Visibility,
 };
-use planeter_store_sqlite::{SqliteMembershipStore, Stores};
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ExportConfig, ExportService, Metrics, ProcessInfo, ProcessTable, RecoveryConfig,
     RecoveryOutcome, RecoveryService, Spool,
@@ -213,7 +213,7 @@ struct W {
     export: Arc<ExportService>,
     store: Arc<dyn planeter_store::RepositoryStore>,
     /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
-    grants: SqliteMembershipStore,
+    stores: Stores,
     /// The stand-in that holds a lease at the moment the test chooses.
     gate: Arc<lease_gate::LeaseGate>,
 }
@@ -392,7 +392,7 @@ fn world(name: &str, o: Opts) -> W {
         records,
         export,
         store,
-        grants: stores.membership_setup(),
+        stores,
         gate,
     }
 }
@@ -2582,7 +2582,10 @@ async fn a_run_whose_administrator_is_revoked_while_it_waits_for_the_lease_is_re
     let erin = || Subject::User(UserId::new("erin"));
 
     // The door's answer to an administrator whose grant was revoked **before** the request (unchanged).
-    w.grants.revoke_repo_role(erin(), repo_id()).unwrap();
+    w.stores
+        .membership_setup()
+        .revoke_repo_role(erin(), repo_id())
+        .unwrap();
     let (status, v) = erin_runs(&w).await;
     let at_the_door = (status, v["code"].as_str().map(str::to_owned));
     assert_eq!(
@@ -2591,7 +2594,8 @@ async fn a_run_whose_administrator_is_revoked_while_it_waits_for_the_lease_is_re
         "{v}"
     );
     assert!(w.recoveries.recent(&repo_id(), 5).unwrap().is_empty());
-    w.grants
+    w.stores
+        .membership_setup()
         .grant_repo_role(erin(), repo_id(), Role::Admin)
         .unwrap();
 
@@ -2604,7 +2608,10 @@ async fn a_run_whose_administrator_is_revoked_while_it_waits_for_the_lease_is_re
             w.gate.reached()
         })
         .await;
-        w.grants.revoke_repo_role(erin(), repo_id()).unwrap();
+        w.stores
+            .membership_setup()
+            .revoke_repo_role(erin(), repo_id())
+            .unwrap();
         w.gate.release();
     };
     let ((status, v), ()) = tokio::join!(request, revoke);
@@ -2633,7 +2640,8 @@ async fn a_run_whose_administrator_is_revoked_while_it_waits_for_the_lease_is_re
     );
 
     // The control: the grant kept, the run held under the lease and let go: it recovers, as always.
-    w.grants
+    w.stores
+        .membership_setup()
         .grant_repo_role(erin(), repo_id(), Role::Admin)
         .unwrap();
     w.gate.arm("recovery");

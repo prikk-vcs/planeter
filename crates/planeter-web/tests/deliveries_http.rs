@@ -34,7 +34,7 @@ use planeter_store::{
     MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, Role, Subject, UserId,
     Visibility,
 };
-use planeter_store_sqlite::{SqliteMembershipStore, Stores};
+use planeter_store_sqlite::Stores;
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 use world::*;
 
@@ -63,7 +63,7 @@ struct Site {
     svc: Services,
     state: AppState,
     /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
-    grants: SqliteMembershipStore,
+    stores: Stores,
 }
 
 fn site(name: &str, hook: Option<Hook>) -> Site {
@@ -206,7 +206,7 @@ fn site_adopting(
         router: router(state.clone()),
         svc,
         state,
-        grants: mem.membership_setup(),
+        stores: mem,
     }
 }
 
@@ -932,7 +932,10 @@ async fn a_confirmation_whose_grant_is_revoked_while_it_waits_for_the_lease_is_r
     let tip = s.svc.live_tip();
 
     // The door's answer to a deliverer whose grant was revoked **before** the request (unchanged).
-    s.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+    s.stores
+        .membership_setup()
+        .revoke_repo_role(dave(), repo.clone())
+        .unwrap();
     let at_the_door = confirm(&s, "tok-dave", &id).await;
     assert_eq!(
         code(&at_the_door),
@@ -941,7 +944,8 @@ async fn a_confirmation_whose_grant_is_revoked_while_it_waits_for_the_lease_is_r
         at_the_door.text()
     );
     let at_the_door = code(&at_the_door);
-    s.grants
+    s.stores
+        .membership_setup()
         .grant_repo_role(dave(), repo.clone(), Role::Maintain)
         .unwrap();
     assert_eq!(s.svc.live_tip(), tip);
@@ -954,7 +958,10 @@ async fn a_confirmation_whose_grant_is_revoked_while_it_waits_for_the_lease_is_r
             s.svc.gate.reached()
         })
         .await;
-        s.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+        s.stores
+            .membership_setup()
+            .revoke_repo_role(dave(), repo.clone())
+            .unwrap();
         s.svc.gate.release();
     };
     let (refused, ()) = tokio::join!(request, revoke);
@@ -973,7 +980,8 @@ async fn a_confirmation_whose_grant_is_revoked_while_it_waits_for_the_lease_is_r
     );
 
     // The control: the grant kept, the confirmation held under the lease and let go: carried out.
-    s.grants
+    s.stores
+        .membership_setup()
         .grant_repo_role(dave(), repo.clone(), Role::Maintain)
         .unwrap();
     s.svc.gate.arm("delivery install");

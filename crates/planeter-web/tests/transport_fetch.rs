@@ -33,7 +33,7 @@ use planeter_store::{
     MembershipStore, Owner, RepoId, RepositoryRecord, RepositoryStore, RevisionStore, Role,
     Subject, UserId, Visibility,
 };
-use planeter_store_sqlite::{SqliteMembershipStore, Stores};
+use planeter_store_sqlite::Stores;
 use planeter_transport::{ExportConfig, ExportService, Kind, Metrics, Spool};
 use planeter_web::{AppState, ContentOrigin, RateLimiter, TransportRuntime, router};
 
@@ -122,7 +122,7 @@ struct Fx {
     metrics: Arc<Metrics>,
     store: Arc<dyn planeter_store::RepositoryStore>,
     /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
-    grants: SqliteMembershipStore,
+    stores: Stores,
     /// The stand-in that holds a lease at the moment the test chooses.
     gate: Arc<lease_gate::LeaseGate>,
 }
@@ -328,7 +328,7 @@ fn fixture(name: &str, o: Opts) -> Fx {
         open_path,
         metrics,
         store,
-        grants: stores.membership_setup(),
+        stores,
         gate,
     }
 }
@@ -2497,11 +2497,15 @@ async fn an_export_whose_grant_is_revoked_while_it_waits_for_the_lease_makes_not
     let grant = || Subject::User(UserId::new("bob"));
 
     // The door's answer to a reader whose grant was revoked **before** the request (unchanged).
-    fx.grants.revoke_repo_role(grant(), app.clone()).unwrap();
+    fx.stores
+        .membership_setup()
+        .revoke_repo_role(grant(), app.clone())
+        .unwrap();
     let at_the_door = call(&fx.router, APP_ARCHIVE, &bob).await;
     assert_eq!(at_the_door.status, StatusCode::NOT_FOUND);
     let at_the_door = (at_the_door.status, at_the_door.code());
-    fx.grants
+    fx.stores
+        .membership_setup()
         .grant_repo_role(grant(), app.clone(), Role::Read)
         .unwrap();
     assert!(
@@ -2519,7 +2523,10 @@ async fn an_export_whose_grant_is_revoked_while_it_waits_for_the_lease_makes_not
             fx.gate.reached()
         })
         .await;
-        fx.grants.revoke_repo_role(grant(), app.clone()).unwrap();
+        fx.stores
+            .membership_setup()
+            .revoke_repo_role(grant(), app.clone())
+            .unwrap();
         fx.gate.release();
     };
     let (refused, ()) = tokio::join!(request, revoke);
@@ -2548,7 +2555,8 @@ async fn an_export_whose_grant_is_revoked_while_it_waits_for_the_lease_makes_not
     );
 
     // The control: the grant kept, the request held under the lease and let go: the archive is made and served.
-    fx.grants
+    fx.stores
+        .membership_setup()
         .grant_repo_role(grant(), app.clone(), Role::Read)
         .unwrap();
     fx.gate.arm("archive export");

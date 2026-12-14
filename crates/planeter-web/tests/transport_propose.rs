@@ -33,7 +33,7 @@ use planeter_store::{
     RepositoryRecord, RepositoryStore, RevisionStore, RevisionTarget, Role, Subject, UserId,
     Visibility,
 };
-use planeter_store_sqlite::{SqliteMembershipStore, Stores};
+use planeter_store_sqlite::Stores;
 use planeter_transport::{
     ArtifactStore, ExportConfig, ExportService, Metrics, ProposalConfig, ProposalService,
     ProposeConfig, ProposeService, RecoveryConfig, RecoveryService, Spool,
@@ -361,7 +361,7 @@ struct World {
     recoveries: Arc<dyn planeter_store::RecoveryStore>,
     artifacts: Arc<ArtifactStore>,
     /// The grants of the world, to revoke one through the real store (RFC 016 Amendment 1 R-3).
-    grants: SqliteMembershipStore,
+    stores: Stores,
     /// The stand-in that holds a lease at the moment the test chooses.
     gate: Arc<lease_gate::LeaseGate>,
 }
@@ -588,7 +588,7 @@ fn world(name: &str, o: Opts) -> World {
         recovery,
         recoveries,
         artifacts,
-        grants: stores.membership_setup(),
+        stores,
         gate,
     }
 }
@@ -4844,7 +4844,10 @@ async fn a_push_whose_grant_is_revoked_while_it_waits_for_the_lease_is_refused_a
     let dave = || Subject::User(UserId::new("dave"));
 
     // The door's answer to a person whose grant was revoked **before** the request (unchanged: refused at the door).
-    w.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+    w.stores
+        .membership_setup()
+        .revoke_repo_role(dave(), repo.clone())
+        .unwrap();
     let at_the_door = propose_as(&w, "forge", "tok-dave", titled("x"), &art).await;
     assert!(
         pending(&w.forge).is_empty() && w.changes.open_intents(&repo).unwrap().is_empty(),
@@ -4856,7 +4859,8 @@ async fn a_push_whose_grant_is_revoked_while_it_waits_for_the_lease_is_refused_a
         (StatusCode::FORBIDDEN, "forbidden".to_owned()),
         "a reader of a public repository who may not propose"
     );
-    w.grants
+    w.stores
+        .membership_setup()
         .grant_repo_role(dave(), repo.clone(), Role::Write)
         .unwrap();
 
@@ -4889,7 +4893,10 @@ async fn a_push_whose_grant_is_revoked_while_it_waits_for_the_lease_is_refused_a
             w.gate.reached()
         })
         .await;
-        w.grants.revoke_repo_role(dave(), repo.clone()).unwrap();
+        w.stores
+            .membership_setup()
+            .revoke_repo_role(dave(), repo.clone())
+            .unwrap();
         w.gate.release();
     };
     let (refused, ()) = tokio::join!(push, revoke);
