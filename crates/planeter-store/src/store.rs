@@ -51,7 +51,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    /// The word before the text in a log line: `duplicate` for the two rules that were [`StoreError::Duplicate`], `conflict` for the rest.
+    /// The word before the text in a log line: `duplicate` for the two rules that were `StoreError::Duplicate` (the variant this replaced), `conflict` for the rest.
     pub fn label(self) -> &'static str {
         match self {
             Rule::IdenticalArtifact | Rule::RevisionIdentity => "duplicate",
