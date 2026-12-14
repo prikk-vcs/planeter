@@ -1190,7 +1190,8 @@ impl CreationService {
         let Some(root) = self.stage_root.as_deref() else {
             return 0;
         };
-        let expired = match self.stages.expired((self.now_unix)()) {
+        let now = (self.now_unix)();
+        let expired = match self.stages.expired(now) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("planeter: creation: cannot list the expired stages: {e}");
@@ -1199,12 +1200,16 @@ impl CreationService {
         };
         let mut removed = 0;
         for stage in expired {
+            // The record goes first, and only if it is still staged and expired (a confirmation may have claimed it since the list); its files
+            // go only when the record did, so a claimed stage never loses its archive to the sweep.
+            if !matches!(
+                self.stages.remove_if_expired(&stage.stage_id, now),
+                Ok(true)
+            ) {
+                continue;
+            }
             match remove_stage_dir(root, &stage.stage_id) {
-                Ok(_) => {
-                    if self.stages.remove(&stage.stage_id).is_ok() {
-                        removed += 1;
-                    }
-                }
+                Ok(_) => removed += 1,
                 Err(e) => eprintln!(
                     "planeter: creation: cannot remove the expired stage {}: {e}",
                     stage.stage_id

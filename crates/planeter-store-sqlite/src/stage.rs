@@ -244,6 +244,16 @@ impl StageStore for SqliteStageStore {
         Ok(Claim::Claimed(record))
     }
 
+    fn remove_if_expired(&self, stage_id: &str, now: u64) -> Result<bool> {
+        match self.get(stage_id)? {
+            Some(r) if r.state == StageState::Staged && r.expires_at <= now => {
+                self.remove(stage_id)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     fn release(&self, stage_id: &str) -> Result<()> {
         self.db
             .lock()?

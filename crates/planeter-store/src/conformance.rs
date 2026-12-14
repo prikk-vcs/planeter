@@ -1525,6 +1525,71 @@ pub fn racing_claims_of_one_stage_have_one_winner(world: &dyn World, race: Race)
     });
 }
 
+/// **`remove_if_expired` against `claim`, at the edge of the expiry** (R-2). A stage expires at 1000. Claimers (whose clocks say 999, a moment
+/// before) and sweepers (whose clocks say 1000) race for it: **exactly one side wins**. Either one claim is `Claimed`, every other claim is
+/// `InUse`, no removal happened and the stage is `confirming`; or one removal is `true`, no claim got the stage and it is gone. Never both:
+/// a stage that a confirmation has claimed is not removed from under it.
+pub fn a_claim_and_a_sweep_at_the_edge_of_the_expiry_have_one_winner(
+    world: &dyn World,
+    race: Race,
+) {
+    const OP: &str = "claim against remove_if_expired (the edge of the expiry)";
+    let limits = StageLimits {
+        per_principal: 10,
+        total_bytes: 1 << 40,
+    };
+    rounds(world, &race, |round, h| {
+        assert_eq!(
+            h[0].stages
+                .put(stage("s1", "alice", 1, 1000), limits)
+                .unwrap(),
+            Put::Kept,
+            "set-up"
+        );
+        let out = race_with(&race, |i| {
+            let s = &at(h, i).stages;
+            if i % 2 == 0 {
+                Side2::Claim(s.claim("s1", "alice", 999))
+            } else {
+                Side2::Sweep(s.remove_if_expired("s1", 1000))
+            }
+        });
+        let claimed = out
+            .iter()
+            .filter(|r| matches!(r, Side2::Claim(Ok(Claim::Claimed(_)))))
+            .count();
+        let removed = out
+            .iter()
+            .filter(|r| matches!(r, Side2::Sweep(Ok(true))))
+            .count();
+        let stored = h[0].stages.get("s1").unwrap().map(|r| r.state);
+        let ok = match (claimed, removed) {
+            (1, 0) => stored == Some(StageState::Confirming),
+            (0, 1) => stored.is_none(),
+            _ => false,
+        };
+        let no_errors = out.iter().all(|r| match r {
+            Side2::Claim(r) => r.is_ok(),
+            Side2::Sweep(r) => r.is_ok(),
+        });
+        if !ok || !no_errors {
+            fail(
+                OP,
+                &race,
+                round,
+                "one side wins: one claim and no removal (confirming), or one removal and no claim (gone)",
+                (&out, stored),
+            );
+        }
+    });
+}
+
+#[derive(Debug)]
+enum Side2 {
+    Claim(Result<Claim, StoreError>),
+    Sweep(Result<bool, StoreError>),
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1552,4 +1617,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     racing_puts_for_a_principals_last_place_have_one_winner(world, race);
     racing_puts_for_the_last_of_the_budget_have_one_winner(world, race);
     racing_claims_of_one_stage_have_one_winner(world, race);
+    a_claim_and_a_sweep_at_the_edge_of_the_expiry_have_one_winner(world, race);
 }

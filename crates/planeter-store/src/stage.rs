@@ -158,8 +158,16 @@ pub trait StageStore: Send + Sync {
     /// Remove the record (its file is the caller's to remove).
     fn remove(&self, stage_id: &str) -> Result<()>;
 
-    /// The `staged` stages whose time is over at `now`.
+    /// The `staged` stages whose time is over at `now`, in stage-id order.
     fn expired(&self, now: u64) -> Result<Vec<StageRecord>>;
+
+    /// Remove the record **only if it is still `staged` and its time is over at `now`** (`expires_at <= now`), in one step: `true` when this call
+    /// removed it, `false` when there was nothing to remove (it is gone, it is not expired, or a confirmation has claimed it). RFC 016
+    /// Amendment 1 R-2: the sweep lists the expired stages and then removes each by this, so a stage claimed between the list and the removal is
+    /// never removed from under its confirmation; of a claim and a removal racing at the edge of the expiry exactly one wins. The record is removed
+    /// **before** the stage's files are (the files of a record that is gone are an orphan the start-up sweep removes; the files of a record that
+    /// is kept are a stage that cannot be confirmed).
+    fn remove_if_expired(&self, stage_id: &str, now: u64) -> Result<bool>;
 
     /// Every stage.
     fn all(&self) -> Result<Vec<StageRecord>>;
