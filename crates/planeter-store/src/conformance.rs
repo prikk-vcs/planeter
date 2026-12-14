@@ -1779,6 +1779,114 @@ pub fn a_recovery_run_is_read_as_one_snapshot(world: &dyn World, race: Race) {
     });
 }
 
+/// **The orders** (R-2, T2.10). Records go in in an order that is not the documented one; every listing that has an order comes back in it:
+/// stages (`expired`, `all`: stage id), deliveries (`non_final`: created, then id; `all`: id), repositories (`creating`, `known_ids`: repository
+/// id; `list_by_owner`: name), key events (recorded, key id), recovery runs (`recent`: newest first, steps by number).
+pub fn listings_come_in_their_documented_order(world: &dyn World) {
+    let h = world.fresh(1);
+    let h = &h[0];
+    let limits = StageLimits {
+        per_principal: 100,
+        total_bytes: 1 << 40,
+    };
+    for id in ["s3", "s1", "s2"] {
+        assert_eq!(
+            h.stages.put(stage(id, "alice", 1, 50), limits).unwrap(),
+            Put::Kept
+        );
+    }
+    let ids = |v: Vec<StageRecord>| v.into_iter().map(|r| r.stage_id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(h.stages.all().unwrap()),
+        ["s1", "s2", "s3"],
+        "stages: all"
+    );
+    assert_eq!(
+        ids(h.stages.expired(60).unwrap()),
+        ["s1", "s2", "s3"],
+        "stages: expired"
+    );
+
+    for (id, repo, created) in [("d3", "r3", 5), ("d1", "r1", 10), ("d2", "r2", 10)] {
+        let mut d = delivery(id, repo, "alice", 1);
+        d.created_at = created;
+        assert_eq!(h.deliveries.start(d, limits).unwrap(), Start::Started);
+    }
+    let dids = |v: Vec<DeliveryRecord>| v.into_iter().map(|r| r.delivery_id).collect::<Vec<_>>();
+    assert_eq!(
+        dids(h.deliveries.non_final().unwrap()),
+        ["d3", "d1", "d2"],
+        "deliveries: non_final"
+    );
+    assert_eq!(
+        dids(h.deliveries.all().unwrap()),
+        ["d1", "d2", "d3"],
+        "deliveries: all"
+    );
+
+    let owner = alice();
+    for (id, name) in [("c", "zeta"), ("a", "mid"), ("b", "alpha")] {
+        assert!(matches!(
+            h.repositories
+                .reserve(repository(id, &owner, name), None)
+                .unwrap(),
+            Reservation::Reserved
+        ));
+    }
+    let rids = |v: Vec<RepositoryRecord>| {
+        v.into_iter()
+            .map(|r| r.repo_id.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rids(h.repositories.creating().unwrap()),
+        ["a", "b", "c"],
+        "repositories: creating"
+    );
+    let known: Vec<_> = h
+        .repositories
+        .known_ids()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_str().to_owned())
+        .collect();
+    assert_eq!(known, ["a", "b", "c"], "repositories: known_ids");
+    for id in ["c", "a", "b"] {
+        h.repositories.mark_ready(&RepoId::new(id), &[]).unwrap();
+    }
+    assert_eq!(
+        rids(h.repositories.list_by_owner(&owner).unwrap()),
+        ["b", "a", "c"],
+        "repositories: list_by_owner (alpha, mid, zeta)"
+    );
+
+    let r = RepoId::new("a");
+    for (n, (tag, at)) in [("k2", 30), ("k1", 20), ("k3", 20)].into_iter().enumerate() {
+        let mut e = key_event(&r, tag, n as u64 + 1);
+        e.recorded_at = at;
+        assert!(h.key_events.record(&e).unwrap());
+    }
+    let kids: Vec<_> = h
+        .key_events
+        .events(&r)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.key_id)
+        .collect();
+    assert_eq!(kids, ["k1-2", "k3-3", "k2-1"], "key events");
+
+    for (id, at) in [("x-a", 10), ("x-c", 30), ("x-b", 30)] {
+        h.recoveries.begin(id, &r, "op", at).unwrap();
+    }
+    h.recoveries.begin_step("x-a", 2, "second", 11).unwrap();
+    h.recoveries.begin_step("x-a", 1, "first", 11).unwrap();
+    let recent = h.recoveries.recent(&r, 10).unwrap();
+    let rec: Vec<_> = recent.iter().map(|r| r.recovery_id.as_str()).collect();
+    assert_eq!(rec, ["x-c", "x-b", "x-a"], "recovery: recent");
+    let steps: Vec<_> = recent[2].steps.iter().map(|s| s.seq).collect();
+    assert_eq!(steps, [1, 2], "recovery: steps by number");
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1810,4 +1918,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     racing_advances_of_one_delivery_have_one_winner(world, race);
     racing_starts_for_a_principals_last_place_have_one_winner(world, race);
     a_recovery_run_is_read_as_one_snapshot(world, race);
+    listings_come_in_their_documented_order(world);
 }

@@ -139,6 +139,11 @@ fn usage_is_one_snapshot() {
 }
 
 #[test]
+fn listings_come_in_their_documented_order() {
+    conformance::listings_come_in_their_documented_order(&Engine::new("orders"));
+}
+
+#[test]
 fn a_recovery_run_is_read_as_one_snapshot() {
     conformance::a_recovery_run_is_read_as_one_snapshot(
         &Engine::new("recovery-snapshot"),

@@ -608,7 +608,7 @@ impl RepositoryStore for SqliteRepositoryStore {
     fn known_ids(&self) -> Result<Vec<RepoId>> {
         let conn = self.db.lock()?;
         let mut stmt = conn
-            .prepare("SELECT repo_id FROM repositories")
+            .prepare("SELECT repo_id FROM repositories ORDER BY repo_id")
             .map_err(backend)?;
         let rows = stmt
             .query_map([], |r| r.get::<_, String>(0))

@@ -31,6 +31,6 @@ pub trait LeaseRecordStore: Send + Sync {
     fn record(&self, holder: &HolderRecord) -> Result<()>;
     /// Remove a holder's record (a no-op if it is already gone).
     fn clear(&self, holder_id: &str) -> Result<()>;
-    /// Every record, oldest first.
+    /// Every record, oldest first: by `since_unix`, then holder id.
     fn list(&self) -> Result<Vec<HolderRecord>>;
 }

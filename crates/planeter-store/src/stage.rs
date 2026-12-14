@@ -169,7 +169,7 @@ pub trait StageStore: Send + Sync {
     /// is kept are a stage that cannot be confirmed).
     fn remove_if_expired(&self, stage_id: &str, now: u64) -> Result<bool>;
 
-    /// Every stage.
+    /// Every stage, in stage-id order.
     fn all(&self) -> Result<Vec<StageRecord>>;
 }
 

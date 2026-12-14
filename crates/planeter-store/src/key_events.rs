@@ -104,7 +104,7 @@ pub trait KeyEventStore: Send + Sync {
     /// the rows are that caller's whole set, once. The backfill uses it, so a kill never leaves a partial fill.
     fn record_if_none(&self, repo: &RepoId, events: &[KeyEvent]) -> Result<bool>;
 
-    /// The repository's events, ordered by `recorded_at`, then by key id.
+    /// The repository's events, ordered by `recorded_at`, then key id, then public key.
     fn events(&self, repo: &RepoId) -> Result<Vec<KeyEvent>>;
 
     /// Whether the repository has any row.

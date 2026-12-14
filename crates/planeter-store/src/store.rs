@@ -140,7 +140,7 @@ pub trait RepositoryStore: Send + Sync {
     /// record never outlives its directory's absence while a directory outlives its record).
     fn delete(&self, repo_id: &RepoId) -> Result<()>;
 
-    /// All **ready** records owned by `owner`.
+    /// All **ready** records owned by `owner`, in name order.
     fn list_by_owner(&self, owner: &Owner) -> Result<Vec<RepositoryRecord>>;
 
     /// Reserve a name for a repository that is being created (RFC 004 part 7, T1): the record is stored in the state
@@ -163,11 +163,11 @@ pub trait RepositoryStore: Send + Sync {
     /// is written**: a second call of it never makes a second set. `key_events` may be empty.
     fn mark_ready(&self, repo_id: &RepoId, key_events: &[KeyEvent]) -> Result<()>;
 
-    /// Every record in the state `creating` (the start-up sweep removes them: a creation that did not finish is
+    /// Every record in the state `creating`, in repository-id order (the start-up sweep removes them: a creation that did not finish is
     /// removed whole).
     fn creating(&self) -> Result<Vec<RepositoryRecord>>;
 
-    /// The ids of every record in either state (the sweep removes a directory that is in neither).
+    /// The ids of every record in either state, in repository-id order (the sweep removes a directory that is in neither; its callers use the set).
     fn known_ids(&self) -> Result<Vec<RepoId>>;
 
     /// How many repositories `owner` has: ready ones **and** the ones being created (a reservation holds its place, so

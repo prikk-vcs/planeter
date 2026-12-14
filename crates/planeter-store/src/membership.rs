@@ -81,11 +81,11 @@ pub enum Subject {
 /// interpreted here. A trait so the backend is swappable (the SQLite store in `planeter-store-sqlite` is the one there is —
 /// as with [`crate::RepositoryStore`]).
 pub trait MembershipStore: Send + Sync {
-    /// Direct per-repo role grants to this user (not via a team).
+    /// Direct per-repo role grants to this user (not via a team). At most one (a grant is one role): no order.
     fn direct_repo_grants(&self, user: &UserId, repo_id: &RepoId) -> Result<Vec<Role>>;
 
     /// Per-repo role grants to teams that `user` belongs to *and* that live in `org` (the repo's owning
-    /// org). Returns the roles those team grants confer.
+    /// org). Returns the roles those team grants confer: **a set, in no order a caller may rely on** (resolution takes the greatest).
     fn team_repo_grants(&self, user: &UserId, org: &OrgId, repo_id: &RepoId) -> Result<Vec<Role>>;
 
     /// This user's org role in `org`, if any.

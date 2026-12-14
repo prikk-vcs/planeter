@@ -55,7 +55,7 @@ pub trait RecoveryStore: Send + Sync {
     ) -> Result<()>;
     fn end(&self, recovery_id: &str, outcome: &str, now: u64) -> Result<()>;
     fn get(&self, recovery_id: &str) -> Result<Option<RecoveryRecord>>;
-    /// The repository's runs, newest first, with their steps.
+    /// The repository's runs, newest first (by `started_at`, then recovery id, the greater first), at most `limit`, each with its steps in `seq` order; **one snapshot**: the runs and all their steps as of one moment. `get` is the same for one run.
     fn recent(&self, repo_id: &RepoId, limit: usize) -> Result<Vec<RecoveryRecord>>;
 }
 

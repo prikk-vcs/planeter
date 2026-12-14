@@ -312,7 +312,7 @@ pub trait ChangeStore: Send + Sync {
     /// Insert a change. [`StoreError::Conflict`] if its id exists.
     fn create_change(&self, change: &ChangeRecord) -> Result<()>;
     fn get_change(&self, change_id: &str) -> Result<Option<ChangeRecord>>;
-    /// The repository's changes, newest first, optionally only those in `state`.
+    /// The repository's changes, newest first (by `opened_at`, then change id, the greater first), optionally only those in `state`.
     fn list_changes(
         &self,
         repo_id: &RepoId,
@@ -380,7 +380,7 @@ pub trait ChangeStore: Send + Sync {
         now: u64,
     ) -> Result<IntentRecord>;
     fn get_intent(&self, intent_id: &str) -> Result<Option<IntentRecord>>;
-    /// The repository's open intents, oldest first.
+    /// The repository's open intents, oldest first: by `started_at`, then intent id.
     fn open_intents(&self, repo_id: &RepoId) -> Result<Vec<IntentRecord>>;
     /// Give up an intent: `true` if it was open and is now abandoned; `false` if it was not open (or is unknown): **only an open intent is
     /// changed, and repeating the call changes nothing**.
@@ -393,7 +393,7 @@ pub trait ChangeStore: Send + Sync {
     /// have added is [`LeaveOutcome::RevisionsChanged`]). A caller has no number to give (RFC 016 Amendment 1 §2.2: IS-118 a, b).
     ///
     /// The intent's repository and digest and the revision's must agree and the revision must name the proposal ([`StoreError::Invalid`]
-    /// otherwise); an artifact already recorded in the repository is [`StoreError::Duplicate`]. Any failure — a constraint, an invalid id, an armed
+    /// otherwise); an artifact already recorded in the repository is [`StoreError::Conflict`]`(`[`Rule::IdenticalArtifact`](crate::store::Rule)`)`. Any failure — a constraint, an invalid id, an armed
     /// [`FailPoint`] — leaves the intent `open` and writes nothing.
     fn record_revision(
         &self,

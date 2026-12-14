@@ -292,13 +292,13 @@ pub trait DeliveryStore: Send + Sync {
         now: u64,
     ) -> Result<Advance>;
 
-    /// Every delivery not in a final state, oldest first.
+    /// Every delivery not in a final state, oldest first: by `created_at`, then delivery id.
     fn non_final(&self) -> Result<Vec<DeliveryRecord>>;
 
-    /// The non-final delivery of a repository, if any.
+    /// The non-final delivery of a repository, if any (**at most one** — the engine keeps one in flight per repository — so there is no order).
     fn in_flight(&self, repo_id: &RepoId) -> Result<Option<DeliveryRecord>>;
 
-    /// The last delivery of the repository that finished `Done` (who, when, old and new tip), for the repository page.
+    /// The last delivery of the repository that finished `Done` (who, when, old and new tip), for the repository page: the latest `finished_at`, ties by the greater delivery id.
     fn last_done(&self, repo_id: &RepoId) -> Result<Option<DeliveryRecord>>;
 
     /// Every delivery (tests and the sweep), in id order.
