@@ -649,14 +649,18 @@ impl SqliteMembershipStore {
         Self { db }
     }
 
-    /// Grant `subject` the role on `repo_id` (raising it if a lower grant exists).
+    /// Grant `subject` at least the role on `repo_id` (raising it if a lower grant exists, never lowering): **one transaction that takes the write
+    /// lock first** (RFC 016 Amendment 1 R-2), so the read of the stored role and the write of the greater are one step on any handle.
     pub fn grant_repo_role(&self, subject: Subject, repo_id: RepoId, role: Role) -> Result<()> {
-        let conn = self.db.lock()?;
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(backend)?;
         let (kind, id) = match &subject {
             Subject::User(u) => ("user", u.as_str().to_owned()),
             Subject::Team(t) => ("team", t.as_str().to_owned()),
         };
-        let current: Option<String> = conn
+        let current: Option<String> = tx
             .query_row(
                 "SELECT role FROM repo_grants WHERE subject_kind = ?1 AND subject = ?2 AND repo_id = ?3",
                 params![kind, id, repo_id.as_str()],
@@ -668,12 +672,13 @@ impl SqliteMembershipStore {
             Some(c) => role.max(role_from(&c)?),
             None => role,
         };
-        conn.execute(
+        tx.execute(
             "INSERT INTO repo_grants (subject_kind, subject, repo_id, role) VALUES (?1, ?2, ?3, ?4) \
              ON CONFLICT(subject_kind, subject, repo_id) DO UPDATE SET role = excluded.role",
             params![kind, id, repo_id.as_str(), role_str(effective)],
         )
         .map_err(backend)?;
+        tx.commit().map_err(backend)?;
         Ok(())
     }
 
