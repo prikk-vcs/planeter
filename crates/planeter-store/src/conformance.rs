@@ -1295,6 +1295,35 @@ pub fn a_repository_seen_ready_is_seen_with_its_key_events(world: &dyn World, ra
     });
 }
 
+/// **`grant_at_least`** (R-2). Racers grant one user different roles on one repository: the stored role is **the greatest of them**, whatever order
+/// they ran in; no grant is lost to another's.
+pub fn racing_grants_leave_the_greatest_role(world: &dyn World, race: Race) {
+    const OP: &str = "grant_at_least (racing grants)";
+    const ROLES: [Role; 4] = [Role::Maintain, Role::Read, Role::Admin, Role::Write];
+    rounds(world, &race, |round, h| {
+        let user = UserId::new("bob");
+        let out = race_with(&race, |i| {
+            at(h, i)
+                .memberships
+                .grant_at_least(user.clone(), repo(), ROLES[i % ROLES.len()])
+        });
+        let asked = (0..race.threads)
+            .map(|i| ROLES[i % ROLES.len()])
+            .max()
+            .unwrap();
+        let stored = h[0].memberships.direct_repo_grants(&user, &repo()).unwrap();
+        if out.iter().any(|r| r.is_err()) || stored != vec![asked] {
+            fail(
+                OP,
+                &race,
+                round,
+                "every call Ok, and the stored role is the greatest asked",
+                (&out, &stored, asked),
+            );
+        }
+    });
+}
+
 /// Every race of the suite, one way: what an engine's test calls for each of [`Way::Threads`] and [`Way::TwoHandles`].
 pub fn run_all(world: &dyn World, way: Way) {
     let race = Race::new(way);
@@ -1316,4 +1345,5 @@ pub fn run_all(world: &dyn World, way: Way) {
     creations_for_the_owners_last_place_have_one_winner(world, race);
     mark_ready_is_once_and_brings_one_set_of_key_events(world, race);
     a_repository_seen_ready_is_seen_with_its_key_events(world, race);
+    racing_grants_leave_the_greatest_role(world, race);
 }

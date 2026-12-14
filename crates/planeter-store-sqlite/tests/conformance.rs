@@ -121,6 +121,7 @@ races!(
     creations_for_the_owners_last_place_have_one_winner,
     mark_ready_is_once_and_brings_one_set_of_key_events,
     a_repository_seen_ready_is_seen_with_its_key_events,
+    racing_grants_leave_the_greatest_role,
 );
 
 /// These two always race on two handles (one handle would serialise the reader behind the writer), so they are run once.

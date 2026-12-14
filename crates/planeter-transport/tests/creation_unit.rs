@@ -112,11 +112,11 @@ impl MembershipStore for Members {
     fn org_role(&self, u: &UserId, o: &OrgId) -> Result<Option<OrgRole>, StoreError> {
         self.inner.org_role(u, o)
     }
-    fn grant_user(&self, u: UserId, r: RepoId, role: Role) -> Result<(), StoreError> {
+    fn grant_at_least(&self, u: UserId, r: RepoId, role: Role) -> Result<(), StoreError> {
         if self.fail_grant.load(Ordering::SeqCst) {
             return Err(StoreError::Backend("injected: the grant failed".into()));
         }
-        self.inner.grant_user(u, r, role)
+        self.inner.grant_at_least(u, r, role)
     }
     fn forget_repo(&self, r: &RepoId) -> Result<(), StoreError> {
         self.inner.forget_repo(r)
@@ -1272,7 +1272,7 @@ fn the_start_up_sweep_removes_a_killed_creation_its_grants_its_lease_record_and_
     run(c.path(), &fix.base, &["init", "."]);
     fix.members
         .inner
-        .grant_user(alice(), c.record().repo_id.clone(), Role::Admin)
+        .grant_at_least(alice(), c.record().repo_id.clone(), Role::Admin)
         .unwrap();
     let id = c.record().repo_id.clone();
     let path = c.path().to_path_buf();

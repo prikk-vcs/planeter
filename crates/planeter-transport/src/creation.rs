@@ -704,7 +704,7 @@ impl CreationService {
                 .init_configured(NEW_REPOSITORY_FORMAT)
                 .map_err(infra_call)?;
             self.membership
-                .grant_user(creator.clone(), id.clone(), Role::Admin)
+                .grant_at_least(creator.clone(), id.clone(), Role::Admin)
                 .map_err(|e| log_unavailable("cannot make the creator the administrator", e))?;
             creation
                 .finish()
@@ -1125,7 +1125,7 @@ impl CreationService {
                 }
             }
             self.membership
-                .grant_user(creator.clone(), id.clone(), Role::Admin)
+                .grant_at_least(creator.clone(), id.clone(), Role::Admin)
                 .map_err(|e| log_unavailable("cannot make the creator the administrator", e))?;
             drop(lease);
             Ok((imported, verified))

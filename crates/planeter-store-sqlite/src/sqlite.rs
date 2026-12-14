@@ -764,7 +764,7 @@ impl MembershipStore for SqliteMembershipStore {
         role.map(|r| org_role_from(&r)).transpose()
     }
 
-    fn grant_user(&self, user: UserId, repo_id: RepoId, role: Role) -> Result<()> {
+    fn grant_at_least(&self, user: UserId, repo_id: RepoId, role: Role) -> Result<()> {
         self.grant_repo_role(Subject::User(user), repo_id, role)
     }
 

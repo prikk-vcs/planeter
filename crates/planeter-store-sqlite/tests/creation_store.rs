@@ -244,8 +244,8 @@ fn grants_follow_the_repository_and_forgetting_it_removes_them() {
     let stores: Vec<(&str, &dyn MembershipStore)> = vec![("sqlite", &sqlite)];
     for (which, s) in stores {
         let (u, r) = (UserId::new("alice"), RepoId::new("r1"));
-        s.grant_user(u.clone(), r.clone(), Role::Admin).unwrap();
-        s.grant_user(u.clone(), RepoId::new("r2"), Role::Read)
+        s.grant_at_least(u.clone(), r.clone(), Role::Admin).unwrap();
+        s.grant_at_least(u.clone(), RepoId::new("r2"), Role::Read)
             .unwrap();
         assert_eq!(
             s.direct_repo_grants(&u, &r).unwrap(),

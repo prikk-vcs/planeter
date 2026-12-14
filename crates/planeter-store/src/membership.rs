@@ -91,9 +91,13 @@ pub trait MembershipStore: Send + Sync {
     /// This user's org role in `org`, if any.
     fn org_role(&self, user: &UserId, org: &OrgId) -> Result<Option<OrgRole>>;
 
-    /// Grant `user` `role` on `repo_id` (raising a lower grant, never lowering): what a creation does for its creator
-    /// (RFC 004 part 7). The stores' own `grant_repo_role` does the same for any subject.
-    fn grant_user(&self, user: UserId, repo_id: RepoId, role: Role) -> Result<()>;
+    /// Grant `user` at least `role` on `repo_id`: the stored role afterwards is **the greater of the one stored and `role`** (by the order of
+    /// [`Role`]; never lower than before), and a user with no grant gets `role`. What a creation does for its creator (RFC 004 part 7).
+    ///
+    /// **One operation** (RFC 016 Amendment 1 R-2): the read of the stored role and the write of the greater are one step, so of several
+    /// callers granting different roles to one user on one repository the stored role is the greatest of them whatever order they run in, on
+    /// any handle; no caller's grant is lost to another's. The stores' own `grant_repo_role` does the same for any subject.
+    fn grant_at_least(&self, user: UserId, repo_id: RepoId, role: Role) -> Result<()>;
 
     /// Forget every grant on `repo_id`: a creation that did not finish removes the repository whole, grants included.
     fn forget_repo(&self, repo_id: &RepoId) -> Result<()>;
