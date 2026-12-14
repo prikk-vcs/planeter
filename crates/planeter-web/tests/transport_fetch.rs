@@ -2524,8 +2524,14 @@ async fn an_export_whose_grant_is_revoked_while_it_waits_for_the_lease_makes_not
     };
     let (refused, ()) = tokio::join!(request, revoke);
     assert_eq!(
-        (refused.status, refused.code()),
-        at_the_door,
+        refused.status,
+        at_the_door.0,
+        "the answer the door gives a revoked reader ({} bytes were served)",
+        refused.body.len()
+    );
+    assert_eq!(
+        refused.code(),
+        at_the_door.1,
         "the answer the door gives a revoked reader"
     );
     assert!(
