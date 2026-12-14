@@ -792,32 +792,33 @@ fn every_refusal_says_what_is_wrong_and_changes_nothing() {
     );
     f.db.leases.clone().clear("h-dead").unwrap();
     // an unfinished delivery
-    f.db.deliveries
-        .clone()
-        .start(
-            planeter_store::DeliveryRecord {
-                delivery_id: "dl-aaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                repo_id: repo_id(),
-                principal: "alice".into(),
-                state: planeter_store::DeliveryState::Staged,
-                archive_digest: String::new(),
-                archive_bytes: 0,
-                stage_dir: "dl-aaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                old_tip: None,
-                new_tip: None,
-                report_json: None,
-                reason: None,
-                created_at: 1,
-                updated_at: 1,
-                finished_at: None,
-            },
-            planeter_store::StageLimits {
-                per_principal: 2,
-                total_bytes: 1 << 30,
-            },
-        )
-        .unwrap()
-        .unwrap();
+    let started =
+        f.db.deliveries
+            .clone()
+            .start(
+                planeter_store::DeliveryRecord {
+                    delivery_id: "dl-aaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                    repo_id: repo_id(),
+                    principal: "alice".into(),
+                    state: planeter_store::DeliveryState::Staged,
+                    archive_digest: String::new(),
+                    archive_bytes: 0,
+                    stage_dir: "dl-aaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                    old_tip: None,
+                    new_tip: None,
+                    report_json: None,
+                    reason: None,
+                    created_at: 1,
+                    updated_at: 1,
+                    finished_at: None,
+                },
+                planeter_store::StageLimits {
+                    per_principal: 2,
+                    total_bytes: 1 << 30,
+                },
+            )
+            .unwrap();
+    assert_eq!(started, planeter_store::Start::Started);
     r(
         &["--reason", "ok"],
         1,

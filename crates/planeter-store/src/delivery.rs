@@ -187,15 +187,92 @@ pub enum StartRefusal {
     IdTaken,
 }
 
+/// The answer of [`DeliveryStore::start`]: **one flat enum** (RFC 016 Amendment 1 R-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// The delivery is kept, in state `Staged`.
+    Started,
+    /// The repository already has a delivery in a non-final state.
+    RepoBusy,
+    /// The principal already has [`StageLimits::per_principal`] deliveries in a non-final state.
+    TooManyForPrincipal { limit: u32 },
+    /// The non-final deliveries would hold more than [`StageLimits::total_bytes`].
+    BudgetExceeded { limit: u64 },
+    /// A delivery with this id exists (a collision of random ids).
+    IdTaken,
+}
+
+impl Start {
+    /// The refusal this answer is, if it is one (what a caller's own error carries).
+    pub fn refusal(self) -> Option<StartRefusal> {
+        match self {
+            Start::Started => None,
+            Start::RepoBusy => Some(StartRefusal::RepoBusy),
+            Start::TooManyForPrincipal { limit } => {
+                Some(StartRefusal::TooManyForPrincipal { limit })
+            }
+            Start::BudgetExceeded { limit } => Some(StartRefusal::BudgetExceeded { limit }),
+            Start::IdTaken => Some(StartRefusal::IdTaken),
+        }
+    }
+}
+
+impl From<StartRefusal> for Start {
+    fn from(r: StartRefusal) -> Self {
+        match r {
+            StartRefusal::RepoBusy => Start::RepoBusy,
+            StartRefusal::TooManyForPrincipal { limit } => Start::TooManyForPrincipal { limit },
+            StartRefusal::BudgetExceeded { limit } => Start::BudgetExceeded { limit },
+            StartRefusal::IdTaken => Start::IdTaken,
+        }
+    }
+}
+
+/// The answer of [`DeliveryStore::advance`]: **one flat enum**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Advance {
+    /// This call moved the delivery: the record as it is now.
+    Advanced(DeliveryRecord),
+    /// There is no such delivery.
+    NotFound,
+    /// The diagram has no such step.
+    Illegal {
+        from: DeliveryState,
+        to: DeliveryState,
+    },
+    /// The delivery is not in the state the caller named (someone else moved it; a caller that lost a race is this answer, with the state
+    /// the winner left).
+    Changed { actual: DeliveryState },
+}
+
+impl Advance {
+    /// The record, if this call moved the delivery.
+    pub fn advanced(self) -> Option<DeliveryRecord> {
+        match self {
+            Advance::Advanced(r) => Some(r),
+            _ => None,
+        }
+    }
+}
+
+impl From<TransitionError> for Advance {
+    fn from(e: TransitionError) -> Self {
+        match e {
+            TransitionError::NotFound => Advance::NotFound,
+            TransitionError::Illegal { from, to } => Advance::Illegal { from, to },
+            TransitionError::Changed { actual } => Advance::Changed { actual },
+        }
+    }
+}
+
 /// Persistence of [`DeliveryRecord`]s.
 pub trait DeliveryStore: Send + Sync {
-    /// Keep a new delivery (state `Staged`) if the repository has none in flight and it fits under `limits`; the checks and the
-    /// insert are one step.
-    fn start(
-        &self,
-        record: DeliveryRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StartRefusal>>;
+    /// Keep a new delivery (state `Staged`) if the repository has none in flight (**I-1: at most one non-final delivery per repository**)
+    /// and it fits under `limits`; the checks and the insert are one step (one transaction that takes the write lock first), so of several
+    /// callers racing for one repository exactly one is [`Start::Started`] and the others [`Start::RepoBusy`] (or the limit they met), and
+    /// for the last place of a principal or the last of the budget, exactly the ones that fit. A record whose id exists is
+    /// [`Start::IdTaken`], and nothing is written. The limits are those of this call, not stored.
+    fn start(&self, record: DeliveryRecord, limits: StageLimits) -> Result<Start>;
 
     fn get(&self, delivery_id: &str) -> Result<Option<DeliveryRecord>>;
 
@@ -203,7 +280,9 @@ pub trait DeliveryStore: Send + Sync {
     fn set_archive(&self, delivery_id: &str, digest: &str, bytes: u64) -> Result<bool>;
 
     /// Move a delivery from `from` to `to` (compare-and-set; [`transition`] decides legality) and set what `update` carries.
-    /// `finished_at` is set when `to` is final.
+    /// `finished_at` is set when `to` is final. **Of several callers moving one delivery from the same state, one wins**
+    /// ([`Advance::Advanced`]) and the others are told the state they found ([`Advance::Changed`]): the answer is whether this call's own
+    /// statement changed the row.
     fn advance(
         &self,
         delivery_id: &str,
@@ -211,7 +290,7 @@ pub trait DeliveryStore: Send + Sync {
         to: DeliveryState,
         update: DeliveryUpdate,
         now: u64,
-    ) -> Result<std::result::Result<DeliveryRecord, TransitionError>>;
+    ) -> Result<Advance>;
 
     /// Every delivery not in a final state, oldest first.
     fn non_final(&self) -> Result<Vec<DeliveryRecord>>;

@@ -1268,6 +1268,7 @@ fn the_start_up_sweep_removes_a_killed_creation_its_grants_its_lease_record_and_
     fix.stages
         .claim(&s.stage_id, "alice", clock_zero())
         .unwrap()
+        .claimed()
         .unwrap();
     // A stage directory no record owns, and a link planted in the stage root.
     let orphan = fix.base.join("stages").join("s-0123456789abcdef01234567");

@@ -6,9 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use planeter_store::{
-    ClaimError, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
-    Role, StageLimits, StageRecord, StageRefusal, StageState, StageStore, StoreError, UserId,
-    Visibility,
+    Claim, MembershipStore, Owner, ProposalPolicy, Put, RepoId, RepositoryRecord, RepositoryStore,
+    Role, StageLimits, StageRecord, StageState, StageStore, StoreError, UserId, Visibility,
 };
 use planeter_store_sqlite::{
     SqliteDb, SqliteMembershipStore, SqliteRepositoryStore, SqliteStageStore,
@@ -293,43 +292,43 @@ fn stages_obey_the_per_principal_and_the_byte_limits_atomically() {
     for (which, s) in stage_stores() {
         assert_eq!(
             s.put(stage("s1", "alice", 30, 9_000), LIMITS).unwrap(),
-            Ok(()),
+            Put::Kept,
             "{which}"
         );
         assert_eq!(
             s.put(stage("s2", "alice", 30, 9_000), LIMITS).unwrap(),
-            Ok(()),
+            Put::Kept,
             "{which}"
         );
         assert_eq!(
             s.put(stage("s3", "alice", 1, 9_000), LIMITS).unwrap(),
-            Err(StageRefusal::TooManyForPrincipal { limit: 2 }),
+            Put::TooManyForPrincipal { limit: 2 },
             "{which}: a third stage"
         );
         assert_eq!(
             s.put(stage("s4", "bob", 41, 9_000), LIMITS).unwrap(),
-            Err(StageRefusal::BudgetExceeded { limit: 100 }),
+            Put::BudgetExceeded { limit: 100 },
             "{which}: 60 held + 41 > 100"
         );
         assert_eq!(
             s.put(stage("s5", "bob", 40, 9_000), LIMITS).unwrap(),
-            Ok(()),
+            Put::Kept,
             "{which}: exactly the budget"
         );
         assert_eq!(
             s.put(stage("s7", "carol", 1, 9_000), LIMITS).unwrap(),
-            Err(StageRefusal::BudgetExceeded { limit: 100 }),
+            Put::BudgetExceeded { limit: 100 },
             "{which}: no room left"
         );
         s.remove("s1").unwrap();
         assert_eq!(
             s.put(stage("s6", "alice", 30, 9_000), LIMITS).unwrap(),
-            Ok(()),
+            Put::Kept,
             "{which}: room after a removal"
         );
         assert_eq!(
             s.put(stage("s6", "alice", 0, 9_000), LIMITS).unwrap(),
-            Err(StageRefusal::IdTaken),
+            Put::IdTaken,
             "{which}: an id is used once"
         );
     }
@@ -338,25 +337,26 @@ fn stages_obey_the_per_principal_and_the_byte_limits_atomically() {
 #[test]
 fn only_the_stager_can_claim_a_stage_and_only_once_at_a_time() {
     for (which, s) in stage_stores() {
-        s.put(stage("s1", "alice", 10, 5_000), LIMITS)
-            .unwrap()
-            .unwrap();
+        assert_eq!(
+            s.put(stage("s1", "alice", 10, 5_000), LIMITS).unwrap(),
+            Put::Kept
+        );
         // Another principal and an unknown id are one answer.
         assert_eq!(
             s.claim("s1", "bob", 2_000).unwrap(),
-            Err(ClaimError::NotFound),
+            Claim::NotFound,
             "{which}: a stranger"
         );
         assert_eq!(
             s.claim("zzz", "alice", 2_000).unwrap(),
-            Err(ClaimError::NotFound),
+            Claim::NotFound,
             "{which}: unknown"
         );
-        let claimed = s.claim("s1", "alice", 2_000).unwrap().unwrap();
+        let claimed = s.claim("s1", "alice", 2_000).unwrap().claimed().unwrap();
         assert_eq!(claimed.state, StageState::Confirming, "{which}");
         assert_eq!(
             s.claim("s1", "alice", 2_000).unwrap(),
-            Err(ClaimError::InUse),
+            Claim::InUse,
             "{which}: a second claim"
         );
         // A claimed stage is not swept as expired while its confirmation runs.
@@ -370,7 +370,7 @@ fn only_the_stager_can_claim_a_stage_and_only_once_at_a_time() {
         // Expired: told as such to the stager (410), and listed for the sweep.
         assert_eq!(
             s.claim("s1", "alice", 5_000).unwrap(),
-            Err(ClaimError::Expired),
+            Claim::Expired,
             "{which}"
         );
         assert_eq!(s.expired(5_000).unwrap().len(), 1, "{which}");
@@ -381,14 +381,15 @@ fn only_the_stager_can_claim_a_stage_and_only_once_at_a_time() {
 #[test]
 fn one_hundred_claims_at_once_have_one_winner() {
     for (which, s) in stage_stores() {
-        s.put(stage("s1", "alice", 10, 5_000), LIMITS)
-            .unwrap()
-            .unwrap();
+        assert_eq!(
+            s.put(stage("s1", "alice", 10, 5_000), LIMITS).unwrap(),
+            Put::Kept
+        );
         let wins = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..100 {
                 scope.spawn(|| {
-                    if s.claim("s1", "alice", 2_000).unwrap().is_ok() {
+                    if matches!(s.claim("s1", "alice", 2_000).unwrap(), Claim::Claimed(_)) {
                         wins.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                 });
@@ -406,10 +407,11 @@ fn stages_survive_a_reopen() {
     let file = dir.join("db.sqlite");
     {
         let s = SqliteStageStore::new(SqliteDb::open(&file).unwrap()).unwrap();
-        s.put(stage("s1", "alice", 10, 5_000), LIMITS)
-            .unwrap()
-            .unwrap();
-        s.claim("s1", "alice", 1_500).unwrap().unwrap();
+        assert_eq!(
+            s.put(stage("s1", "alice", 10, 5_000), LIMITS).unwrap(),
+            Put::Kept
+        );
+        s.claim("s1", "alice", 1_500).unwrap().claimed().unwrap();
     }
     let s = SqliteStageStore::new(SqliteDb::open(&file).unwrap()).unwrap();
     let got = s.get("s1").unwrap().unwrap();

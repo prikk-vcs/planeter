@@ -54,7 +54,7 @@ use planeter_prikk::findings::{
 use planeter_prikk::model::ArchiveImportReport;
 use planeter_prikk::{NEW_REPOSITORY_FORMAT, PrikkError, PrikkRepo, Sandbox};
 use planeter_store::{
-    ClaimError, MembershipStore, Owner, ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore,
+    Claim, MembershipStore, Owner, ProposalPolicy, Put, RepoId, RepositoryRecord, RepositoryStore,
     Role, StageLimits, StageRecord, StageRefusal, StageState, StageStore, UserId, Visibility,
 };
 
@@ -946,8 +946,14 @@ impl CreationService {
             .put(record.clone(), self.config.stage_limits)
             .map_err(|e| log_unavailable("cannot keep the stage", e))?
         {
-            Ok(()) => {}
-            Err(refusal) => return Err(CreateError::StageLimit(refusal)),
+            Put::Kept => {}
+            refused => {
+                return Err(CreateError::StageLimit(
+                    refused
+                        .refusal()
+                        .expect("a put that was not kept is a refusal"),
+                ));
+            }
         }
         guard.keep = true;
         StageSummary::from_record(record).ok_or(CreateError::Unavailable)
@@ -1004,10 +1010,10 @@ impl CreationService {
             .claim(stage_id, user.as_str(), (self.now_unix)())
             .map_err(|e| log_unavailable("cannot claim the stage", e))?
         {
-            Ok(r) => r,
-            Err(ClaimError::NotFound) => return Err(CreateError::StageNotFound),
-            Err(ClaimError::Expired) => return Err(CreateError::StageExpired),
-            Err(ClaimError::InUse) => return Err(CreateError::StageInUse),
+            Claim::Claimed(r) => r,
+            Claim::NotFound => return Err(CreateError::StageNotFound),
+            Claim::Expired => return Err(CreateError::StageExpired),
+            Claim::InUse => return Err(CreateError::StageInUse),
         };
         let outcome = self.run_confirmation(&root, &claimed, &summary, &adoption, user);
         match &outcome {

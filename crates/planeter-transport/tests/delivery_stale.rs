@@ -16,9 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use planeter_core::HostingService;
 use planeter_store::{
-    ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, Owner,
-    ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, StageLimits, StartRefusal,
-    StoreError, TransitionError,
+    Advance, ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, Owner,
+    ProposalPolicy, RepoId, RepositoryRecord, RepositoryStore, StageLimits, Start, StoreError,
 };
 use planeter_transport::delivery::{DeliveryConfig, DeliveryError, DeliveryService};
 use world::*;
@@ -364,11 +363,7 @@ struct ListsOnce {
 }
 
 impl DeliveryStore for ListsOnce {
-    fn start(
-        &self,
-        record: DeliveryRecord,
-        limits: StageLimits,
-    ) -> StoreResult<Result<(), StartRefusal>> {
+    fn start(&self, record: DeliveryRecord, limits: StageLimits) -> StoreResult<Start> {
         self.inner.start(record, limits)
     }
     fn get(&self, id: &str) -> StoreResult<Option<DeliveryRecord>> {
@@ -384,7 +379,7 @@ impl DeliveryStore for ListsOnce {
         to: DeliveryState,
         update: DeliveryUpdate,
         now: u64,
-    ) -> StoreResult<Result<DeliveryRecord, TransitionError>> {
+    ) -> StoreResult<Advance> {
         self.inner.advance(id, from, to, update, now)
     }
     fn non_final(&self) -> StoreResult<Vec<DeliveryRecord>> {

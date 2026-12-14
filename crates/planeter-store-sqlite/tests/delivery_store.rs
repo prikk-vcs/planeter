@@ -3,8 +3,8 @@
 //! and the conformance suite of the next handoff takes this contract over).
 
 use planeter_store::{
-    DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId, StageLimits,
-    StartRefusal, TransitionError, transition,
+    Advance, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId, StageLimits,
+    Start, transition,
 };
 use planeter_store_sqlite::{SqliteDb, SqliteDeliveryStore};
 
@@ -40,28 +40,34 @@ fn up() -> DeliveryUpdate {
 
 /// Every property of the store, over any implementation.
 fn contract(s: &dyn DeliveryStore) {
-    assert_eq!(s.start(rec("a", "r1", "u", 10), limits()).unwrap(), Ok(()));
+    assert_eq!(
+        s.start(rec("a", "r1", "u", 10), limits()).unwrap(),
+        Start::Started
+    );
     // one in flight per repository
     assert_eq!(
         s.start(rec("b", "r1", "v", 10), limits()).unwrap(),
-        Err(StartRefusal::RepoBusy)
+        Start::RepoBusy
     );
     // an id is not reused
     assert_eq!(
         s.start(rec("a", "r2", "u", 10), limits()).unwrap(),
-        Err(StartRefusal::IdTaken)
+        Start::IdTaken
     );
     // another repository is free
-    assert_eq!(s.start(rec("c", "r2", "u", 10), limits()).unwrap(), Ok(()));
+    assert_eq!(
+        s.start(rec("c", "r2", "u", 10), limits()).unwrap(),
+        Start::Started
+    );
     // the principal's limit
     assert_eq!(
         s.start(rec("d", "r3", "u", 10), limits()).unwrap(),
-        Err(StartRefusal::TooManyForPrincipal { limit: 2 })
+        Start::TooManyForPrincipal { limit: 2 }
     );
     // the byte budget
     assert_eq!(
         s.start(rec("e", "r3", "w", 981), limits()).unwrap(),
-        Err(StartRefusal::BudgetExceeded { limit: 1000 })
+        Start::BudgetExceeded { limit: 1000 }
     );
     assert_eq!(s.non_final().unwrap().len(), 2);
     assert_eq!(
@@ -79,10 +85,10 @@ fn contract(s: &dyn DeliveryStore) {
     assert_eq!(
         s.advance("a", DeliveryState::Staged, DeliveryState::Done, up(), 11)
             .unwrap(),
-        Err(TransitionError::Illegal {
+        Advance::Illegal {
             from: DeliveryState::Staged,
             to: DeliveryState::Done
-        })
+        }
     );
     // a stale view is refused
     assert_eq!(
@@ -94,9 +100,9 @@ fn contract(s: &dyn DeliveryStore) {
             11
         )
         .unwrap(),
-        Err(TransitionError::Changed {
+        Advance::Changed {
             actual: DeliveryState::Staged
-        })
+        }
     );
     assert_eq!(
         s.advance(
@@ -107,7 +113,7 @@ fn contract(s: &dyn DeliveryStore) {
             11
         )
         .unwrap(),
-        Err(TransitionError::NotFound)
+        Advance::NotFound
     );
     // the whole road
     let steps = [
@@ -131,6 +137,7 @@ fn contract(s: &dyn DeliveryStore) {
         let got = s
             .advance("a", from, to, update, 20 + n as u64)
             .unwrap()
+            .advanced()
             .unwrap();
         assert_eq!(got.state, to);
         assert_eq!(got.finished_at.is_some(), to.is_final());
@@ -144,10 +151,10 @@ fn contract(s: &dyn DeliveryStore) {
     assert_eq!(
         s.advance("a", DeliveryState::Done, DeliveryState::Failed, up(), 30)
             .unwrap(),
-        Err(TransitionError::Illegal {
+        Advance::Illegal {
             from: DeliveryState::Done,
             to: DeliveryState::Failed
-        })
+        }
     );
     // the repository is free again, and the last done delivery is readable
     assert_eq!(s.in_flight(&RepoId::new("r1")).unwrap(), None);
@@ -159,7 +166,10 @@ fn contract(s: &dyn DeliveryStore) {
         "a"
     );
     assert_eq!(s.last_done(&RepoId::new("r2")).unwrap(), None);
-    assert_eq!(s.start(rec("f", "r1", "u", 10), limits()).unwrap(), Ok(()));
+    assert_eq!(
+        s.start(rec("f", "r1", "u", 10), limits()).unwrap(),
+        Start::Started
+    );
     let failed = s
         .advance(
             "f",
@@ -172,6 +182,7 @@ fn contract(s: &dyn DeliveryStore) {
             40,
         )
         .unwrap()
+        .advanced()
         .unwrap();
     assert_eq!(failed.reason.as_deref(), Some("not_a_successor"));
     // a failed delivery is not "done"
@@ -195,7 +206,10 @@ fn the_schema_is_idempotent_and_the_index_alone_keeps_one_in_flight() {
     let db = SqliteDb::open_in_memory().unwrap();
     let s = SqliteDeliveryStore::new(db.clone()).unwrap();
     let again = SqliteDeliveryStore::new(db.clone()).unwrap();
-    s.start(rec("a", "r1", "u", 1), limits()).unwrap().unwrap();
+    assert_eq!(
+        s.start(rec("a", "r1", "u", 1), limits()).unwrap(),
+        Start::Started
+    );
     // behind the store's back: a second in-flight row for the repository is refused by the index
     let conn = db.lock().unwrap();
     let r = conn.execute(

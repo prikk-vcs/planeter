@@ -78,36 +78,79 @@ pub enum StageRefusal {
     IdTaken,
 }
 
-/// Why a stage cannot be claimed for a confirmation.
+/// The answer of [`StageStore::put`]: **one flat enum** (RFC 016 Amendment 1 R-1; a nested `Result` is two kinds of "no" for one question).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClaimError {
+pub enum Put {
+    /// The stage is kept.
+    Kept,
+    /// The principal already holds [`StageLimits::per_principal`] stages.
+    TooManyForPrincipal { limit: u32 },
+    /// The stages would hold more than [`StageLimits::total_bytes`].
+    BudgetExceeded { limit: u64 },
+    /// A stage with this id exists (a bug or a collision of random ids).
+    IdTaken,
+}
+
+impl Put {
+    /// The refusal this answer is, if it is one (what a caller's own error carries).
+    pub fn refusal(self) -> Option<StageRefusal> {
+        match self {
+            Put::Kept => None,
+            Put::TooManyForPrincipal { limit } => Some(StageRefusal::TooManyForPrincipal { limit }),
+            Put::BudgetExceeded { limit } => Some(StageRefusal::BudgetExceeded { limit }),
+            Put::IdTaken => Some(StageRefusal::IdTaken),
+        }
+    }
+}
+
+impl From<StageRefusal> for Put {
+    fn from(r: StageRefusal) -> Self {
+        match r {
+            StageRefusal::TooManyForPrincipal { limit } => Put::TooManyForPrincipal { limit },
+            StageRefusal::BudgetExceeded { limit } => Put::BudgetExceeded { limit },
+            StageRefusal::IdTaken => Put::IdTaken,
+        }
+    }
+}
+
+/// The answer of [`StageStore::claim`]: **one flat enum**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claim {
+    /// The stage is `confirming` now, and this caller's: the record as it was claimed.
+    Claimed(StageRecord),
     /// There is no such stage, or it is not this principal's: the two are not told apart.
     NotFound,
     /// Its day is over.
     Expired,
-    /// A confirmation is running on it.
+    /// A confirmation is running on it (a claim that lost to another's is this answer).
     InUse,
+}
+
+impl Claim {
+    /// The record, if the stage was claimed.
+    pub fn claimed(self) -> Option<StageRecord> {
+        match self {
+            Claim::Claimed(r) => Some(r),
+            _ => None,
+        }
+    }
 }
 
 /// Persistence of [`StageRecord`]s.
 pub trait StageStore: Send + Sync {
-    /// Keep a new stage if it fits under `limits` (counting the rows now stored); the check and the insert are one step.
-    fn put(
-        &self,
-        record: StageRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StageRefusal>>;
+    /// Keep a new stage if it fits under `limits` (counting the rows now stored); **the check and the insert are one step** (one
+    /// transaction that takes the write lock first), so of several callers racing for the last place of a principal, or for the last of the
+    /// byte budget, exactly the ones that fit are [`Put::Kept`] and the others are told which limit they met. A record whose id exists is
+    /// [`Put::IdTaken`], and nothing is written. The limits are those of this call, not stored.
+    fn put(&self, record: StageRecord, limits: StageLimits) -> Result<Put>;
 
     /// The stage, whoever it belongs to (the caller compares the principal).
     fn get(&self, stage_id: &str) -> Result<Option<StageRecord>>;
 
-    /// `staged` → `confirming`, for `principal`, at `now`: one winner among concurrent callers.
-    fn claim(
-        &self,
-        stage_id: &str,
-        principal: &str,
-        now: u64,
-    ) -> Result<std::result::Result<StageRecord, ClaimError>>;
+    /// `staged` → `confirming`, for `principal`, at `now`: **one winner among concurrent callers**, the others [`Claim::InUse`]. A stage that
+    /// does not exist or is another principal's is [`Claim::NotFound`]; one whose `expires_at` is at or before `now` is [`Claim::Expired`]
+    /// (and is not claimed).
+    fn claim(&self, stage_id: &str, principal: &str, now: u64) -> Result<Claim>;
 
     /// `confirming` → `staged` (a confirmation that failed in a way the creator may try again).
     fn release(&self, stage_id: &str) -> Result<()>;

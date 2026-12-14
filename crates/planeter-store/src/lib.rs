@@ -26,8 +26,8 @@ pub use change::{
     pack_ids, unpack_ids,
 };
 pub use delivery::{
-    DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, StartRefusal, TransitionError,
-    transition,
+    Advance, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, Start, StartRefusal,
+    TransitionError, transition,
 };
 pub use key_events::{DETAIL_MAX_CHARS, KeyEvent, KeyEventStore, KeySource};
 pub use lease::{HolderRecord, LeaseRecordStore};
@@ -41,5 +41,5 @@ pub use review::{
     ModerationOutcome, ReviewFailPoint, ReviewStore,
 };
 pub use revision::RevisionStore;
-pub use stage::{ClaimError, StageLimits, StageRecord, StageRefusal, StageState, StageStore};
+pub use stage::{Claim, Put, StageLimits, StageRecord, StageRefusal, StageState, StageStore};
 pub use store::{RepositoryStore, Rule, StoreError};

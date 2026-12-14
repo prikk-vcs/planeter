@@ -61,8 +61,8 @@ use planeter_prikk::model::TrustedKey;
 use planeter_prikk::sandbox::{IncomingBounds, TIMEOUT_EXIT_CODE};
 use planeter_prikk::{CliPrikkRepo, PrikkError, PrikkRepo, RepositoryFormat, Sandbox};
 use planeter_store::{
-    ChangeState, ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId,
-    RepositoryRecord, StageLimits, StartRefusal, TransitionError, UserId,
+    Advance, ChangeState, ChangeStore, DeliveryRecord, DeliveryState, DeliveryStore,
+    DeliveryUpdate, RepoId, RepositoryRecord, StageLimits, Start, StartRefusal, UserId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -761,10 +761,10 @@ impl DeliveryService {
             .advance(id, from, to, update, self.now())
             .map_err(|e| unavailable("cannot move the delivery", e))?
         {
-            Ok(r) => Ok(r),
-            Err(TransitionError::NotFound) => Err(DeliveryError::NotFound),
-            Err(TransitionError::Changed { actual }) => Err(DeliveryError::NotConfirmable(actual)),
-            Err(TransitionError::Illegal { from, .. }) => Err(DeliveryError::NotConfirmable(from)),
+            Advance::Advanced(r) => Ok(r),
+            Advance::NotFound => Err(DeliveryError::NotFound),
+            Advance::Changed { actual } => Err(DeliveryError::NotConfirmable(actual)),
+            Advance::Illegal { from, .. } => Err(DeliveryError::NotConfirmable(from)),
         }
     }
 
@@ -857,17 +857,19 @@ impl DeliveryService {
             .start(row, self.config.stage_limits)
             .map_err(|e| unavailable("cannot keep the delivery", e))?
         {
-            Ok(()) => {}
-            Err(StartRefusal::RepoBusy) => {
+            Start::Started => {}
+            Start::RepoBusy => {
                 self.metrics.delivery("busy");
                 return Err(DeliveryError::Busy {
                     retry_after: self.config.lease_wait,
                 });
             }
-            Err(StartRefusal::IdTaken) => return Err(DeliveryError::Unavailable),
-            Err(other) => {
+            Start::IdTaken => return Err(DeliveryError::Unavailable),
+            other @ (Start::TooManyForPrincipal { .. } | Start::BudgetExceeded { .. }) => {
                 self.metrics.delivery("stage_limit");
-                return Err(DeliveryError::StageLimit(other));
+                return Err(DeliveryError::StageLimit(
+                    other.refusal().expect("a refusal"),
+                ));
             }
         }
         let guard = DeliveryGuard {
@@ -2118,7 +2120,7 @@ impl Drop for DeliveryGuard {
                     DeliveryUpdate::default(),
                     now(),
                 ),
-                Ok(Ok(_))
+                Ok(Advance::Advanced(_))
             ) {
                 discard_dir(&id, &dir);
             }

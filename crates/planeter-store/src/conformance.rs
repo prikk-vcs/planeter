@@ -22,7 +22,7 @@ use crate::change::{
     ChangeRecord, ChangeState, ChangeStore, ClaimOutcome, IntentState, LeaveOutcome, NewRevision,
     RecordOutcome, RevisionTarget,
 };
-use crate::delivery::{DeliveryRecord, DeliveryState, DeliveryStore, StartRefusal};
+use crate::delivery::{DeliveryRecord, DeliveryState, DeliveryStore, Start};
 use crate::model::RepoId;
 use crate::review::{
     CommentRecord, DecisionOutcome, DecisionRecord, ModerationOutcome, ReviewStore,
@@ -1070,10 +1070,13 @@ pub fn i1_one_delivery_in_flight_per_repository(world: &dyn World, race: Race) {
                 limits,
             )
         });
-        let kept = out.iter().filter(|r| matches!(r, Ok(Ok(())))).count();
+        let kept = out
+            .iter()
+            .filter(|r| matches!(r, Ok(Start::Started)))
+            .count();
         let busy = out
             .iter()
-            .filter(|r| matches!(r, Ok(Err(StartRefusal::RepoBusy))))
+            .filter(|r| matches!(r, Ok(Start::RepoBusy)))
             .count();
         let live = h[0].deliveries.non_final().unwrap();
         if kept != 1 || busy != out.len() - 1 || live.len() != 1 {

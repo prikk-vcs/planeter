@@ -7,8 +7,8 @@ use planeter_store::delivery::applied;
 use planeter_store::delivery::refusal;
 use planeter_store::store::Result;
 use planeter_store::{
-    DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId, StageLimits,
-    StartRefusal, TransitionError, transition,
+    Advance, DeliveryRecord, DeliveryState, DeliveryStore, DeliveryUpdate, RepoId, StageLimits,
+    Start, transition,
 };
 
 // ---------------------------------------------------------------------------------------------------- SQLite
@@ -146,11 +146,7 @@ fn i(v: u64) -> i64 {
 }
 
 impl DeliveryStore for SqliteDeliveryStore {
-    fn start(
-        &self,
-        record: DeliveryRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StartRefusal>> {
+    fn start(&self, record: DeliveryRecord, limits: StageLimits) -> Result<Start> {
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -167,7 +163,7 @@ impl DeliveryStore for SqliteDeliveryStore {
             out
         };
         if let Some(r) = refusal(&existing, &record, limits) {
-            return Ok(Err(r));
+            return Ok(r.into());
         }
         tx.execute(
             &format!("INSERT INTO deliveries ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
@@ -190,7 +186,7 @@ impl DeliveryStore for SqliteDeliveryStore {
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(Ok(()))
+        Ok(Start::Started)
     }
 
     fn get(&self, delivery_id: &str) -> Result<Option<DeliveryRecord>> {
@@ -222,7 +218,7 @@ impl DeliveryStore for SqliteDeliveryStore {
         to: DeliveryState,
         update: DeliveryUpdate,
         now: u64,
-    ) -> Result<std::result::Result<DeliveryRecord, TransitionError>> {
+    ) -> Result<Advance> {
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -236,14 +232,14 @@ impl DeliveryStore for SqliteDeliveryStore {
             .optional()
             .map_err(backend)?;
         let Some(row) = row else {
-            return Ok(Err(TransitionError::NotFound));
+            return Ok(Advance::NotFound);
         };
         let row = decode(row)?;
         if row.state != from {
-            return Ok(Err(TransitionError::Changed { actual: row.state }));
+            return Ok(Advance::Changed { actual: row.state });
         }
         if let Err(e) = transition(from, to) {
-            return Ok(Err(e));
+            return Ok(e.into());
         }
         let next = applied(row, to, update, now);
         tx.execute(
@@ -262,7 +258,7 @@ impl DeliveryStore for SqliteDeliveryStore {
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(Ok(next))
+        Ok(Advance::Advanced(next))
     }
 
     fn non_final(&self) -> Result<Vec<DeliveryRecord>> {

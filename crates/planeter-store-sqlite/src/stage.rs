@@ -6,8 +6,8 @@ use crate::sqlite::{SqliteDb, backend};
 use planeter_store::stage::refusal;
 use planeter_store::store::Result;
 use planeter_store::{
-    ClaimError, Owner, ProposalPolicy, StageLimits, StageRecord, StageRefusal, StageState,
-    StageStore, StoreError, Visibility,
+    Claim, Owner, ProposalPolicy, Put, StageLimits, StageRecord, StageState, StageStore,
+    StoreError, Visibility,
 };
 
 // ---------------------------------------------------------------------------------------------------- SQLite
@@ -143,11 +143,7 @@ impl SqliteStageStore {
 }
 
 impl StageStore for SqliteStageStore {
-    fn put(
-        &self,
-        record: StageRecord,
-        limits: StageLimits,
-    ) -> Result<std::result::Result<(), StageRefusal>> {
+    fn put(&self, record: StageRecord, limits: StageLimits) -> Result<Put> {
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -164,7 +160,7 @@ impl StageStore for SqliteStageStore {
             out
         };
         if let Some(r) = refusal(&existing, &record, limits) {
-            return Ok(Err(r));
+            return Ok(r.into());
         }
         let (kind, handle) = match &record.owner {
             Owner::User(h) => ("user", h.as_str()),
@@ -194,7 +190,7 @@ impl StageStore for SqliteStageStore {
         )
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
-        Ok(Ok(()))
+        Ok(Put::Kept)
     }
 
     fn get(&self, stage_id: &str) -> Result<Option<StageRecord>> {
@@ -207,12 +203,7 @@ impl StageStore for SqliteStageStore {
             .next())
     }
 
-    fn claim(
-        &self,
-        stage_id: &str,
-        principal: &str,
-        now: u64,
-    ) -> Result<std::result::Result<StageRecord, ClaimError>> {
+    fn claim(&self, stage_id: &str, principal: &str, now: u64) -> Result<Claim> {
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -228,14 +219,14 @@ impl StageStore for SqliteStageStore {
             .optional()
             .map_err(backend)?;
         let Some(row) = row else {
-            return Ok(Err(ClaimError::NotFound));
+            return Ok(Claim::NotFound);
         };
         let mut record = decode(row)?;
         if record.state == StageState::Confirming {
-            return Ok(Err(ClaimError::InUse));
+            return Ok(Claim::InUse);
         }
         if record.expires_at <= now {
-            return Ok(Err(ClaimError::Expired));
+            return Ok(Claim::Expired);
         }
         tx.execute(
             "UPDATE repo_stages SET state = 'confirming' WHERE stage_id = ?1 AND state = 'staged'",
@@ -244,7 +235,7 @@ impl StageStore for SqliteStageStore {
         .map_err(backend)?;
         tx.commit().map_err(backend)?;
         record.state = StageState::Confirming;
-        Ok(Ok(record))
+        Ok(Claim::Claimed(record))
     }
 
     fn release(&self, stage_id: &str) -> Result<()> {
