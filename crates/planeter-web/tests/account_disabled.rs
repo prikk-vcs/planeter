@@ -48,8 +48,8 @@ impl PasswordHasher for Counting {
 
 struct World {
     router: Router,
-    accounts: planeter_store_sqlite::SqliteAccountStore,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    accounts: planeter_store_sqlite::AccountSetup,
+    sessions: planeter_store_sqlite::SessionSetup,
     hasher: Arc<Counting>,
 }
 

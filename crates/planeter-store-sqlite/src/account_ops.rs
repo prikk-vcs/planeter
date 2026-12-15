@@ -718,7 +718,7 @@ impl AccountOps for SqliteAccountOps {
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .map_err(be)?;
-            let admins = administrators(&conn, &repo_id, &kind, &owner, None).map_err(be)?;
+            let admins = administrators(conn, &repo_id, &kind, &owner, None).map_err(be)?;
             if admins.len() == 1 && admins.contains(handle) {
                 sole.push(format!("{owner}/{name}"));
             }
@@ -743,12 +743,12 @@ impl AccountOps for SqliteAccountOps {
         // never between two of the statements.
         let tx = guard.transaction().map_err(be)?;
         let conn = &*tx;
-        let Some((repo_id, kind, shown_owner)) = resolve_repo(&conn, owner, name).map_err(be)?
+        let Some((repo_id, kind, shown_owner)) = resolve_repo(conn, owner, name).map_err(be)?
         else {
             return Ok(None);
         };
         Ok(Some(
-            !administrators(&conn, &repo_id, &kind, &shown_owner, None)
+            !administrators(conn, &repo_id, &kind, &shown_owner, None)
                 .map_err(be)?
                 .is_empty(),
         ))
@@ -764,7 +764,7 @@ impl AccountOps for SqliteAccountOps {
         // never between two of the statements.
         let tx = guard.transaction().map_err(be)?;
         let conn = &*tx;
-        let total = count(&conn, "SELECT COUNT(*) FROM accounts", []).map_err(be)?;
+        let total = count(conn, "SELECT COUNT(*) FROM accounts", []).map_err(be)?;
         let mut stmt = conn
             .prepare(
                 "SELECT user, display_name, disabled_at IS NOT NULL, password_hash IS NOT NULL, \

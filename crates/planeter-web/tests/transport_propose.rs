@@ -356,7 +356,7 @@ struct World {
     revisions: Arc<dyn planeter_store::RevisionStore>,
     hosting: Arc<HostingService>,
     store: Arc<dyn planeter_store::RepositoryStore>,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
     recovery: Arc<RecoveryService>,
     recoveries: Arc<dyn planeter_store::RecoveryStore>,
     artifacts: Arc<ArtifactStore>,

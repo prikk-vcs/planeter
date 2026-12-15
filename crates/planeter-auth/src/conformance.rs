@@ -395,7 +395,7 @@ pub fn racing_links_of_one_identity_have_one_winner(world: &dyn AccountWorld, ra
     rounds(world, &race, |round, h| {
         account(&h[0], "alice");
         account(&h[0], "bob");
-        let who = |i: usize| if i % 2 == 0 { "alice" } else { "bob" };
+        let who = |i: usize| if i.is_multiple_of(2) { "alice" } else { "bob" };
         let out = race_with(&race, |i| {
             at(h, i)
                 .ops
@@ -819,7 +819,7 @@ pub fn racing_password_writes_have_one_winner(world: &dyn AccountWorld, race: Ra
         let events = events_of(&h[0], "alice", AccountEventKind::PasswordChanged);
         let left = live_sessions(&h[0], "alice", NOW + 11);
         let ok = winners.len() == 1
-            && out.iter().all(|r| matches!(r, Ok(_)))
+            && out.iter().all(|r| r.is_ok())
             && matches!(&out[winners[0]], Ok(Some(w)) if w.ended == 3 && events.len() == 1 && events[0] == w.event)
             && stored == Some(pw(&format!("new-{}", winners[0])))
             && left == 1;
@@ -882,7 +882,7 @@ pub fn racing_password_writes_have_one_winner(world: &dyn AccountWorld, race: Ra
         let changes_ok = out
             .iter()
             .filter(|(k, _)| *k == "change")
-            .all(|(_, r)| matches!(r, Ok(_)));
+            .all(|(_, r)| r.is_ok());
         let left = live_sessions(&h[0], "alice", NOW + 11);
         let written = events_of(&h[0], "alice", AccountEventKind::PasswordChanged).len()
             + events_of(&h[0], "alice", AccountEventKind::PasswordSet).len()

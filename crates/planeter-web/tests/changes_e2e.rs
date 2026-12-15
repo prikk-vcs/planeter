@@ -292,7 +292,7 @@ struct World {
     gate: Arc<planeter_web::PrikkGate>,
     spool: PathBuf,
     forge_keys: PathBuf,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
 }
 
 struct Opts {

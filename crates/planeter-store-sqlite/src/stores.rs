@@ -48,6 +48,17 @@ pub struct Stores {
     db: SqliteDb,
 }
 
+/// **Tests only** (the `test-support` feature): the names the tests of other crates give the stores that [`Stores`] hands them with their set-up
+/// writers, so that no file outside the engine names one of the engine's own types (`Stores` is the one name; these are what it returns).
+#[cfg(feature = "test-support")]
+pub type AccountSetup = SqliteAccountStore;
+/// See [`AccountSetup`]: the session store with `create_unchecked`.
+#[cfg(feature = "test-support")]
+pub type SessionSetup = SqliteSessionStore;
+/// See [`AccountSetup`]: the account-event store with `record` and `all`.
+#[cfg(feature = "test-support")]
+pub type EventSetup = SqliteAccountEventStore;
+
 /// The step of [`Stores::open`] that failed (the words the server's start-up line says after "cannot initialise").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -406,20 +417,20 @@ impl Stores {
 
     /// **Tests only:** the account store with its set-up writers (`upsert`, `disable`, `enable`, `link_oidc`), which are not part of the interface.
     #[cfg(feature = "test-support")]
-    pub fn account_setup(&self) -> SqliteAccountStore {
+    pub fn account_setup(&self) -> AccountSetup {
         SqliteAccountStore::new(self.db.clone()).expect("the account tables exist")
     }
 
     /// **Tests only:** the session store with its test-only opener (`create_unchecked`), which is not part of the interface; it is the store
     /// the server's `sessions` is (the same lifetime, the same database).
     #[cfg(feature = "test-support")]
-    pub fn session_setup(&self) -> SqliteSessionStore {
+    pub fn session_setup(&self) -> SessionSetup {
         self.session_store.clone()
     }
 
     /// **Tests only:** the account-event store with its set-up writer (`record`) and its whole read (`all`), which are not part of the interface.
     #[cfg(feature = "test-support")]
-    pub fn account_event_setup(&self) -> SqliteAccountEventStore {
+    pub fn account_event_setup(&self) -> EventSetup {
         SqliteAccountEventStore::over(self.db.clone())
     }
 

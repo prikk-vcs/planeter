@@ -20,7 +20,7 @@ const CSRF: &str = "tok123";
 
 struct App {
     router: Router,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
 }
 
 /// An app whose accounts are `names`: (account id, display name). Every account's password is `pw`.

@@ -61,7 +61,7 @@ struct World {
     router: Router,
     changes: Arc<dyn planeter_store::ChangeStore>,
     reviews: Arc<dyn planeter_store::ReviewStore>,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
 }
 
 fn dir(name: &str) -> PathBuf {

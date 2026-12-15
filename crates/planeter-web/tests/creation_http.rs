@@ -59,7 +59,7 @@ static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct World {
     router: Router,
     base: PathBuf,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
     repos: Arc<dyn planeter_store::RepositoryStore>,
     stages: Arc<dyn planeter_store::StageStore>,
 }

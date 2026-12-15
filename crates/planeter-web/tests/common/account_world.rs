@@ -40,8 +40,8 @@ pub struct World {
     pub router: Router,
     /// The sign-in's own throttle, the one `POST /login` uses: a test can ask whether an account's sign-in is locked.
     pub login_throttle: Arc<planeter_auth::LoginThrottle>,
-    pub accounts: planeter_store_sqlite::SqliteAccountStore,
-    pub sessions: planeter_store_sqlite::SqliteSessionStore,
+    pub accounts: planeter_store_sqlite::AccountSetup,
+    pub sessions: planeter_store_sqlite::SessionSetup,
     pub service: Arc<AccountService>,
     pub db: Stores,
 }

@@ -55,7 +55,7 @@ struct Harness {
     router: Router,
     gate: Arc<BlockingGate>,
     hasher: Arc<SlowHasher>,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
     csrf: String,
 }
 

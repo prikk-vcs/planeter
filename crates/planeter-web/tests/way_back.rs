@@ -76,7 +76,7 @@ impl HttpsFetcher for Mock {
 struct World {
     router: Router,
     fetcher: Arc<Mock>,
-    sessions: planeter_store_sqlite::SqliteSessionStore,
+    sessions: planeter_store_sqlite::SessionSetup,
 }
 
 fn world(name: &str) -> World {

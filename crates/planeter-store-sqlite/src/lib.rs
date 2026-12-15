@@ -39,4 +39,6 @@ pub use revision::SqliteRevisions;
 pub use sqlite::set_call_hook;
 pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
 pub use stage::SqliteStageStore;
+#[cfg(feature = "test-support")]
+pub use stores::{AccountSetup, EventSetup, SessionSetup};
 pub use stores::{OpenError, Part, Step, Stores, Transport};

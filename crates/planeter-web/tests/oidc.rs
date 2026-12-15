@@ -93,7 +93,7 @@ fn app_with_accounts(
 ) -> (
     AppState,
     Arc<MockFetcher>,
-    planeter_store_sqlite::SqliteAccountStore,
+    planeter_store_sqlite::AccountSetup,
 ) {
     let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
@@ -447,7 +447,7 @@ async fn an_identity_with_no_account_is_told_it_is_not_linked_in_the_same_plain_
 /// An account store that disables the account **after** it has been read once: the provider's answer has been checked against an active
 /// account, and the disable lands before the session is made.
 struct DisablesAfterRead {
-    inner: planeter_store_sqlite::SqliteAccountStore,
+    inner: planeter_store_sqlite::AccountSetup,
     armed: AtomicBool,
 }
 

@@ -12,7 +12,7 @@ use planeter_auth::AccountEventStore as _;
 use planeter_auth::{AccountEvent, AccountEventKind, EventBy, EventDetail, RepoRole};
 use planeter_core::ScopeAccess;
 
-fn store(w: &World) -> planeter_store_sqlite::SqliteAccountEventStore {
+fn store(w: &World) -> planeter_store_sqlite::EventSetup {
     w.db.account_event_setup()
 }
 

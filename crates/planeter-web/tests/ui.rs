@@ -29,10 +29,7 @@ fn app(subdir: &str, real: bool) -> AppState {
 }
 
 /// [`app`], and the session store behind it with its test-only opener (a sign-in made without a password).
-fn app_with_sessions(
-    subdir: &str,
-    real: bool,
-) -> (AppState, planeter_store_sqlite::SqliteSessionStore) {
+fn app_with_sessions(subdir: &str, real: bool) -> (AppState, planeter_store_sqlite::SessionSetup) {
     let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
