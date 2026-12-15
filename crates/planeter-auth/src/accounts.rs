@@ -25,7 +25,7 @@ use crate::events::{AccountEvent, AccountEventKind, EventBy};
 use crate::hashing::TokenHash;
 use crate::hashing::{PasswordHash, PasswordHasher};
 use crate::identity::AuthError;
-use crate::ops::AccountOps;
+use crate::ops::{AccountOps, PasswordWritten};
 use crate::password::NormalizedPassword;
 use crate::proof::PasswordProof;
 use crate::text::{escape_display, is_display_safe};
@@ -79,6 +79,8 @@ pub enum AccountError {
     NoSuchToken,
     /// A repository a token was to be limited to does not exist (`owner/name`).
     RepositoryUnknown(String),
+    /// A token was asked for from a sign-in that has ended (or is not the account's, or is older than the page required): nothing was made.
+    SessionEnded,
     Backend(String),
 }
 
@@ -99,6 +101,7 @@ impl AccountError {
             AccountError::Token(_) => "token",
             AccountError::NoSuchToken => "no_such_token",
             AccountError::RepositoryUnknown(_) => "repository_unknown",
+            AccountError::SessionEnded => "session_ended",
             AccountError::Backend(_) => "backend",
         }
     }
@@ -217,7 +220,7 @@ impl AccountService {
 
     /// Make an account (RFC 014 D-2): the handle rule, case-insensitive uniqueness across accounts, organizations and repository owners,
     /// a display name, and **no password unless one is given** (then the account signs in only through a linked identity). Writes
-    /// `created`, and `password_set` when there is a password.
+    /// `created`, and `password_set` when there is a password. **Returns the events it wrote**, in order.
     pub fn create_account(
         &self,
         handle: &str,
@@ -225,7 +228,7 @@ impl AccountService {
         password: Option<&NormalizedPassword>,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountError> {
+    ) -> Result<Vec<AccountEvent>, AccountError> {
         check_new_handle(handle, &*self.reserved).map_err(AccountError::Handle)?;
         let name = check_display_name(display_name).map_err(AccountError::DisplayName)?;
         let key = handle_key(handle);
@@ -238,16 +241,16 @@ impl AccountService {
 
     /// Set an account's password: **all its sessions end** (in the same transaction) and nothing else changes. `password_set` when the
     /// operator or the provider did it, `password_changed` when the holder did. It asks nothing about the password that was there: it is
-    /// the operator's act. A person changes their own with [`AccountService::change_password`].
+    /// the operator's act. A person changes their own with [`AccountService::change_password`]. **Returns the event it wrote.**
     pub fn set_password(
         &self,
         handle: &str,
         password: &NormalizedPassword,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountError> {
+    ) -> Result<AccountEvent, AccountError> {
         match self.write_password(handle, password, by, now, None, None)? {
-            Some(_) => Ok(()),
+            Some(written) => Ok(written.event),
             None => Err(AccountError::NoSuchAccount),
         }
     }
@@ -264,14 +267,16 @@ impl AccountService {
         now: u64,
         keep: Option<&str>,
     ) -> Result<Option<usize>, AccountError> {
-        self.write_password(
-            proof.user().as_str(),
-            password,
-            EventBy::SelfService,
-            now,
-            keep,
-            Some(proof.verified_hash()),
-        )
+        Ok(self
+            .write_password(
+                proof.user().as_str(),
+                password,
+                EventBy::SelfService,
+                now,
+                keep,
+                Some(proof.verified_hash()),
+            )?
+            .map(|written| written.ended))
     }
 
     /// The one write of a password. With `only_over`, the account must be active and its hash still that one. `None`: no account matched,
@@ -284,7 +289,7 @@ impl AccountService {
         now: u64,
         keep: Option<&str>,
         only_over: Option<&PasswordHash>,
-    ) -> Result<Option<usize>, AccountError> {
+    ) -> Result<Option<PasswordWritten>, AccountError> {
         let hash = self.hasher.hash(password.as_str()).0;
         let at = i64::try_from(now).unwrap_or(i64::MAX);
         let kind = if by == EventBy::SelfService {
@@ -311,6 +316,7 @@ impl AccountService {
     ) -> Result<bool, AccountError> {
         self.ops
             .end_session(handle, session_handle, keep, by, now)
+            .map(|event| event.is_some())
             .map_err(AccountError::from)
     }
 
@@ -325,10 +331,11 @@ impl AccountService {
     ) -> Result<usize, AccountError> {
         self.ops
             .end_other_sessions(handle, keep, by, now)
+            .map(|ended| ended.count)
             .map_err(AccountError::from)
     }
 
-    /// Link an identity `(issuer, subject)` to an account. `Ok(true)` when the link was made, `Ok(false)` when it already was this
+    /// Link an identity `(issuer, subject)` to an account. `Ok(Some(event))` when the link was made, `Ok(None)` when it already was this
     /// account's (nothing changes, no event). An identity linked to **another** account is refused (`IdentityTaken`): it is never moved
     /// silently. The event names the issuer's **host** only.
     pub fn link_oidc(
@@ -338,13 +345,13 @@ impl AccountService {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountError> {
+    ) -> Result<Option<AccountEvent>, AccountError> {
         self.ops
             .link_oidc(handle, issuer, subject, by, now)
             .map_err(AccountError::from)
     }
 
-    /// Remove the link of `(issuer, subject)` **from this account** (`NotLinked` when it is not this account's).
+    /// Remove the link of `(issuer, subject)` **from this account** (`NotLinked` when it is not this account's); the event.
     pub fn unlink_oidc(
         &self,
         handle: &str,
@@ -352,21 +359,21 @@ impl AccountService {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountError> {
+    ) -> Result<AccountEvent, AccountError> {
         self.ops
             .unlink_oidc(handle, issuer, subject, by, now)
             .map_err(AccountError::from)
     }
 
     /// Disable an account (RFC 014 D-6): its sessions end in this transaction and the reason is the event's detail. `Ok(false)` when it was
-    /// disabled already (nothing changes, no event).
+    /// disabled already (nothing changes, no event). The event when it was disabled now.
     pub fn disable(
         &self,
         handle: &str,
         reason: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountError> {
+    ) -> Result<Option<AccountEvent>, AccountError> {
         let at = i64::try_from(now).unwrap_or(i64::MAX);
         let reason = escape_display(reason, 200);
         self.ops
@@ -375,7 +382,12 @@ impl AccountService {
     }
 
     /// Enable a disabled account. `Ok(false)` when it was not disabled (nothing changes, no event).
-    pub fn enable(&self, handle: &str, by: EventBy, now: u64) -> Result<bool, AccountError> {
+    pub fn enable(
+        &self,
+        handle: &str,
+        by: EventBy,
+        now: u64,
+    ) -> Result<Option<AccountEvent>, AccountError> {
         self.ops.enable(handle, by, now).map_err(AccountError::from)
     }
 }
@@ -420,6 +432,8 @@ pub struct Granted {
     pub display_name: String,
     /// The role the account had of its own on the repository before (`Some(role)` equal to the one asked: nothing changed, no event).
     pub previous: Option<RepoRole>,
+    /// **The event this grant wrote**; `None` when `previous` equals the role asked (nothing changed).
+    pub event: Option<AccountEvent>,
 }
 
 /// What a revoke did.
@@ -427,6 +441,8 @@ pub struct Granted {
 pub struct Revoked {
     pub display_name: String,
     pub was: RepoRole,
+    /// The event this revocation wrote.
+    pub event: AccountEvent,
 }
 
 /// The repositories for which an account is the only administrator, bounded.
@@ -570,6 +586,24 @@ pub struct TokenSpec<'a> {
     pub repos: &'a [(String, String)],
     /// Unix seconds.
     pub expires_at: u64,
+    /// **The sign-in the token is made from**, when a person asks for it on their page; `None` for the operator's command and every caller
+    /// that has no sign-in (a type, not a flag: a caller says `None` in so many words). See [`SessionCheck`].
+    pub from_session: Option<SessionCheck<'a>>,
+}
+
+/// The sign-in a token is made from, **as a fact the store checks in the transaction that makes the token** (RFC 016 Amendment 1 §2.5:
+/// a token is not made from a sign-in that has just ended). The **rule stays in the page** (how recent a sign-in must be: `not_before` is the
+/// time the page computed from it); the store only checks that the sign-in is there **now**, in the same transaction as the insert.
+///
+/// When it is `Some`, the token is made only if the session row exists, **belongs to the account** (`spec.handle`), has not expired at `now`
+/// and was created **at or after** `not_before`; otherwise [`AccountRefusal::SessionEnded`](crate::AccountRefusal::SessionEnded) and nothing
+/// is written (no token, no event).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionCheck<'a> {
+    /// What a store keeps of the session's id: [`SessionId::hash`](crate::SessionId::hash) of the cookie's value.
+    pub id_hash: &'a str,
+    /// The sign-in must have been made at or after this time (unix seconds).
+    pub not_before: u64,
 }
 
 /// What a token creation made.
@@ -580,6 +614,15 @@ pub struct MadeToken {
     pub display_name: String,
     /// The repositories the token is limited to, as `owner/name` (empty: all).
     pub repos: Vec<String>,
+    /// The event this creation wrote.
+    pub event: AccountEvent,
+}
+
+/// What a token revocation did: the token's name, and the event it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokedToken {
+    pub name: String,
+    pub event: AccountEvent,
 }
 impl AccountService {
     /// Make a token for an account, **in one transaction with its `token_created` event**: the account exists and is not disabled, every
@@ -611,14 +654,14 @@ impl AccountService {
     }
 
     /// Revoke the token with this public `id` **that belongs to `handle`**, in one transaction with the `token_revoked` event (the token's
-    /// **name** only). Another account's id is `NoSuchToken` and nothing is written. Returns the token's name.
+    /// **name** only). Another account's id is `NoSuchToken` and nothing is written. Returns the token's name and the event.
     pub fn revoke_token_of(
         &self,
         handle: &str,
         id: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<String, AccountError> {
+    ) -> Result<RevokedToken, AccountError> {
         self.ops
             .revoke_token(handle, id, by, now)
             .map_err(AccountError::from)

@@ -32,14 +32,15 @@ pub mod throttle;
 pub use accounts::{
     AccountDetail, AccountError, AccountList, AccountRow, AccountService, DISPLAY_NAME_MAX,
     DisplayNameError, Granted, MadeToken, OWN_LOG_EVENTS, PASSWORD_FORM_USES_PER_HOUR, RepoRole,
-    Revoked, SoleAdministrator, TOKEN_CREATIONS_PER_HOUR, TokenSpec, check_display_name,
+    Revoked, RevokedToken, SessionCheck, SoleAdministrator, TOKEN_CREATIONS_PER_HOUR, TokenSpec,
+    check_display_name,
 };
 pub use authenticator::Authenticator;
 pub use credential::{
     CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord,
     TOKEN_DAYS_DEFAULT, TOKEN_DAYS_MAX, TOKEN_LIFETIME_MAX_SECS, TOKEN_NAME_MAX,
     TOKEN_TOUCH_INTERVAL_SECS, TOKENS_MAX, TokenError, TokenListing, TokenRecord, check_new_token,
-    touch_due,
+    touch_bound, touch_due,
 };
 pub use events::{
     AccountEvent, AccountEventKind, AccountEventStore, EVENT_DETAIL_MAX_CHARS, EventBy,
@@ -54,7 +55,7 @@ pub use oidc::{
     BeginLogin, OidcConfig, OidcError, OidcProvider, OidcVerifier, PENDING_TTL_SECS,
     UnconfiguredOidc, VerifiedIdentity,
 };
-pub use ops::{AccountOps, AccountRefusal};
+pub use ops::{AccountOps, AccountRefusal, OthersEnded, PasswordWritten};
 pub use proof::{PasswordProof, ProviderProof, SignInProof};
 pub use session::{
     SESSION_HOURS_DEFAULT, SESSION_HOURS_MAX, SESSION_HOURS_MIN, SESSION_TTL_SECS,

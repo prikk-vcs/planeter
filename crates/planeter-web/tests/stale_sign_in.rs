@@ -125,13 +125,19 @@ async fn a_disable_during_a_sign_in_leaves_no_session_even_after_enable() {
             service
                 .disable("alice", "gone", EventBy::Operator, NOW)
                 .unwrap()
+                .is_some()
         );
     });
     let r = log_in(&w, "alice", "pw").await;
     assert!(hasher.done(), "the account was disabled during the sign-in");
     assert_eq!(sign_ins(&w), 0, "no session while disabled: {}", r.status);
     assert_eq!(r.status.as_u16(), 401);
-    assert!(w.service.enable("alice", EventBy::Operator, NOW).unwrap());
+    assert!(
+        w.service
+            .enable("alice", EventBy::Operator, NOW)
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(sign_ins(&w), 0, "and none comes back with enable");
 }
 
@@ -210,12 +216,16 @@ async fn enable_leaves_no_sign_in_that_a_disabled_account_still_held() {
             w.service
                 .disable("alice", "gone", EventBy::Operator, NOW)
                 .unwrap()
+                .is_some()
         );
         // written directly, as a sign-in that slipped past the disable was in 0.12.1
         sign_in(&w, "alice");
         assert_eq!(sign_ins(&w), 1);
         let enabled = if by_service {
-            w.service.enable("alice", EventBy::Operator, NOW).unwrap()
+            w.service
+                .enable("alice", EventBy::Operator, NOW)
+                .unwrap()
+                .is_some()
         } else {
             w.accounts.enable(&alice()).unwrap()
         };

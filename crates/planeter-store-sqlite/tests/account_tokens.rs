@@ -109,6 +109,7 @@ fn spec<'a>(
         access,
         repos,
         expires_at: NOW + days * DAY,
+        from_session: None,
     }
 }
 
@@ -374,15 +375,18 @@ fn a_token_is_revoked_by_id_and_holder_with_an_event_that_names_the_token_only()
     assert_eq!(dump(&w.db), before);
     assert!(auth(&w).authenticate_token("tok-a").is_ok());
     // The holder revokes: the next use is refused; the event says the name and no secret.
-    assert_eq!(
-        w.service
-            .revoke_token_of("alice", &a.id, EventBy::Operator, NOW + 5)
-            .unwrap(),
-        "alice's laptop"
-    );
+    let revoked = w
+        .service
+        .revoke_token_of("alice", &a.id, EventBy::Operator, NOW + 5)
+        .unwrap();
+    assert_eq!(revoked.name, "alice's laptop");
     assert!(auth(&w).authenticate_token("tok-a").is_err());
     assert!(auth(&w).authenticate_token("tok-b").is_ok());
     let e = w.events.recent("alice", 1).unwrap().remove(0);
+    assert_eq!(
+        revoked.event, e,
+        "the event the call answers is the one it wrote"
+    );
     assert_eq!(
         (e.kind, e.detail.as_str()),
         (AccountEventKind::TokenRevoked, "alice's laptop")

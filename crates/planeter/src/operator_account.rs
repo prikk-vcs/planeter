@@ -404,22 +404,11 @@ pub(crate) fn event_sentence(t: &T, e: &AccountEvent) -> String {
 }
 
 impl Ctx<'_> {
-    /// Print the sentence of the newest event of `handle`: the act that has just been written.
-    fn say_latest(&self, handle: &str) {
-        if let Ok(mut recent) = self.events.recent(handle, 1)
-            && let Some(e) = recent.pop()
-        {
-            println!("{}", event_sentence(self.t, &e));
-        }
-    }
-
-    /// Print the sentences of the newest `n` events of `handle`, oldest first.
-    fn say_recent(&self, handle: &str, n: usize) {
-        if let Ok(mut recent) = self.events.recent(handle, n) {
-            recent.reverse();
-            for e in recent {
-                println!("{}", event_sentence(self.t, &e));
-            }
+    /// Print the sentences of the events **this act wrote** (the ones the operation returned, in the order it wrote them): never "the newest
+    /// event of the account", which with the server running beside is another writer's when two acts meet.
+    fn say(&self, events: &[AccountEvent]) {
+        for e in events {
+            println!("{}", event_sentence(self.t, e));
         }
     }
 
@@ -510,7 +499,8 @@ impl Ctx<'_> {
             // The token commands' errors (`operator_token.rs`): the account commands never make them.
             other @ (AccountError::Token(_)
             | AccountError::NoSuchToken
-            | AccountError::RepositoryUnknown(_)) => backend(t, &other.to_string()),
+            | AccountError::RepositoryUnknown(_)
+            | AccountError::SessionEnded) => backend(t, &other.to_string()),
         }
     }
 
@@ -603,17 +593,18 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                     Err(code) => return code,
                 },
             };
-            if let Err(e) = ctx.service.create_account(
+            let events = match ctx.service.create_account(
                 &handle,
                 &name,
                 password.as_ref(),
                 EventBy::Operator,
                 now,
             ) {
-                return ctx.refuse(&e, &handle, "");
-            }
+                Ok(events) => events,
+                Err(e) => return ctx.refuse(&e, &handle, ""),
+            };
             // What the holder will read: the account was created, and (with a password) that a password was set.
-            ctx.say_recent(&handle, if password.is_some() { 2 } else { 1 });
+            ctx.say(&events);
             let shown = name.trim();
             let line = if password.is_some() {
                 t.msg(Key::OperatorAccountDoneHasPassword)
@@ -639,13 +630,13 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 Ok(p) => p,
                 Err(code) => return code,
             };
-            if let Err(e) = ctx
+            match ctx
                 .service
                 .set_password(&handle, &password, EventBy::Operator, now)
             {
-                return ctx.refuse(&e, &handle, "");
+                Ok(event) => ctx.say(&[event]),
+                Err(e) => return ctx.refuse(&e, &handle, ""),
             }
-            ctx.say_latest(&handle);
             println!("{}", t.get(Key::OperatorAccountDoneSessionsEnded));
             say_passwords_off(t);
             exit::DONE
@@ -684,8 +675,8 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 .service
                 .disable(&handle, &reason, EventBy::Operator, now)
             {
-                Ok(true) => {}
-                Ok(false) => {
+                Ok(Some(event)) => ctx.say(&[event]),
+                Ok(None) => {
                     return fail(
                         t.msg(Key::OperatorAccountErrorAlreadyDisabled)
                             .with("handle", &handle),
@@ -694,7 +685,6 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 }
                 Err(e) => return ctx.refuse(&e, &handle, ""),
             }
-            ctx.say_latest(&handle);
             println!("{}", t.get(Key::OperatorAccountDoneDisabled));
             exit::DONE
         }
@@ -712,8 +702,8 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 );
             }
             match ctx.service.enable(&handle, EventBy::Operator, now) {
-                Ok(true) => {}
-                Ok(false) => {
+                Ok(Some(event)) => ctx.say(&[event]),
+                Ok(None) => {
                     return fail(
                         t.msg(Key::OperatorAccountErrorNotDisabled)
                             .with("handle", &handle),
@@ -722,7 +712,6 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 }
                 Err(e) => return ctx.refuse(&e, &handle, ""),
             }
-            ctx.say_latest(&handle);
             println!("{}", t.get(Key::OperatorAccountDoneEnabled));
             exit::DONE
         }
@@ -738,8 +727,8 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 .service
                 .link_oidc(&handle, &issuer, &subject, EventBy::Operator, now)
             {
-                Ok(true) => {
-                    ctx.say_latest(&handle);
+                Ok(Some(event)) => {
+                    ctx.say(&[event]);
                     println!(
                         "{}",
                         t.msg(Key::OperatorAccountDoneLinked)
@@ -748,7 +737,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                     );
                     exit::DONE
                 }
-                Ok(false) => fail(
+                Ok(None) => fail(
                     t.msg(Key::OperatorAccountErrorAlreadyLinked)
                         .with("handle", &handle),
                     exit::REFUSED,
@@ -768,8 +757,8 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 .service
                 .unlink_oidc(&handle, &issuer, &subject, EventBy::Operator, now)
             {
-                Ok(()) => {
-                    ctx.say_latest(&handle);
+                Ok(event) => {
+                    ctx.say(&[event]);
                     println!(
                         "{}",
                         t.msg(Key::OperatorAccountDoneUnlinked)
@@ -800,7 +789,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                     exit::REFUSED,
                 ),
                 Ok(g) => {
-                    ctx.say_latest(&handle);
+                    ctx.say(g.event.as_slice());
                     let means = t.get(match role {
                         RepoRole::Read => Key::OperatorAccountRoleRead,
                         RepoRole::Write => Key::OperatorAccountRoleWrite,
@@ -838,7 +827,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 now,
             ) {
                 Ok(r) => {
-                    ctx.say_latest(&handle);
+                    ctx.say(std::slice::from_ref(&r.event));
                     println!(
                         "{}",
                         t.msg(Key::OperatorAccountDoneRevoked)

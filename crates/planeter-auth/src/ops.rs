@@ -16,7 +16,7 @@
 //! costs) are the next handoff's.
 
 use crate::accounts::{
-    AccountDetail, AccountError, AccountList, Granted, MadeToken, RepoRole, Revoked,
+    AccountDetail, AccountError, AccountList, Granted, MadeToken, RepoRole, Revoked, RevokedToken,
     SoleAdministrator, TokenSpec,
 };
 use crate::credential::TokenError;
@@ -48,6 +48,10 @@ pub enum AccountRefusal {
     NoSuchToken,
     /// A repository a token was to be limited to does not exist (`owner/name`).
     RepositoryUnknown(String),
+    /// A token was asked for **from a sign-in** ([`SessionCheck`](crate::SessionCheck)) that is no longer there, is not the account's, has
+    /// ended, or was made before the time the page asked for: the sign-in the person is using has ended since the page checked it. Nothing
+    /// was made, and no event was written. The page answers it as it answers a sign-in that is no longer recent.
+    SessionEnded,
     /// The backend failed; everything was rolled back.
     Backend(String),
 }
@@ -72,15 +76,34 @@ impl From<AccountRefusal> for AccountError {
             AccountRefusal::Token(e) => AccountError::Token(e),
             AccountRefusal::NoSuchToken => AccountError::NoSuchToken,
             AccountRefusal::RepositoryUnknown(s) => AccountError::RepositoryUnknown(s),
+            AccountRefusal::SessionEnded => AccountError::SessionEnded,
             AccountRefusal::Backend(s) => AccountError::Backend(s),
         }
     }
 }
 
-/// The account operations over the stored data. Every method that writes is one transaction with its event.
+/// What a password write did: how many sign-ins it ended, and **the event it wrote**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordWritten {
+    pub ended: usize,
+    pub event: AccountEvent,
+}
+
+/// What ending the other sign-ins did: how many ended, and **the event it wrote** (none when none ended).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OthersEnded {
+    pub count: usize,
+    pub event: Option<AccountEvent>,
+}
+
+/// The account operations over the stored data. Every method that writes is one transaction with its event, **and answers the event it
+/// wrote** (the value its caller prints: the operator shows the event of *its* act, never "the newest event of the account", which with a
+/// server running beside is another writer's when two acts meet). An operation that changed nothing (a repeat) wrote no event and
+/// answers none.
 pub trait AccountOps: Send + Sync {
     /// Make an account: no other account, organization or repository owner has the handle (`key`, case-folded); one row, the `created`
-    /// event, and `password_set` when there is a `hash`. `at` is `now` as the database stores it.
+    /// event, and `password_set` when there is a `hash`. `at` is `now` as the database stores it. **Returns the events it wrote, in
+    /// order** (`created`, then `password_set` when there is a password).
     #[allow(clippy::too_many_arguments)]
     fn create_account(
         &self,
@@ -91,7 +114,7 @@ pub trait AccountOps: Send + Sync {
         at: i64,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountRefusal>;
+    ) -> Result<Vec<AccountEvent>, AccountRefusal>;
 
     /// The one write of a password: `Ok(None)` when no account matched (with `only_over`: the account must be active and its hash still
     /// that one) and nothing was written; otherwise every sign-in of the account ends, but `keep` (the hash of the session that asks), in
@@ -107,7 +130,7 @@ pub trait AccountOps: Send + Sync {
         now: u64,
         keep: Option<&str>,
         only_over: Option<&PasswordHash>,
-    ) -> Result<Option<usize>, AccountRefusal>;
+    ) -> Result<Option<PasswordWritten>, AccountRefusal>;
 
     /// End **one** sign-in of `handle`, named by its public handle, except `keep`; scoped to the account in the statement itself. `false`
     /// when none matched (no event).
@@ -118,18 +141,18 @@ pub trait AccountOps: Send + Sync {
         keep: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal>;
+    ) -> Result<Option<AccountEvent>, AccountRefusal>;
 
-    /// End every sign-in of `handle` but `keep`, with one event that says how many (none when none ended). Returns that number.
+    /// End every sign-in of `handle` but `keep`, with one event that says how many (none when none ended). Returns that number and the event.
     fn end_other_sessions(
         &self,
         handle: &str,
         keep: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<usize, AccountRefusal>;
+    ) -> Result<OthersEnded, AccountRefusal>;
 
-    /// Link an identity to an account: `true` when made, `false` when it already was this account's (no event); another account's is
+    /// Link an identity to an account: the event when made, `None` when it already was this account's (no event); another account's is
     /// [`AccountRefusal::IdentityTaken`].
     fn link_oidc(
         &self,
@@ -138,9 +161,9 @@ pub trait AccountOps: Send + Sync {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal>;
+    ) -> Result<Option<AccountEvent>, AccountRefusal>;
 
-    /// Remove the link of an identity **from this account** ([`AccountRefusal::NotLinked`] when it is not this account's).
+    /// Remove the link of an identity **from this account** ([`AccountRefusal::NotLinked`] when it is not this account's); the event.
     fn unlink_oidc(
         &self,
         handle: &str,
@@ -148,10 +171,10 @@ pub trait AccountOps: Send + Sync {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountRefusal>;
+    ) -> Result<AccountEvent, AccountRefusal>;
 
-    /// Disable an account (its sign-ins end in the same transaction; `reason` is already escaped, `at` is `now` as stored). `false`
-    /// when it was disabled already (no event).
+    /// Disable an account (its sign-ins end in the same transaction; `reason` is already escaped, `at` is `now` as stored): the event, or
+    /// `None` when it was disabled already (no event).
     fn disable(
         &self,
         handle: &str,
@@ -159,10 +182,15 @@ pub trait AccountOps: Send + Sync {
         at: i64,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal>;
+    ) -> Result<Option<AccountEvent>, AccountRefusal>;
 
-    /// Enable a disabled account (no sign-in comes back with it). `false` when it was not disabled (no event).
-    fn enable(&self, handle: &str, by: EventBy, now: u64) -> Result<bool, AccountRefusal>;
+    /// Enable a disabled account (no sign-in comes back with it): the event, or `None` when it was not disabled (no event).
+    fn enable(
+        &self,
+        handle: &str,
+        by: EventBy,
+        now: u64,
+    ) -> Result<Option<AccountEvent>, AccountRefusal>;
 
     /// Give an account exactly `role` on a repository; a grant it already has changes nothing and writes nothing.
     fn grant_role(
@@ -194,14 +222,14 @@ pub trait AccountOps: Send + Sync {
         now: u64,
     ) -> Result<MadeToken, AccountRefusal>;
 
-    /// Revoke the token with this public `id` **that belongs to `handle`**, with its event; returns the token's name.
+    /// Revoke the token with this public `id` **that belongs to `handle`**, with its event; returns the token's name and the event.
     fn revoke_token(
         &self,
         handle: &str,
         id: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<String, AccountRefusal>;
+    ) -> Result<RevokedToken, AccountRefusal>;
 
     /// The repositories for which `handle` is the **only** administrator, `owner/name` sorted, at most `limit` of them, and the total.
     fn sole_administrator_of(

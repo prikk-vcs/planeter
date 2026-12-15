@@ -108,6 +108,7 @@ fn spec<'a>(handle: &'a str, name: &'a str, expires_at: u64) -> TokenSpec<'a> {
         access: ScopeAccess::Full,
         repos: &[],
         expires_at,
+        from_session: None,
     }
 }
 

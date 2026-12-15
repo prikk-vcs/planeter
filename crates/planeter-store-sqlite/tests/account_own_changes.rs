@@ -280,6 +280,7 @@ fn a_change_for_a_proof_that_no_longer_holds_changes_nothing() {
         w.service
             .disable("alice", "gone", EventBy::Operator, NOW)
             .unwrap()
+            .is_some()
     );
     let before = dump(&w.db);
     assert_eq!(change(&good), Ok(None));

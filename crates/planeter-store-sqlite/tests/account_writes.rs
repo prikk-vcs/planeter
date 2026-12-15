@@ -402,6 +402,7 @@ fn link_and_unlink_write_events_that_name_the_host_and_never_the_subject() {
         w.service
             .link_oidc("alice", issuer, subject, EventBy::Operator, NOW)
             .unwrap()
+            .is_some()
     );
     assert_eq!(
         w.accounts.lookup_oidc(issuer, subject).unwrap(),
@@ -418,6 +419,7 @@ fn link_and_unlink_write_events_that_name_the_host_and_never_the_subject() {
         !w.service
             .link_oidc("alice", issuer, subject, EventBy::Operator, NOW)
             .unwrap()
+            .is_some()
     );
     assert_eq!(
         w.service
@@ -479,6 +481,7 @@ fn disable_and_enable_write_their_events_end_sessions_and_do_nothing_twice() {
                 NOW + 1
             )
             .unwrap()
+            .is_some()
     );
     assert!(w.sessions.get(&s.id, 20).unwrap().is_none());
     let e = w.events.recent("alice", 1).unwrap().remove(0);
@@ -490,7 +493,8 @@ fn disable_and_enable_write_their_events_end_sessions_and_do_nothing_twice() {
     assert!(
         !w.service
             .disable("alice", "again", EventBy::Operator, NOW + 2)
-            .unwrap(),
+            .unwrap()
+            .is_some(),
         "already disabled"
     );
     assert_eq!(dump(&w.db), before);
@@ -498,11 +502,13 @@ fn disable_and_enable_write_their_events_end_sessions_and_do_nothing_twice() {
         w.service
             .enable("alice", EventBy::Operator, NOW + 3)
             .unwrap()
+            .is_some()
     );
     assert!(
         !w.service
             .enable("alice", EventBy::Operator, NOW + 4)
             .unwrap()
+            .is_some()
     );
     assert_eq!(
         kinds(&w, "alice"),

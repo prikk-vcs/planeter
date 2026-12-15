@@ -146,9 +146,15 @@ pub fn check_new_token(new: &NewToken, now: u64) -> std::result::Result<(), Toke
     }
 }
 
-/// Whether a token last used at `last` is due to be written again at `now`.
+/// **The one rule of when a use is written again, as a bound a store can put in one statement:** a token last used at `t` is due at `now` exactly
+/// when it was never used or `t <= bound`. `None` when nothing used before is due yet (`now` is within the first interval of time).
+pub fn touch_bound(now: u64) -> Option<u64> {
+    now.checked_sub(TOKEN_TOUCH_INTERVAL_SECS)
+}
+
+/// Whether a token last used at `last` is due to be written again at `now` (the rule is [`touch_bound`]'s).
 pub fn touch_due(last: Option<u64>, now: u64) -> bool {
-    last.is_none_or(|t| now >= t.saturating_add(TOKEN_TOUCH_INTERVAL_SECS))
+    last.is_none_or(|t| touch_bound(now).is_some_and(|bound| t <= bound))
 }
 
 /// A registered SSH public key mapping to a user (used by RFC 004 transport). Its scope defaults to the
@@ -203,7 +209,8 @@ pub trait CredentialStore: Send + Sync {
             .collect())
     }
     /// Record that the token with this hash was used at `now`. **Written at most once an hour per token**: the stored time is compared
-    /// first, and a token used again within the hour writes nothing. `Ok(true)` when a write was made.
+    /// **in the same statement that writes** ([`touch_bound`]), so of any number of callers at once with the same due time exactly one writes
+    /// and the others answer `false`; a token used again within the hour writes nothing. `Ok(true)` when a write was made.
     fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool>;
     fn find_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>>;
     fn find_deploy_key(&self, fingerprint: &str) -> Result<Option<DeployKeyRecord>>;

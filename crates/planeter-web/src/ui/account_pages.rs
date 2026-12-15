@@ -535,21 +535,14 @@ pub(super) async fn create_submit(
     let recent = authn::session_created_at(&headers, &state)
         .await
         .is_some_and(|created| is_recent(created, now));
-    if !recent {
-        return tokens_response(
-            &state,
-            &c,
-            &user,
-            StatusCode::FORBIDDEN,
-            View {
-                typed: Some(typed),
-                kept: true,
-                recent: false,
-                ..View::default()
-            },
-        )
-        .await;
-    }
+    // The sign-in this form is made from, by the hash a store keeps of it: **the store checks it again in the transaction that makes the
+    // token** (the sign-in can end between this check and that transaction: a sign-out in another tab, a password change, a disable).
+    let session_hash = authn::current_session(&headers, &state)
+        .await
+        .map(|(_, hash)| hash);
+    let (true, Some(session_hash)) = (recent, session_hash) else {
+        return not_recent(&state, &c, &user, typed).await;
+    };
     let t = c.t;
     let mut view = View {
         typed: Some(typed.clone()),
@@ -584,6 +577,8 @@ pub(super) async fn create_submit(
     };
     let expires = now + days * 86_400;
     let (who, name) = (handle.clone(), typed.name.clone());
+    // The page's own rule, as a fact for the store: the sign-in must have been made at or after this time (`is_recent`, said the other way).
+    let not_before = now.saturating_sub(RECENT_SIGN_IN_SECS);
     let made = authn::blocking(&state, move |s| {
         let service = s.auth.account_service()?;
         let secret = mint_token();
@@ -594,6 +589,10 @@ pub(super) async fn create_submit(
             access,
             repos: &[],
             expires_at: expires,
+            from_session: Some(planeter_auth::SessionCheck {
+                id_hash: &session_hash,
+                not_before,
+            }),
         };
         Some(
             service
@@ -608,6 +607,8 @@ pub(super) async fn create_submit(
             view.made = Some((secret, typed.name, expires, access));
             tokens_response(&state, &c, &user, StatusCode::OK, view).await
         }
+        // The sign-in ended (or went stale) between the check above and the transaction: the answer of a sign-in that is not recent.
+        Ok(Some(Err(AccountError::SessionEnded))) => not_recent(&state, &c, &user, typed).await,
         Ok(Some(Err(AccountError::Token(e)))) => {
             match e {
                 TokenError::NameTaken => view.name = Some(t.get(Key::TokenErrorNameTaken)),
@@ -641,6 +642,24 @@ pub(super) async fn create_submit(
             Vec::new(),
         ),
     }
+}
+
+/// The answer to a form made from a sign-in that is not recent (or is no longer there): the page again, with what was typed kept, and the way
+/// to sign in again. **The one answer, wherever the sign-in was found wanting** (the page's own check or the store's, in the transaction).
+async fn not_recent(state: &AppState, c: &Ctx, user: &UserId, typed: Typed) -> Response {
+    tokens_response(
+        state,
+        c,
+        user,
+        StatusCode::FORBIDDEN,
+        View {
+            typed: Some(typed),
+            kept: true,
+            recent: false,
+            ..View::default()
+        },
+    )
+    .await
 }
 
 /// The sentence for a name the rules refuse (the rules of `check_new_token`, the function the operator's command uses), or `None` for a name they accept.

@@ -234,7 +234,6 @@ struct Ctx<'a> {
     service: AccountService,
     creds: Arc<dyn planeter_auth::CredentialStore>,
     repos: Arc<dyn planeter_store::RepositoryStore>,
-    events: Arc<dyn planeter_auth::AccountEventStore>,
 }
 
 fn open(t: &T) -> Result<Ctx<'_>, i32> {
@@ -261,7 +260,6 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
         service,
         creds: stores.credentials.clone(),
         repos: stores.repositories.clone(),
-        events: stores.account_events.clone(),
     })
 }
 
@@ -405,6 +403,7 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 access,
                 repos: &repos,
                 expires_at,
+                from_session: None,
             };
             let made = match ctx.service.create_token_for(spec, EventBy::Operator, now) {
                 Ok(m) => m,
@@ -417,11 +416,10 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 }
             };
             // What the person needs to know goes to standard error; standard output is the token alone (or, with `--out`, the path).
-            if let Ok(mut recent) = ctx.events.recent(&handle, 1)
-                && let Some(e) = recent.pop()
-            {
-                eprintln!("{}", crate::operator_account::event_sentence(t, &e));
-            }
+            eprintln!(
+                "{}",
+                crate::operator_account::event_sentence(t, &made.event)
+            );
             eprintln!(
                 "{}",
                 t.msg(Key::OperatorTokenDoneCreated)
@@ -515,17 +513,16 @@ fn execute(t: &T, cmd: Cmd) -> i32 {
                 .service
                 .revoke_token_of(&handle, &id, EventBy::Operator, now)
             {
-                Ok(name) => {
-                    if let Ok(mut recent) = ctx.events.recent(&handle, 1)
-                        && let Some(e) = recent.pop()
-                    {
-                        println!("{}", crate::operator_account::event_sentence(t, &e));
-                    }
+                Ok(revoked) => {
+                    println!(
+                        "{}",
+                        crate::operator_account::event_sentence(t, &revoked.event)
+                    );
                     println!(
                         "{}",
                         t.msg(Key::OperatorTokenDoneRevoked)
                             .with("id", &id)
-                            .with("name", name)
+                            .with("name", revoked.name)
                             .with("handle", &handle)
                             .text()
                     );

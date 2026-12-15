@@ -11,14 +11,15 @@ use planeter_auth::accounts::issuer_host;
 use planeter_auth::{
     AccountDetail, AccountEvent, AccountEventKind, AccountEventStore as _, AccountList, AccountOps,
     AccountRefusal, AccountRow, EventBy, EventDetail, Granted, MadeToken, NewToken, OWN_LOG_EVENTS,
-    PasswordHash, RepoRole, Revoked, SoleAdministrator, TokenError, TokenSpec,
+    OthersEnded, PasswordHash, PasswordWritten, RepoRole, Revoked, RevokedToken, SoleAdministrator,
+    TokenError, TokenSpec,
 };
 use planeter_core::{RepoScope, Scope};
 use planeter_store::{RepoId, UserId};
 
 use crate::auth::{handle_taken, immediate, insert_new_token, prepare};
 use crate::events::{SqliteAccountEventStore, insert_event};
-use crate::ints::{col_opt_u64, sql_count_u32, sql_limit, sql_opt_u64, sql_usize};
+use crate::ints::{col_opt_u64, sql_count_u32, sql_i64, sql_limit, sql_opt_u64, sql_usize};
 use crate::sqlite::SqliteDb;
 
 /// The account operations over the server's shared database.
@@ -64,7 +65,8 @@ impl AccountOps for SqliteAccountOps {
         at: i64,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountRefusal> {
+    ) -> Result<Vec<AccountEvent>, AccountRefusal> {
+        let written = std::cell::RefCell::new(Vec::new());
         self.txn(|conn| {
             if handle_taken(conn, key)? {
                 return Ok(Some(AccountRefusal::HandleTaken));
@@ -74,12 +76,17 @@ impl AccountOps for SqliteAccountOps {
                  VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, 0)",
                 params![handle, name, hash, at, hash.as_ref().map(|_| at), key],
             )?;
-            insert_event(conn, &AccountEvent::new(handle, AccountEventKind::Created, by, "", now))?;
+            let mut events = vec![AccountEvent::new(handle, AccountEventKind::Created, by, "", now)];
             if hash.is_some() {
-                insert_event(conn, &AccountEvent::new(handle, AccountEventKind::PasswordSet, by, "", now))?;
+                events.push(AccountEvent::new(handle, AccountEventKind::PasswordSet, by, "", now));
             }
+            for event in &events {
+                insert_event(conn, event)?;
+            }
+            *written.borrow_mut() = events;
             Ok(None)
-        })
+        })?;
+        Ok(written.into_inner())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -93,8 +100,8 @@ impl AccountOps for SqliteAccountOps {
         now: u64,
         keep: Option<&str>,
         only_over: Option<&PasswordHash>,
-    ) -> Result<Option<usize>, AccountRefusal> {
-        let count = std::cell::Cell::new(None);
+    ) -> Result<Option<PasswordWritten>, AccountRefusal> {
+        let written = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let changed = match only_over {
                 None => conn.execute(
@@ -120,20 +127,18 @@ impl AccountOps for SqliteAccountOps {
                     params![handle, kept],
                 )?,
             };
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    kind,
-                    by,
-                    &EventDetail::SignInsEnded(sql_count_u32(ended)?),
-                    now,
-                ),
-            )?;
-            count.set(Some(ended));
+            let event = AccountEvent::typed(
+                handle,
+                kind,
+                by,
+                &EventDetail::SignInsEnded(sql_count_u32(ended)?),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *written.borrow_mut() = Some(PasswordWritten { ended, event });
             Ok(None)
         })?;
-        Ok(count.get())
+        Ok(written.into_inner())
     }
 
     fn end_session(
@@ -143,8 +148,8 @@ impl AccountOps for SqliteAccountOps {
         keep: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal> {
-        let done = std::cell::Cell::new(false);
+    ) -> Result<Option<AccountEvent>, AccountRefusal> {
+        let written = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let ended = conn.execute(
                 "DELETE FROM login_sessions WHERE user = ?1 AND handle = ?2 AND id_hash <> ?3",
@@ -153,20 +158,18 @@ impl AccountOps for SqliteAccountOps {
             if ended == 0 {
                 return Ok(None);
             }
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::SessionEnded,
-                    by,
-                    &EventDetail::SignInsEnded(1),
-                    now,
-                ),
-            )?;
-            done.set(true);
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::SessionEnded,
+                by,
+                &EventDetail::SignInsEnded(1),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *written.borrow_mut() = Some(event);
             Ok(None)
         })?;
-        Ok(done.get())
+        Ok(written.into_inner())
     }
 
     fn end_other_sessions(
@@ -175,8 +178,11 @@ impl AccountOps for SqliteAccountOps {
         keep: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<usize, AccountRefusal> {
-        let count = std::cell::Cell::new(0usize);
+    ) -> Result<OthersEnded, AccountRefusal> {
+        let written = std::cell::RefCell::new(OthersEnded {
+            count: 0,
+            event: None,
+        });
         self.txn(|conn| {
             let ended = conn.execute(
                 "DELETE FROM login_sessions WHERE user = ?1 AND id_hash <> ?2",
@@ -185,20 +191,21 @@ impl AccountOps for SqliteAccountOps {
             if ended == 0 {
                 return Ok(None);
             }
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::SessionEnded,
-                    by,
-                    &EventDetail::SignInsEnded(sql_count_u32(ended)?),
-                    now,
-                ),
-            )?;
-            count.set(ended);
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::SessionEnded,
+                by,
+                &EventDetail::SignInsEnded(sql_count_u32(ended)?),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *written.borrow_mut() = OthersEnded {
+                count: ended,
+                event: Some(event),
+            };
             Ok(None)
         })?;
-        Ok(count.get())
+        Ok(written.into_inner())
     }
 
     fn link_oidc(
@@ -208,8 +215,8 @@ impl AccountOps for SqliteAccountOps {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal> {
-        let made = std::cell::Cell::new(false);
+    ) -> Result<Option<AccountEvent>, AccountRefusal> {
+        let made = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM accounts WHERE user = ?1",
@@ -239,20 +246,18 @@ impl AccountOps for SqliteAccountOps {
                 "INSERT INTO oidc_links (issuer, subject, user) VALUES (?1, ?2, ?3)",
                 params![issuer, subject, handle],
             )?;
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::IdentityLinked,
-                    by,
-                    &EventDetail::Host(issuer_host(issuer)),
-                    now,
-                ),
-            )?;
-            made.set(true);
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::IdentityLinked,
+                by,
+                &EventDetail::Host(issuer_host(issuer)),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *made.borrow_mut() = Some(event);
             Ok(None)
         })?;
-        Ok(made.get())
+        Ok(made.into_inner())
     }
 
     fn unlink_oidc(
@@ -262,7 +267,8 @@ impl AccountOps for SqliteAccountOps {
         subject: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<(), AccountRefusal> {
+    ) -> Result<AccountEvent, AccountRefusal> {
+        let written = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let removed = conn.execute(
                 "DELETE FROM oidc_links WHERE issuer = ?1 AND subject = ?2 AND user = ?3",
@@ -271,18 +277,20 @@ impl AccountOps for SqliteAccountOps {
             if removed == 0 {
                 return Ok(Some(AccountRefusal::NotLinked));
             }
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::IdentityUnlinked,
-                    by,
-                    &EventDetail::Host(issuer_host(issuer)),
-                    now,
-                ),
-            )?;
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::IdentityUnlinked,
+                by,
+                &EventDetail::Host(issuer_host(issuer)),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *written.borrow_mut() = Some(event);
             Ok(None)
-        })
+        })?;
+        written
+            .into_inner()
+            .ok_or_else(|| AccountRefusal::Backend("no result".to_owned()))
     }
 
     fn disable(
@@ -292,8 +300,8 @@ impl AccountOps for SqliteAccountOps {
         at: i64,
         by: EventBy,
         now: u64,
-    ) -> Result<bool, AccountRefusal> {
-        let done = std::cell::Cell::new(false);
+    ) -> Result<Option<AccountEvent>, AccountRefusal> {
+        let done = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM accounts WHERE user = ?1",
@@ -311,24 +319,27 @@ impl AccountOps for SqliteAccountOps {
                 return Ok(None);
             }
             conn.execute("DELETE FROM login_sessions WHERE user = ?1", params![handle])?;
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::Disabled,
-                    by,
-                    &EventDetail::Reason(reason.clone()),
-                    now,
-                ),
-            )?;
-            done.set(true);
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::Disabled,
+                by,
+                &EventDetail::Reason(reason.clone()),
+                now,
+            );
+            insert_event(conn, &event)?;
+            *done.borrow_mut() = Some(event);
             Ok(None)
         })?;
-        Ok(done.get())
+        Ok(done.into_inner())
     }
 
-    fn enable(&self, handle: &str, by: EventBy, now: u64) -> Result<bool, AccountRefusal> {
-        let done = std::cell::Cell::new(false);
+    fn enable(
+        &self,
+        handle: &str,
+        by: EventBy,
+        now: u64,
+    ) -> Result<Option<AccountEvent>, AccountRefusal> {
+        let done = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM accounts WHERE user = ?1",
@@ -347,14 +358,12 @@ impl AccountOps for SqliteAccountOps {
             }
             // No sign-in comes back with the account, one that slipped past the disable included (IS-117).
             conn.execute("DELETE FROM login_sessions WHERE user = ?1", params![handle])?;
-            insert_event(
-                conn,
-                &AccountEvent::new(handle, AccountEventKind::Enabled, by, "", now),
-            )?;
-            done.set(true);
+            let event = AccountEvent::new(handle, AccountEventKind::Enabled, by, "", now);
+            insert_event(conn, &event)?;
+            *done.borrow_mut() = Some(event);
             Ok(None)
         })?;
-        Ok(done.get())
+        Ok(done.into_inner())
     }
 
     fn grant_role(
@@ -400,29 +409,30 @@ impl AccountOps for SqliteAccountOps {
                     other => Err(other),
                 })?
                 .and_then(|w| RepoRole::parse(&w));
+            let mut event = None;
             if previous != Some(role) {
                 conn.execute(
                     "INSERT INTO repo_grants (subject_kind, subject, repo_id, role) VALUES ('user', ?1, ?2, ?3) \
                      ON CONFLICT(subject_kind, subject, repo_id) DO UPDATE SET role = excluded.role",
                     params![handle, repo_id, role.as_str()],
                 )?;
-                insert_event(
-                    conn,
-                    &AccountEvent::typed(
-                        handle,
-                        AccountEventKind::RoleGranted,
-                        by,
-                        &EventDetail::Role {
-                            repository: format!("{shown_owner}/{name}"),
-                            role,
-                        },
-                        now,
-                    ),
-                )?;
+                let written = AccountEvent::typed(
+                    handle,
+                    AccountEventKind::RoleGranted,
+                    by,
+                    &EventDetail::Role {
+                        repository: format!("{shown_owner}/{name}"),
+                        role,
+                    },
+                    now,
+                );
+                insert_event(conn, &written)?;
+                event = Some(written);
             }
             *granted.borrow_mut() = Some(Granted {
                 display_name,
                 previous,
+                event,
             });
             Ok(None)
         })?;
@@ -484,20 +494,22 @@ impl AccountOps for SqliteAccountOps {
                 "DELETE FROM repo_grants WHERE subject_kind = 'user' AND subject = ?1 AND repo_id = ?2",
                 params![handle, repo_id],
             )?;
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::RoleRevoked,
-                    by,
-                    &EventDetail::Role {
-                        repository: format!("{shown_owner}/{name}"),
-                        role: was,
-                    },
-                    now,
-                ),
-            )?;
-            *revoked.borrow_mut() = Some(Revoked { display_name, was });
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::RoleRevoked,
+                by,
+                &EventDetail::Role {
+                    repository: format!("{shown_owner}/{name}"),
+                    role: was,
+                },
+                now,
+            );
+            insert_event(conn, &event)?;
+            *revoked.borrow_mut() = Some(Revoked {
+                display_name,
+                was,
+                event,
+            });
             Ok(None)
         })?;
         revoked
@@ -528,6 +540,25 @@ impl AccountOps for SqliteAccountOps {
             let Some((display_name, disabled_at)) = found else {
                 return Ok(Some(AccountRefusal::NoSuchAccount));
             };
+            // The sign-in the token is made from, **checked in this transaction** (RFC 016 Amendment 1 §2.5): the row is there, is this
+            // account's, has not expired at `now` and was made at or after the time the page asked for. Before the account's state is read, so
+            // that an account disabled a moment ago (which ended its sign-ins in its own transaction) is answered as the sign-in that ended.
+            if let Some(check) = spec.from_session {
+                let alive: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM login_sessions \
+                     WHERE id_hash = ?1 AND user = ?2 AND expires_at > ?3 AND created_at >= ?4",
+                    params![
+                        check.id_hash,
+                        handle,
+                        sql_i64(now)?,
+                        sql_i64(check.not_before)?
+                    ],
+                    |r| r.get(0),
+                )?;
+                if alive == 0 {
+                    return Ok(Some(AccountRefusal::SessionEnded));
+                }
+            }
             if disabled_at.is_some() {
                 return Ok(Some(AccountRefusal::AccountDisabled));
             }
@@ -566,25 +597,24 @@ impl AccountOps for SqliteAccountOps {
                 Err(TokenError::Backend(why)) => return Ok(Some(AccountRefusal::Backend(why))),
                 Err(e) => return Ok(Some(AccountRefusal::Token(e))),
             };
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::TokenCreated,
-                    by,
-                    &EventDetail::TokenCreated {
-                        name: spec.name.to_owned(),
-                        access: spec.access,
-                        repositories: sql_count_u32(shown.len())?,
-                        until: planeter_auth::text::ymd(spec.expires_at),
-                    },
-                    now,
-                ),
-            )?;
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::TokenCreated,
+                by,
+                &EventDetail::TokenCreated {
+                    name: spec.name.to_owned(),
+                    access: spec.access,
+                    repositories: sql_count_u32(shown.len())?,
+                    until: planeter_auth::text::ymd(spec.expires_at),
+                },
+                now,
+            );
+            insert_event(conn, &event)?;
             *made.borrow_mut() = Some(MadeToken {
                 id,
                 display_name,
                 repos: shown,
+                event,
             });
             Ok(None)
         })?;
@@ -598,7 +628,7 @@ impl AccountOps for SqliteAccountOps {
         id: &str,
         by: EventBy,
         now: u64,
-    ) -> Result<String, AccountRefusal> {
+    ) -> Result<RevokedToken, AccountRefusal> {
         let name = std::cell::RefCell::new(None);
         self.txn(|conn| {
             let exists: i64 = conn.query_row(
@@ -627,19 +657,20 @@ impl AccountOps for SqliteAccountOps {
                 "DELETE FROM tokens WHERE id = ?1 AND user = ?2",
                 params![id, handle],
             )?;
-            insert_event(
-                conn,
-                &AccountEvent::typed(
-                    handle,
-                    AccountEventKind::TokenRevoked,
-                    by,
-                    &EventDetail::TokenRevoked {
-                        name: token_name.clone(),
-                    },
-                    now,
-                ),
-            )?;
-            *name.borrow_mut() = Some(token_name);
+            let event = AccountEvent::typed(
+                handle,
+                AccountEventKind::TokenRevoked,
+                by,
+                &EventDetail::TokenRevoked {
+                    name: token_name.clone(),
+                },
+                now,
+            );
+            insert_event(conn, &event)?;
+            *name.borrow_mut() = Some(RevokedToken {
+                name: token_name,
+                event,
+            });
             Ok(None)
         })?;
         name.into_inner()

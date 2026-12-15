@@ -13,7 +13,7 @@ use planeter_store::{RepoId, UserId};
 
 use planeter_auth::credential::{
     CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord, TOKENS_MAX,
-    TokenError, TokenListing, TokenRecord, check_new_token, random_token_id, touch_due,
+    TokenError, TokenListing, TokenRecord, check_new_token, random_token_id, touch_bound, touch_due,
 };
 use planeter_auth::hashing::{PasswordHash, TokenHash};
 use planeter_auth::identity::{Account, AccountStore, AuthError, DisabledState, Result};
@@ -592,7 +592,8 @@ impl AccountStore for SqliteAccountStore {
                 params![user.as_str(), old.0, new.0],
             )
             .map_err(be)?;
-        Ok(changed > 0)
+        // `accounts.user` is the primary key: one row or none. Anything else is not a password changed.
+        Ok(changed == 1)
     }
 
     fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>> {
@@ -884,26 +885,21 @@ impl CredentialStore for SqliteCredentialStore {
     }
 
     fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool> {
+        // **One conditional statement** (T4.1): the comparison and the write are one step of the database, so a second handle on the file
+        // cannot make both of two callers write. The rule is `touch_bound`'s (`touch_due` is the same rule on a value already read); with no bound
+        // (`now` within the first interval) the `NULL` compares false and only a token never used is written.
         let conn = self.db.lock().map_err(be)?;
-        // Compare before writing: a read is not a write on every request.
-        let last: Option<Option<i64>> = conn
-            .query_row(
-                "SELECT last_used_at FROM tokens WHERE hash = ?1",
-                params![hash.0],
-                |r| r.get(0),
+        let bound = touch_bound(now)
+            .map(|b| sql_i64(b).map_err(be))
+            .transpose()?;
+        let changed = conn
+            .execute(
+                "UPDATE tokens SET last_used_at = ?2 \
+                 WHERE hash = ?1 AND (last_used_at IS NULL OR last_used_at <= ?3)",
+                params![hash.0, sql_i64(now).map_err(be)?, bound],
             )
-            .optional()
             .map_err(be)?;
-        let Some(last) = last else { return Ok(false) };
-        if !touch_due(sql_opt_u64(last).map_err(be)?, now) {
-            return Ok(false);
-        }
-        conn.execute(
-            "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1",
-            params![hash.0, sql_i64(now).map_err(be)?],
-        )
-        .map_err(be)?;
-        Ok(true)
+        Ok(changed == 1)
     }
 
     fn find_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>> {
