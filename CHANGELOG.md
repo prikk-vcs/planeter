@@ -24,7 +24,7 @@ Nothing.
 - **Two moderators hiding one comment at once:** one entry in the log.
 - **A token made from a sign-in that has just ended** (a sign-out in another tab, a password change, a disable): refused, with the answer a sign-in that is not recent already got; no token and no event are made.
 - **A person's grant revoked while their request waits for the repository's lease** (a proposal, an export, a delivery's confirmation, the administrator's recovery): the grant is read again once the lease is held, and the person is refused as at the door.
-- **A creation whose first key events cannot be written now fails whole** (the stage is kept for a second confirmation) instead of finishing without them.
+- **A creation whose first key events cannot be written now fails whole** instead of finishing without them (the old repositories' key records are filled at the first start, as before).
 
 ### The one answer that changes in a sequence of requests
 
