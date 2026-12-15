@@ -72,7 +72,8 @@ impl Way {
             Way::TwoHandles => "two handles on one file",
         }
     }
-    fn connections(self) -> usize {
+    /// How many handles on the database this way races over (1 or 2): what a world is asked for.
+    pub fn connections(self) -> usize {
         match self {
             Way::Threads => 1,
             Way::TwoHandles => 2,
@@ -125,8 +126,9 @@ fn race<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     })
 }
 
-/// The run failed: the operation, the way, the round and the postcondition that did not hold.
-fn fail(
+/// The run failed: the operation, the way, the round and the postcondition that did not hold. (`pub` since D2c: the account half of the suite,
+/// in `planeter-auth`, fails in this one voice.)
+pub fn fail(
     op: &str,
     race: &Race,
     round: usize,
@@ -219,14 +221,20 @@ fn fnv(s: &str) -> u64 {
     })
 }
 
-/// Handle `i` of the racers: one handle for [`Way::Threads`], the two alternately for [`Way::TwoHandles`].
-fn at(handles: &[Stores], i: usize) -> &Stores {
+/// Handle `i` of the racers: one handle for [`Way::Threads`], the two alternately for [`Way::TwoHandles`]. (Generic since D2c: any handle type.)
+pub fn at<S>(handles: &[S], i: usize) -> &S {
     &handles[i % handles.len()]
 }
 
-fn rounds(world: &dyn World, race: &Race, mut body: impl FnMut(usize, &[Stores])) {
+/// Each round on **fresh data**: `fresh(connections)` makes the handles of a new database, `body(round, handles)` races on them. (`pub` and
+/// generic since D2c: the account half of the suite has handles of its own kind and the same rounds.)
+pub fn rounds_over<S>(
+    fresh: &dyn Fn(usize) -> Vec<S>,
+    race: &Race,
+    mut body: impl FnMut(usize, &[S]),
+) {
     for round in 0..race.rounds {
-        let handles = world.fresh(race.way.connections());
+        let handles = fresh(race.way.connections());
         assert_eq!(
             handles.len(),
             race.way.connections(),
@@ -234,6 +242,10 @@ fn rounds(world: &dyn World, race: &Race, mut body: impl FnMut(usize, &[Stores])
         );
         body(round, &handles);
     }
+}
+
+fn rounds(world: &dyn World, race: &Race, body: impl FnMut(usize, &[Stores])) {
+    rounds_over(&|n| world.fresh(n), race, body);
 }
 
 /// A repository record for the suite: owner `alice` unless given, `proposals` the default, a path that names nothing.
@@ -388,7 +400,8 @@ impl std::fmt::Debug for Side {
     }
 }
 
-fn race_with<R: Send>(race: &Race, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+/// Run `f(i)` on `race.threads` racers released together on a barrier (the harness of every race of the suite).
+pub fn race_with<R: Send>(race: &Race, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     self::race(race.threads, f)
 }
 

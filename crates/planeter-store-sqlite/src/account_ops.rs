@@ -682,11 +682,15 @@ impl AccountOps for SqliteAccountOps {
         handle: &str,
         limit: usize,
     ) -> Result<SoleAdministrator, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let mut stmt = conn
             .prepare(
                 "SELECT repo_id FROM repositories WHERE owner_kind = 'user' AND owner = ?1 AND state = 'ready' \
@@ -730,11 +734,15 @@ impl AccountOps for SqliteAccountOps {
         owner: &str,
         name: &str,
     ) -> Result<Option<bool>, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let Some((repo_id, kind, shown_owner)) = resolve_repo(&conn, owner, name).map_err(be)?
         else {
             return Ok(None);
@@ -747,11 +755,15 @@ impl AccountOps for SqliteAccountOps {
     }
 
     fn list_accounts(&self, limit: usize) -> Result<AccountList, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let total = count(&conn, "SELECT COUNT(*) FROM accounts", []).map_err(be)?;
         let mut stmt = conn
             .prepare(
@@ -769,11 +781,15 @@ impl AccountOps for SqliteAccountOps {
     }
 
     fn collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let mut stmt = conn
             .prepare("SELECT handle_key, user FROM accounts WHERE handle_collides = 1 ORDER BY handle_key, user")
             .map_err(be)?;
@@ -793,11 +809,15 @@ impl AccountOps for SqliteAccountOps {
     }
 
     fn all_handles(&self) -> Result<Vec<String>, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let mut stmt = conn
             .prepare("SELECT user FROM accounts ORDER BY user")
             .map_err(be)?;
@@ -814,11 +834,15 @@ impl AccountOps for SqliteAccountOps {
         handle: &str,
         roles_limit: usize,
     ) -> Result<Option<AccountDetail>, AccountRefusal> {
-        let conn = self
+        let mut guard = self
             .db
             .lock()
             .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
         let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2): every read of this operation is one read transaction, so a writer on another handle is seen as of one moment,
+        // never between two of the statements.
+        let tx = guard.transaction().map_err(be)?;
+        let conn = &*tx;
         let found = conn.query_row(
             "SELECT user, display_name, disabled_at IS NOT NULL, password_hash IS NOT NULL, \
                     (SELECT COUNT(*) FROM oidc_links l WHERE l.user = accounts.user), created_at, \

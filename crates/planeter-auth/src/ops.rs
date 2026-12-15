@@ -101,6 +101,12 @@ pub struct OthersEnded {
 /// server running beside is another writer's when two acts meet). An operation that changed nothing (a repeat) wrote no event and
 /// answers none.
 pub trait AccountOps: Send + Sync {
+    /// **The key is the handle folded by ASCII case folding** (`planeter_core::creation::handle_key`, `to_ascii_lowercase`), and nothing wider: the handle
+    /// rules admit ASCII only, and an engine that compares keys itself (SQLite's `lower()` does, on the organizations', teams' and repository owners'
+    /// handles, whose keys are not stored yet) must fold the same characters the same way. `planeter-store-sqlite`'s `handle_fold` test shows
+    /// the two folds agree on every Unicode scalar value; an engine that folds more (a Unicode case fold) would let two handles one side calls
+    /// the same and the other does not both exist.
+    ///
     /// Make an account: no other account, organization or repository owner has the handle (`key`, case-folded); one row, the `created`
     /// event, and `password_set` when there is a `hash`. `at` is `now` as the database stores it. **Returns the events it wrote, in
     /// order** (`created`, then `password_set` when there is a password).

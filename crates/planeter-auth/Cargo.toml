@@ -35,6 +35,11 @@ serde_json = { workspace = true }
 # lock (url -> idna -> idna_adapter -> icu_normalizer), so the crate count does not change; the ledger in docs/dependency-policy.md has the row.
 icu_normalizer = { workspace = true, features = ["compiled_data"] }
 
+[features]
+# **Tests only.** The account half of the conformance suite (RFC 016 D-4, D2c): what the account operations must do when callers race, written once over
+# the traits and run by an engine's own tests (`planeter-store`'s `conformance` is the harness it stands on). No production build carries it.
+conformance = ["planeter-store/conformance"]
+
 [dev-dependencies]
 # Tests sign ES256 tokens from a PEM fixture; production verifies with JWKs only, so PEM parsing is test-only.
 jsonwebtoken = { workspace = true, features = ["use_pem"] }

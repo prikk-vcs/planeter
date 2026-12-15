@@ -16,6 +16,8 @@
 
 pub mod accounts;
 pub mod authenticator;
+#[cfg(feature = "conformance")]
+pub mod conformance;
 pub mod credential;
 pub mod events;
 pub mod hashing;

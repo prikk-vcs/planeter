@@ -13,7 +13,8 @@ use planeter_store::{RepoId, UserId};
 
 use planeter_auth::credential::{
     CredentialStore, DeployKeyRecord, LEGACY_TOKEN_NAME, NewToken, SshKeyRecord, TOKENS_MAX,
-    TokenError, TokenListing, TokenRecord, check_new_token, random_token_id, touch_bound, touch_due,
+    TokenError, TokenListing, TokenRecord, check_new_token, random_token_id, touch_bound,
+    touch_due,
 };
 use planeter_auth::hashing::{PasswordHash, TokenHash};
 use planeter_auth::identity::{Account, AccountStore, AuthError, DisabledState, Result};

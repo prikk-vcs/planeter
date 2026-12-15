@@ -27,6 +27,8 @@ test-support = []
 # The conformance suite (RFC 016 D-4, `planeter_store::conformance`): what any engine must do when callers race, run here over the SQLite
 # stores. The feature is the suite; nothing else of `planeter-store` changes.
 planeter-store = { workspace = true, features = ["conformance"] }
+# The account half of the same suite (D2c) lives in `planeter-auth`, behind its `conformance` feature, and is run here over the same database copies.
+planeter-auth = { workspace = true, features = ["conformance"] }
 # This crate's own integration tests read and change rows too: they enable the feature on themselves (a path-only dev-dependency is
 # dropped by `cargo package`).
 planeter-store-sqlite = { path = ".", features = ["test-support"] }
