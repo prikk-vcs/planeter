@@ -258,6 +258,8 @@ fn fetch_failure(state: &AppState, export: &ExportService, e: &FetchError) -> Re
         }
         FetchError::ExportFailed => code_response(state, ErrorCode::ExportFailed),
         FetchError::Unavailable => code_response(state, ErrorCode::Unavailable),
+        // a refusal this server does not know (the enum is `non_exhaustive`): an internal answer, never a success
+        _ => code_response(state, ErrorCode::Internal),
     }
 }
 
@@ -1008,6 +1010,8 @@ fn propose_failure(state: &AppState, e: &ProposeError) -> Response {
             ],
         ),
         ProposeError::Unavailable => code(ErrorCode::Unavailable),
+        // a refusal this server does not know (the enum is `non_exhaustive`): an internal answer, never a success
+        _ => code(ErrorCode::Internal),
     }
 }
 
@@ -1891,6 +1895,8 @@ pub(crate) async fn recovery_run_handler(
         Ok(Err(planeter_transport::RecoveryError::Unavailable)) => {
             return code_response(&state, ErrorCode::Unavailable);
         }
+        // an error this server does not know (the enum is `non_exhaustive`): an internal answer, never a success
+        Ok(Err(_)) => return code_response(&state, ErrorCode::Internal),
         Err(_) => return error_response(&state, Failure::Busy),
     };
     let view = RecoveryRunJson {

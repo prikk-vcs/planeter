@@ -332,6 +332,7 @@ impl IncompleteCause {
 
 /// Why a proposal produced no revision. Each variant is a named refusal with a stable reason code.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProposeError {
     /// No upload slot or no write lease within the bounded wait.
     Busy {

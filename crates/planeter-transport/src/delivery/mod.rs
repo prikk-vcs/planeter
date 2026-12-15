@@ -134,6 +134,7 @@ impl Default for DeliveryConfig {
 
 /// Why a step of a delivery did not happen. A **rule** refusal is not an error: it is a [`Report`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DeliveryError {
     /// A slot or the write lease did not come free in time, or a delivery is in flight for the repository (`busy`).
     Busy { retry_after: Duration },

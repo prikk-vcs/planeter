@@ -469,6 +469,7 @@ pub struct RecoveryResult {
 
 /// Why a run could not even begin.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecoveryError {
     /// An intent to abandon is not an open intent of this repository.
     UnknownIntent(String),

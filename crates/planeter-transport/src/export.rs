@@ -92,6 +92,7 @@ impl Default for ExportConfig {
 
 /// Why a fetch produced no artifact. Each variant is a named refusal with a stable reason code.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FetchError {
     /// No export slot or no X lease within the bounded wait (or the shared export took too long to wait for).
     Busy { retry_after: Duration },

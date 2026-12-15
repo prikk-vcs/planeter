@@ -405,6 +405,8 @@ fn failure_response(state: &AppState, e: &DeliveryError, max_archive: u64) -> Re
             let _ = max_archive;
             code_response(state, ErrorCode::Internal)
         }
+        // an error this server does not know (the enum is `non_exhaustive`): an internal answer, never a success
+        _ => code_response(state, ErrorCode::Internal),
     }
 }
 
