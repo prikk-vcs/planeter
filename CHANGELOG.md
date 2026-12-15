@@ -3,6 +3,57 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
+## [0.13.0] — unreleased until tagged — the storage is behind one interface
+
+0.13.0 is **groundwork, not a feature release**: **nothing a person sees changes.** In a sequence of requests every answer is as 0.12.2 gave it (the same requests were replayed against both builds: 431 replies, byte for byte), **the database file is untouched** (0.12.2 opens a database 0.13.0 has used), and **no setting, page or message is new**. What changes is how the server stores: all persistence is now one interface of whole operations, in a new crate, `planeter-store-sqlite`, with a conformance suite that races callers on one handle and on two handles on one file. A few answers differ **only when two requests meet** (below). It is the groundwork for another database (RFC 016); **no other database exists yet.** **Upgrade at your convenience: there is no fault fixed here that 0.12.2 did not already have fixed.** Every `planeter-*` crate that is a library has breaking changes (the last section).
+
+### Before you upgrade
+
+**Nothing you must do** (the usual backup of the data directory). **The way back is simple: 0.12.2 opens the database 0.13.0 has used** (shown on real data: its integrity check is `ok`, its tables and its `user_version` are the same).
+
+### After you upgrade
+
+Nothing.
+
+### What can be different, and only when two requests meet
+
+- **Two creations of one name, or two at the owner's last place:** one is made and the other is told, as before; none is a server error.
+- **A push racing the close of its proposal:** the push is refused with `proposal_not_open` and nothing is flagged. **A re-send of the same artifact is then answered `no_new_content`, and the pusher builds the artifact again.**
+- **Two pushes to one proposal at once:** both are recorded, numbered in order; **the repository is no longer flagged for recovery.**
+- **A decision racing the close of its proposal:** the decision is refused.
+- **Two moderators hiding one comment at once:** one entry in the log.
+- **A token made from a sign-in that has just ended** (a sign-out in another tab, a password change, a disable): refused, with the answer a sign-in that is not recent already got; no token and no event are made.
+- **A person's grant revoked while their request waits for the repository's lease** (a proposal, an export, a delivery's confirmation, the administrator's recovery): the grant is read again once the lease is held, and the person is refused as at the door.
+- **A creation whose first key events cannot be written now fails whole** (the stage is kept for a second confirmation) instead of finishing without them.
+
+### The one answer that changes in a sequence of requests
+
+A comment-page cursor (`?after=`) whose time is above `9223372036854775807` is now a malformed cursor; it was read as "from the first comment". The server never hands out such a cursor.
+
+### In the operator's log
+
+Two lines, for a repository id or an `owner/name` that is already taken, no longer print the id or the name. The answers a person gets are unchanged.
+
+### For the person who runs the server
+
+Nothing.
+
+### If you build on the `planeter-*` crates
+
+Every library crate has breaking changes; they are the move of the storage and of the account operations behind traits of whole operations. In 0.x a breaking change is a minor bump. The integration tests of `planeter-store-sqlite` compile only with `--features test-support`: they are the repository's, as `docs/RELEASING.md` says, and a published crate's tests are not meant to be run from the registry.
+
+- **`planeter-store`** (breaking). The stores are traits of **whole operations**: `ChangeStore::{leave_open, abandon_intent, record_revision}` (`record_revision(intent, target, &NewRevision, now)` answers a `RecordOutcome`), `ReviewStore::{hide_comment, unhide_comment, record_decision}` (answer `ModerationOutcome`, `DecisionOutcome`), `StageStore::{put, claim}` (answer `Put`, `Claim`), `DeliveryStore::{start, advance}` (answer `Start`, `Advance`), `RepositoryStore::{reserve, mark_ready}` (`Reservation`; `mark_ready` takes the first key events), `StageStore::remove_if_expired`, `RevisionStore::bump` (answers the value this call produced). `StoreError` has four variants and `Conflict(Rule)` (it was `Conflict(String)` and `Duplicate(String)`). **Removed:** the in-memory stores (`InMemoryRepositoryStore`, `InMemoryMembershipStore`, `InMemoryRevisions`, `InMemoryLeaseRecords`, `InMemoryRecoveries`, `InMemoryKeyEventStore`, `InMemoryStageStore`, `InMemoryDeliveryStore`, `InMemoryChangeStore`, `InMemoryReviewStore`) and the module `planeter_store::memory`; the SQLite stores, their schema constants and `SqliteDb` (they are `planeter-store-sqlite`'s now) and the module `planeter_store::sqlite`; `StoreError::Duplicate`, `ClaimError`, `ChangeStore::{leave_open_observed, complete_intent_with_revision}`, `RepositoryStore::{rename, set_prikk_format_version, set_proposals, list_by_owner}`, `MembershipStore::grant_user` (renamed `grant_at_least`), `KeyEventStore::record_all_if_none` (renamed `record_if_none`). **Added:** `Rule`, `NewRevision` (and `RevisionRecord::as_new`), `LeaveOutcome`, `RevisionTarget`, `RecordOutcome`, `ModerationOutcome`, `DecisionOutcome`, `Reservation`, `Put`, `Claim`, `Start`, `Advance`, the validation helpers (`check_comment`, `check_decision`, `check_hide`, `validate_leave`, `KeyEvent::checked`, `recovery::bounded`); `RepositoryStore::create` is now a provided method; the documented orders of the listings; and the **`conformance` feature** (`planeter_store::conformance`, tests only: the suite that races callers; it names no engine).
+- **`planeter-store-sqlite`** (**new, the twelfth published crate**): the SQLite engine, which implements the traits. `Stores::open` and its fields are the one way to make the stores; `Part`, `Transport`, `Step`, `OpenError`, `AccountsMigration` and `RewriteEvent` describe an open and the first start's rewrite; the `Sqlite…` store types and `SqliteDb` moved here from `planeter-store` and `planeter-auth`. Under the `test-support` feature (tests only; the engine's own dev-dependency enables it): `Stores::{connection, credential_setup, membership_setup, account_setup, session_setup, account_event_setup}`, `SqliteDb::lock`, `set_call_hook`, the fixture writers (`upsert`, `disable`, `enable`, `link_oidc`, `record`, `all`, `create_unchecked`, `revoke_repo_role`), the names `AccountSetup`, `SessionSetup`, `EventSetup`.
+- **`planeter-core`:** `HostingService::begin_creation_within`, `Creation::finish_with_keys` (and `finish` no longer takes `mut self`), `HostingError::OwnerAtLimit { owned }`.
+- **`planeter-auth`** (breaking). New: the trait **`AccountOps`** (every account write and read as one operation, which a storage engine implements) with `AccountRefusal` (closed, with `SessionEnded`), `PasswordWritten`, `OthersEnded`, `RevokedToken`; **the operations that write an event answer the event they wrote** (`create_account` answers the events, `Granted`, `Revoked`, `MadeToken` carry it, `link_oidc`, `disable`, `enable` answer `Option<AccountEvent>`, `unlink_oidc` the event, `AccountService::set_password` the event); `AccountService::new` takes the operations; **`TokenSpec` has a new field, `from_session: Option<SessionCheck>`** (a token made from a sign-in is made only while that sign-in is still there, checked where the token is made; the operator's command says `None`), `SessionCheck`, `AccountError::SessionEnded`; `touch_bound` (the one rule of when a use is written, which `touch_due` now follows); `issuer_host`, `random_token_id`, `sanitize_detail`; the `conformance` feature (the account half of the suite, tests only). **Removed:** the module `planeter_auth::sqlite` and the SQLite stores it held (`SqliteAccountStore`, `SqliteCredentialStore`, `SqliteSessionStore`, `SqliteAccountEventStore`, `AccountsMigration`, `RewriteEvent`: they moved to `planeter-store-sqlite`); the in-memory stores (`InMemoryAccountStore`, `InMemorySessionStore`, `InMemoryCredentialStore`, `InMemoryAccountEventStore`); `SessionStore::{create, delete_by_handle, delete_others}` (`create_for` is the one way to make a session; ending sign-ins is `AccountOps`'s), `CredentialStore::revoke_token`, `AccountStore::{upsert, disable, enable, link_oidc}`, `AccountEventStore::{record, all}` (no code outside tests called them). `AccountStore::set_password_hash` answers `true` only when exactly one row changed.
+- **`planeter-transport`** (breaking). **`ProposeError`, `FetchError`, `DeliveryError` and `RecoveryError` are now `#[non_exhaustive]`**: add a wildcard arm (answer it as an internal failure) where you match one. New: `Recheck` and `Denied` (the `refusal` module); `ProposeService::accept`, `ExportService::artifact`, `DeliveryService::confirm` and `RecoveryService::recover` take a last argument, `recheck: Recheck<'_>`, which they call once the repository's lease is held, and each error has a new variant `Rechecked(Denied)`; `Handoff` and `DeliveryService::with_handoff`; `creation_events` replaces `record_creation` (and the counter `key_events_creation_failed` is gone); `Plan`'s `next_seq` field is gone (the store numbers a revision).
+- **`planeter-web`:** the module `door` (`spawn`, `in_door`, `in_flight`, `begin_shutdown`, `drained`, `handoff`: every store call of the server is made through it); `deliveries::delivery_json(view, t, titles)` (the caller reads the titles through the door; it was `delivery_json(svc, view, t)`).
+- **`planeter`:** `provider_env::rewrite_line` takes `planeter_store_sqlite::RewriteEvent`.
+
+### What is not in this release
+
+PostgreSQL, MariaDB, several server instances, versioned migrations (the next release changes the database file) and a second connection. The storage is one SQLite file behind one connection, as before; `README.md` says so in its *Storage* paragraph.
+
 ## [0.12.2] — 2026-12-12 — nothing is removed or granted on a stale answer
 
 0.12.2 is **a patch release**: **this fixes a fault that can destroy the kept or only copy of a repository after a delivery, and one that lets a sign-in survive a password change or a disable; upgrade.** No feature, no change of the database's tables or of the settings; no new field, code or message of `/api`, though a delivery stopped in the middle of its exchange now says that it needs recovery; and the prikk floor stays **0.63.0**. No message is new or changed, so the Japanese reading of 2026-12-08 stands for all 1,194 ([`docs/messages-and-languages.md`](docs/messages-and-languages.md)).
