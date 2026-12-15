@@ -18,6 +18,7 @@ use planeter_store::{RepoId, UserId};
 
 use crate::auth::{handle_taken, immediate, insert_new_token, prepare};
 use crate::events::{SqliteAccountEventStore, insert_event};
+use crate::ints::{col_opt_u64, sql_count_u32, sql_limit, sql_opt_u64, sql_usize};
 use crate::sqlite::SqliteDb;
 
 /// The account operations over the server's shared database.
@@ -125,7 +126,7 @@ impl AccountOps for SqliteAccountOps {
                     handle,
                     kind,
                     by,
-                    &EventDetail::SignInsEnded(u32::try_from(ended).unwrap_or(u32::MAX)),
+                    &EventDetail::SignInsEnded(sql_count_u32(ended)?),
                     now,
                 ),
             )?;
@@ -190,7 +191,7 @@ impl AccountOps for SqliteAccountOps {
                     handle,
                     AccountEventKind::SessionEnded,
                     by,
-                    &EventDetail::SignInsEnded(u32::try_from(ended).unwrap_or(u32::MAX)),
+                    &EventDetail::SignInsEnded(sql_count_u32(ended)?),
                     now,
                 ),
             )?;
@@ -574,7 +575,7 @@ impl AccountOps for SqliteAccountOps {
                     &EventDetail::TokenCreated {
                         name: spec.name.to_owned(),
                         access: spec.access,
-                        repositories: u32::try_from(shown.len()).unwrap_or(u32::MAX),
+                        repositories: sql_count_u32(shown.len())?,
                         until: planeter_auth::text::ymd(spec.expires_at),
                     },
                     now,
@@ -729,7 +730,7 @@ impl AccountOps for SqliteAccountOps {
             )
             .map_err(be)?;
         let rows = stmt
-            .query_map(params![i64::try_from(limit).unwrap_or(i64::MAX)], row_of)
+            .query_map(params![sql_limit(limit).map_err(be)?], row_of)
             .map_err(be)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(be)?;
@@ -799,7 +800,7 @@ impl AccountOps for SqliteAccountOps {
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
             Err(e) => return Err(be(e)),
         };
-        let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
+        let secs = |v: Option<i64>| sql_opt_u64(v).map_err(be);
         let mut stmt = conn
             .prepare(
                 "SELECT owner || '/' || name, 'owner' FROM repositories WHERE owner_kind = 'user' AND owner = ?1 AND state = 'ready' \
@@ -816,8 +817,8 @@ impl AccountOps for SqliteAccountOps {
         let roles_total = all.len();
         Ok(Some(AccountDetail {
             row,
-            disabled: secs(disabled_at).map(|at| (at, reason.unwrap_or_default())),
-            password_changed_at: secs(changed),
+            disabled: secs(disabled_at)?.map(|at| (at, reason.unwrap_or_default())),
+            password_changed_at: secs(changed)?,
             roles: all.into_iter().take(roles_limit).collect(),
             roles_total,
         }))
@@ -836,7 +837,7 @@ fn count(
     p: impl rusqlite::Params,
 ) -> rusqlite::Result<usize> {
     conn.query_row(sql, p, |r| r.get::<_, i64>(0))
-        .map(|n| usize::try_from(n).unwrap_or(0))
+        .and_then(sql_usize)
 }
 
 /// The ready repository with this owner and name: `(repo_id, owner_kind, owner)`. A user owner is looked for first (as every other
@@ -921,9 +922,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountRow> {
         display_name: r.get(1)?,
         disabled: r.get(2)?,
         has_password: r.get(3)?,
-        identities: usize::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
-        created_at: r
-            .get::<_, Option<i64>>(5)?
-            .map(|n| u64::try_from(n).unwrap_or(0)),
+        identities: sql_usize(r.get::<_, i64>(4)?)?,
+        created_at: col_opt_u64(r, 5)?,
     })
 }

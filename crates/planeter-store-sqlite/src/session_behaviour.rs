@@ -61,7 +61,7 @@ pub(crate) mod behaviour {
         let alice = UserId::new("alice");
         let bob = s.create(UserId::new("bob"), 50, 1_000_000).unwrap();
         let mut mine = Vec::new();
-        for i in 0..SESSIONS_PER_ACCOUNT_MAX as u64 {
+        for i in 0..u64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap() {
             mine.push(s.create(alice.clone(), 100 + i, 1_000_000).unwrap());
         }
         assert!(
@@ -97,7 +97,7 @@ pub(crate) mod behaviour {
     pub(crate) fn expired_sessions_do_not_count_against_the_bound(s: &dyn SessionStore) {
         let alice = UserId::new("alice");
         let mut old = Vec::new();
-        for i in 0..SESSIONS_PER_ACCOUNT_MAX as u64 {
+        for i in 0..u64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap() {
             old.push(s.create(alice.clone(), 100 + i, 300).unwrap());
         }
         // Long after all of them expired, a new sign-in ends nothing live (there is nothing live), and a live one made earlier survives.
@@ -150,7 +150,7 @@ pub(crate) mod behaviour {
         assert!(s.list(&UserId::new("nobody"), 400).unwrap().is_empty());
         // At most fifty are listed: the bound keeps it so, and the list does not show more.
         let carol = UserId::new("carol");
-        for i in 0..(SESSIONS_PER_ACCOUNT_MAX as u64 + 5) {
+        for i in 0..(u64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap() + 5) {
             s.create(carol.clone(), 1_000 + i, 100_000).unwrap();
         }
         let listed = s.list(&carol, 2_000).unwrap();

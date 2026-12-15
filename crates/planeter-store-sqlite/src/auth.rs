@@ -24,6 +24,7 @@ use planeter_auth::session::{
 };
 
 use crate::events::EVENTS_SCHEMA;
+use crate::ints::{sql_i64, sql_limit, sql_opt_i64, sql_opt_u64, sql_u64, sql_usize};
 use crate::sqlite::SqliteDb;
 
 const AUTH_SCHEMA: &str = "
@@ -339,12 +340,11 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
                CASE WHEN (SELECT COUNT(*) FROM accounts a2 WHERE a2.handle_key = accounts.handle_key) > 1 THEN 1 ELSE 0 END",
             [],
         )?;
-        let colliding_accounts = usize::try_from(conn.query_row(
+        let colliding_accounts = sql_usize(conn.query_row(
             "SELECT COUNT(*) FROM accounts WHERE handle_collides = 1",
             [],
             |r| r.get::<_, i64>(0),
-        )?)
-        .unwrap_or(0);
+        )?)?;
         // The database holds the rule: unique among every account that does not collide. A colliding pair is left out of the index (it
         // could not be built with it), which is why the creation of a new account also asks the table, not only the index.
         conn.execute_batch(
@@ -378,9 +378,11 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
         let old_table_existed = old_exists > 0;
         let old_sign_ins_ended = if old_table_existed {
             // The people who were signed in: the rows that were still valid (the old table never removed an expired one).
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            let now = sql_i64(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            )?;
             let n: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM sessions WHERE expires_at > ?1",
                 params![now],
@@ -390,7 +392,7 @@ fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)
             // The marker, in the same transaction: the file still holds the old values until the rewrite has finished, and a start that finds
             // the marker finishes it (a failed or killed rewrite is not forgotten).
             conn.execute_batch("CREATE TABLE IF NOT EXISTS pending_rewrite (reason TEXT)")?;
-            usize::try_from(n).unwrap_or(0)
+            sql_usize(n)?
         } else {
             0
         };
@@ -436,7 +438,7 @@ fn access_from(s: &str) -> Result<ScopeAccess> {
         other => Err(AuthError::Backend(format!("bad scope access {other:?}"))),
     }
 }
-fn scope_cols(s: &Scope) -> (&'static str, Option<String>, Option<i64>) {
+fn scope_cols(s: &Scope) -> rusqlite::Result<(&'static str, Option<String>, Option<i64>)> {
     let repos = match &s.repos {
         RepoScope::All => None,
         RepoScope::Only(ids) => Some(
@@ -446,8 +448,8 @@ fn scope_cols(s: &Scope) -> (&'static str, Option<String>, Option<i64>) {
                 .join("\n"),
         ),
     };
-    let exp = s.expires_at.map(|e| i64::try_from(e).unwrap_or(i64::MAX));
-    (access_str(s.access), repos, exp)
+    let exp = sql_opt_i64(s.expires_at)?;
+    Ok((access_str(s.access), repos, exp))
 }
 fn scope_from(access: String, repos: Option<String>, exp: Option<i64>) -> Result<Scope> {
     Ok(Scope {
@@ -462,7 +464,7 @@ fn scope_from(access: String, repos: Option<String>, exp: Option<i64>) -> Result
                     .collect(),
             ),
         },
-        expires_at: exp.map(|e| u64::try_from(e).unwrap_or(0)),
+        expires_at: sql_opt_u64(exp).map_err(be)?,
     })
 }
 
@@ -474,8 +476,8 @@ pub(crate) fn insert_new_token(
     new: &NewToken,
     now: u64,
 ) -> rusqlite::Result<std::result::Result<String, TokenError>> {
-    let (access, repos, exp) = scope_cols(&new.scope);
-    let now_i = i64::try_from(now).unwrap_or(i64::MAX);
+    let (access, repos, exp) = scope_cols(&new.scope)?;
+    let now_i = sql_i64(now)?;
     let live: i64 = conn.query_row(
         "SELECT COUNT(*) FROM tokens WHERE user = ?1 AND (expires_at IS NULL OR expires_at > ?2)",
         params![new.user.as_str(), now_i],
@@ -555,19 +557,19 @@ impl AccountStore for SqliteAccountStore {
              FROM accounts WHERE user = ?1",
             params![user.as_str()],
             |r| {
-                let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
-                let disabled_at = secs(r.get::<_, Option<i64>>(5)?);
+                let secs = sql_opt_u64;
+                let disabled_at = secs(r.get::<_, Option<i64>>(5)?)?;
                 Ok(Account {
                     user: UserId::new(r.get::<_, String>(0)?),
                     display_name: r.get(1)?,
                     email: r.get(2)?,
                     password: r.get::<_, Option<String>>(3)?.map(PasswordHash),
-                    created_at: secs(r.get::<_, Option<i64>>(4)?),
+                    created_at: secs(r.get::<_, Option<i64>>(4)?)?,
                     disabled: disabled_at.map(|at| DisabledState {
                         at,
                         reason: r.get::<_, Option<String>>(6).ok().flatten().unwrap_or_default(),
                     }),
-                    password_changed_at: secs(r.get::<_, Option<i64>>(7)?),
+                    password_changed_at: secs(r.get::<_, Option<i64>>(7)?)?,
                 })
             },
         )
@@ -616,7 +618,7 @@ impl AccountStore for SqliteAccountStore {
         immediate(&self.db, |conn| {
             let changed = conn.execute(
                 "UPDATE accounts SET disabled_at = ?2, disabled_reason = ?3 WHERE user = ?1 AND disabled_at IS NULL",
-                params![user.as_str(), i64::try_from(at).unwrap_or(i64::MAX), reason],
+                params![user.as_str(), sql_i64(at)?, reason],
             )?;
             if changed > 0 {
                 // The same transaction: there is no moment at which the account is disabled and a session of it still lives.
@@ -710,7 +712,7 @@ impl SqliteCredentialStore {
     /// Store a token record as it is (a fixture, a migration): an empty `id` is given a fresh one and an empty `name` the placeholder.
     /// **No rule of a new token is applied here**; [`create_token`](Self::create_token) is the door for a token a person asks for.
     pub fn add_token(&self, record: TokenRecord) -> Result<()> {
-        let (access, repos, exp) = scope_cols(&record.scope);
+        let (access, repos, exp) = scope_cols(&record.scope).map_err(be)?;
         let id = if record.id.is_empty() {
             random_token_id()
         } else {
@@ -721,7 +723,10 @@ impl SqliteCredentialStore {
         } else {
             record.name.clone()
         };
-        let secs = |v: Option<u64>| v.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
+        let (created, used) = (
+            sql_opt_i64(record.created_at).map_err(be)?,
+            sql_opt_i64(record.last_used_at).map_err(be)?,
+        );
         self.db
             .lock()
             .map_err(be)?
@@ -738,8 +743,8 @@ impl SqliteCredentialStore {
                     exp,
                     id,
                     name,
-                    secs(record.created_at),
-                    secs(record.last_used_at)
+                    created,
+                    used
                 ],
             )
             .map_err(be)?;
@@ -780,7 +785,7 @@ impl SqliteCredentialStore {
     }
 
     pub fn add_ssh_key(&self, record: SshKeyRecord) -> Result<()> {
-        let (access, repos, exp) = scope_cols(&record.scope);
+        let (access, repos, exp) = scope_cols(&record.scope).map_err(be)?;
         self.db
             .lock()
             .map_err(be)?
@@ -850,15 +855,14 @@ impl CredentialStore for SqliteCredentialStore {
             .optional()
             .map_err(be)?;
         row.map(|(h, user, access, repos, exp, id, name, created, used)| {
-            let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
             Ok(TokenRecord {
                 hash: TokenHash(h),
                 user: UserId::new(user),
                 scope: scope_from(access, repos, exp)?,
                 id: id.unwrap_or_default(),
                 name: name.unwrap_or_default(),
-                created_at: secs(created),
-                last_used_at: secs(used),
+                created_at: sql_opt_u64(created).map_err(be)?,
+                last_used_at: sql_opt_u64(used).map_err(be)?,
             })
         })
         .transpose()
@@ -869,7 +873,7 @@ impl CredentialStore for SqliteCredentialStore {
     }
 
     fn list_live_tokens(&self, user: &UserId, now: u64) -> Result<Vec<TokenListing>> {
-        token_listing(&self.db, user, Some(i64::try_from(now).unwrap_or(i64::MAX)))
+        token_listing(&self.db, user, Some(sql_i64(now).map_err(be)?))
     }
 
     fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool> {
@@ -898,12 +902,12 @@ impl CredentialStore for SqliteCredentialStore {
             .optional()
             .map_err(be)?;
         let Some(last) = last else { return Ok(false) };
-        if !touch_due(last.map(|n| u64::try_from(n).unwrap_or(0)), now) {
+        if !touch_due(sql_opt_u64(last).map_err(be)?, now) {
             return Ok(false);
         }
         conn.execute(
             "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1",
-            params![hash.0, i64::try_from(now).unwrap_or(i64::MAX)],
+            params![hash.0, sql_i64(now).map_err(be)?],
         )
         .map_err(be)?;
         Ok(true)
@@ -1144,6 +1148,19 @@ impl SqliteSessionStore {
         Self { db, ttl: None }
     }
 
+    /// **Tests only** (the `test-support` feature): open a session for `user` **without asking anything about the account**: what
+    /// `SessionStore::create` was. The server signs a person in with `create_for` and nothing else; this is not part of the interface.
+    #[cfg(feature = "test-support")]
+    pub fn create_unchecked(
+        &self,
+        user: UserId,
+        now_unix: u64,
+        expires_at: u64,
+    ) -> Result<Session> {
+        self.open_session(user, now_unix, expires_at, |_| Ok(true))?
+            .ok_or_else(|| be("no session was opened"))
+    }
+
     /// New sessions last `ttl_secs` seconds (`PLANETER_SESSION_HOURS`); sessions that exist keep the expiry they were stored with.
     #[must_use]
     pub fn with_ttl_secs(mut self, ttl_secs: u64) -> Self {
@@ -1164,8 +1181,8 @@ impl SqliteSessionStore {
     ) -> Result<Option<Session>> {
         let id = SessionId(random_token());
         let hash = id.hash();
-        let now = i64::try_from(now_unix).unwrap_or(i64::MAX);
-        let exp = i64::try_from(expires_at).unwrap_or(i64::MAX);
+        let now = sql_i64(now_unix).map_err(be)?;
+        let exp = sql_i64(expires_at).map_err(be)?;
         let handle = immediate(&self.db, |conn| {
             if !allowed(conn)? {
                 return Ok(None);
@@ -1174,7 +1191,7 @@ impl SqliteSessionStore {
             conn.execute(
                 "DELETE FROM login_sessions WHERE rowid IN \
                    (SELECT rowid FROM login_sessions WHERE expires_at <= ?1 LIMIT ?2)",
-                params![now, SESSIONS_PURGE_BATCH as i64],
+                params![now, sql_limit(SESSIONS_PURGE_BATCH)?],
             )?;
             // The bound, in the same transaction: with this one the account would have more than the most, so the oldest live ones end.
             let live: i64 = conn.query_row(
@@ -1182,7 +1199,7 @@ impl SqliteSessionStore {
                 params![user.as_str(), now],
                 |r| r.get(0),
             )?;
-            let most = SESSIONS_PER_ACCOUNT_MAX as i64;
+            let most = sql_limit(SESSIONS_PER_ACCOUNT_MAX)?;
             if live >= most {
                 conn.execute(
                     "DELETE FROM login_sessions WHERE rowid IN \
@@ -1263,7 +1280,7 @@ impl SessionStore for SqliteSessionStore {
             .query_row(
                 "SELECT id_hash, handle, user, created_at, expires_at, last_used_at FROM login_sessions \
                  WHERE id_hash = ?1 AND expires_at > ?2",
-                params![hash, i64::try_from(now_unix).unwrap_or(i64::MAX)],
+                params![hash, sql_i64(now_unix).map_err(be)?],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -1283,15 +1300,14 @@ impl SessionStore for SqliteSessionStore {
         if !tokens_match(&stored, &hash) {
             return Ok(None);
         }
-        let to_u = |n: i64| u64::try_from(n).unwrap_or(0);
-        let mut last_used_at = to_u(last);
+        let mut last_used_at = sql_u64(last).map_err(be)?;
         // Compare before writing: a read is not a write on every request. Once an hour at most, and a failure to write is not a failed
         // request (the session is valid; only its time is a little old).
         if touch_due(Some(last_used_at), now_unix)
             && conn
                 .execute(
                     "UPDATE login_sessions SET last_used_at = ?2 WHERE id_hash = ?1",
-                    params![hash, i64::try_from(now_unix).unwrap_or(i64::MAX)],
+                    params![hash, sql_i64(now_unix).map_err(be)?],
                 )
                 .is_ok()
         {
@@ -1301,8 +1317,8 @@ impl SessionStore for SqliteSessionStore {
             id: id.clone(),
             handle,
             user: UserId::new(user),
-            created_at: to_u(created),
-            expires_at: to_u(expires),
+            created_at: sql_u64(created).map_err(be)?,
+            expires_at: sql_u64(expires).map_err(be)?,
             last_used_at,
         }))
     }
@@ -1327,19 +1343,18 @@ impl SessionStore for SqliteSessionStore {
                  WHERE user = ?1 AND expires_at > ?2 ORDER BY created_at DESC, rowid DESC LIMIT ?3",
             )
             .map_err(be)?;
-        let to_u = |n: i64| u64::try_from(n).unwrap_or(0);
         stmt.query_map(
             params![
                 user.as_str(),
-                i64::try_from(now_unix).unwrap_or(i64::MAX),
-                SESSIONS_PER_ACCOUNT_MAX as i64
+                sql_i64(now_unix).map_err(be)?,
+                sql_limit(SESSIONS_PER_ACCOUNT_MAX).map_err(be)?
             ],
             |r| {
                 Ok(SessionListing {
                     handle: r.get(0)?,
-                    created_at: to_u(r.get(1)?),
-                    expires_at: to_u(r.get(2)?),
-                    last_used_at: to_u(r.get(3)?),
+                    created_at: sql_u64(r.get(1)?)?,
+                    expires_at: sql_u64(r.get(2)?)?,
+                    last_used_at: sql_u64(r.get(3)?)?,
                 })
             },
         )
@@ -1514,7 +1529,7 @@ mod session_tests {
     #[test]
     fn the_bound_holds_in_the_table_after_many_sign_ins() {
         let (s, db) = store();
-        for i in 0..(SESSIONS_PER_ACCOUNT_MAX as u64 * 2 + 3) {
+        for i in 0..(u64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap() * 2 + 3) {
             s.create(UserId::new("alice"), 100 + i, 1_000_000).unwrap();
             s.create(UserId::new("bob"), 100 + i, 1_000_000).unwrap();
         }
@@ -1528,7 +1543,7 @@ mod session_tests {
                     |r| r.get(0),
                 )
                 .unwrap();
-            assert_eq!(n, SESSIONS_PER_ACCOUNT_MAX as i64, "{who}");
+            assert_eq!(n, i64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap(), "{who}");
         }
     }
 
@@ -1630,11 +1645,7 @@ fn token_listing(db: &SqliteDb, user: &UserId, live_at: Option<i64>) -> Result<V
         .map_err(be)?;
     let rows = stmt
         .query_map(
-            params![
-                user.as_str(),
-                i64::try_from(TOKENS_MAX).unwrap_or(200),
-                live_at
-            ],
+            params![user.as_str(), sql_limit(TOKENS_MAX).map_err(be)?, live_at],
             |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
@@ -1650,15 +1661,14 @@ fn token_listing(db: &SqliteDb, user: &UserId, live_at: Option<i64>) -> Result<V
         .map_err(be)?
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(be)?;
-    let secs = |v: Option<i64>| v.map(|n| u64::try_from(n).unwrap_or(0));
     rows.into_iter()
         .map(|(id, name, access, repos, exp, created, used)| {
             Ok(TokenListing {
                 id: id.unwrap_or_default(),
                 name: name.unwrap_or_default(),
                 scope: scope_from(access, repos, exp)?,
-                created_at: secs(created),
-                last_used_at: secs(used),
+                created_at: sql_opt_u64(created).map_err(be)?,
+                last_used_at: sql_opt_u64(used).map_err(be)?,
             })
         })
         .collect()

@@ -7,6 +7,7 @@ use planeter_auth::events::{RECENT_MAX, sanitize_detail};
 use planeter_auth::{AccountEvent, AccountEventKind, AccountEventStore, AuthError, EventBy};
 
 use crate::auth::be;
+use crate::ints::{sql_i64, sql_limit, sql_u64};
 use crate::sqlite::SqliteDb;
 
 type Result<T> = std::result::Result<T, AuthError>;
@@ -38,7 +39,7 @@ pub(crate) fn insert_event(
             event.kind.as_str(),
             event.by.as_str(),
             sanitize_detail(&event.detail),
-            i64::try_from(event.at).unwrap_or(i64::MAX)
+            sql_i64(event.at)?
         ],
     )?;
     Ok(())
@@ -52,7 +53,7 @@ fn row_to_event(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountEvent> {
         kind: AccountEventKind::parse(&kind).unwrap_or(AccountEventKind::Created),
         by: EventBy::parse(&by).unwrap_or(EventBy::Operator),
         detail: r.get(3)?,
-        at: u64::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+        at: sql_u64(r.get::<_, i64>(4)?)?,
     })
 }
 
@@ -92,7 +93,7 @@ impl AccountEventStore for SqliteAccountEventStore {
             .map_err(be)?;
         let rows = stmt
             .query_map(
-                params![account, i64::try_from(limit.min(RECENT_MAX)).unwrap_or(0)],
+                params![account, sql_limit(limit.min(RECENT_MAX)).map_err(be)?],
                 row_to_event,
             )
             .map_err(be)?
