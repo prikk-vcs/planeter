@@ -108,11 +108,7 @@ pub struct SessionListing {
 
 /// Persistence of sessions (SQLite, in the storage engine `planeter-store-sqlite`).
 pub trait SessionStore: Send + Sync {
-    /// Create a session for `user` valid until `expires_at`, **without asking anything about the account. For tests only**: the server
-    /// signs a person in with [`Authenticator::sign_in_password`](crate::Authenticator::sign_in_password) and
-    /// [`Authenticator::sign_in_provider`](crate::Authenticator::sign_in_provider), which use [`SessionStore::create_for`].
-    fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session>;
-    /// Open a session for a verified sign-in **only if the account is still what was verified** (IS-117): `None` if it is now disabled
+    /// **The only way a session is made.** Open a session for a verified sign-in **only if the account is still what was verified** (IS-117): `None` if it is now disabled
     /// or gone, or, for a password proof, its stored hash is no longer the one the password was verified against. A store that holds the
     /// accounts makes the check and the new session one step.
     fn create_for(
@@ -125,13 +121,9 @@ pub trait SessionStore: Send + Sync {
     fn get(&self, id: &SessionId, now_unix: u64) -> Result<Option<Session>>;
     /// Destroy a session (logout).
     fn delete(&self, id: &SessionId) -> Result<()>;
-    /// The live sessions of `user` at `now`, **newest first** (by `created_at`), at most [`SESSIONS_PER_ACCOUNT_MAX`].
+    /// The live sessions of `user` at `now`, **newest first: by `created_at`, a tie by the greater row (the one inserted later)**, at most
+    /// [`SESSIONS_PER_ACCOUNT_MAX`].
     fn list(&self, user: &UserId, now_unix: u64) -> Result<Vec<SessionListing>>;
-    /// End the session of `user` named by `handle`. **Scoped to the user**: another account's handle ends nothing, and the answer is the
-    /// same as for a handle that does not exist (`Ok(false)`); `Ok(true)` only when a session of `user` was ended.
-    fn delete_by_handle(&self, user: &UserId, handle: &str) -> Result<bool>;
-    /// End every session of `user` except the one whose [`SessionId::hash`] is `keep_id_hash`; returns how many ended.
-    fn delete_others(&self, user: &UserId, keep_id_hash: &str) -> Result<usize>;
     /// **The lifetime a new session is given, in seconds: the one value, from the one place** (RFC 014 D-13). Both sign-in paths use it for
     /// the session's expiry and for the cookie's `Max-Age`, so they cannot differ. A session that exists keeps the lifetime it was created
     /// with (its `expires_at` is stored).

@@ -76,22 +76,23 @@ impl HttpsFetcher for Mock {
 struct World {
     router: Router,
     fetcher: Arc<Mock>,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
 }
 
 fn world(name: &str) -> World {
     let mem = Stores::open_in_memory().unwrap();
     let db = Stores::open_in_memory().unwrap();
     let accounts = db.accounts.clone();
-    accounts
+    let setup = db.account_setup();
+    setup
         .upsert(Account::local("alice", "Alice", Some(Stub.hash("pw"))))
         .unwrap();
-    accounts
+    setup
         .link_oidc(ISSUER, "user-42", UserId::new("alice"))
         .unwrap();
     let creds = db.credentials.clone();
     let _seed = db.credential_setup();
-    let sessions = db.sessions.clone();
+    let sessions = db.session_setup();
     let auth = Arc::new(
         Authenticator::new(accounts, creds, Arc::new(Stub), Arc::new(Sha256TokenHasher))
             .with_clock(|| NOW),
@@ -130,7 +131,7 @@ fn world(name: &str) -> World {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: || NOW,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -575,7 +576,7 @@ async fn sign_in_again_from_the_tokens_page_comes_back_to_the_form_through_the_p
     // a sign-in made an hour ago: no form, and a link to sign in again
     let old = w
         .sessions
-        .create(UserId::new("alice"), NOW - 3600, NOW + 3600)
+        .create_unchecked(UserId::new("alice"), NOW - 3600, NOW + 3600)
         .unwrap();
     let page = text(send(&w, get("/account/tokens", &old.id.0)).await).await;
     assert!(!page.contains(form), "{page}");

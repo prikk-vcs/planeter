@@ -102,7 +102,8 @@ fn state(trusted: &str) -> AppState {
     ));
     let hasher = Arc::new(InsecureStubHasher);
     let accounts = stores.accounts.clone();
-    accounts
+    let accounts_setup = stores.account_setup();
+    accounts_setup
         .upsert(Account {
             created_at: None,
             disabled: None,

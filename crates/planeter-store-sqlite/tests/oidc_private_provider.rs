@@ -359,10 +359,11 @@ fn with_the_allowance_on_the_whole_flow_completes_and_the_linked_person_is_signe
     );
     // The person linked to that identity is signed in.
     let accounts = stores.accounts.clone();
-    accounts
+    let accounts_setup = stores.account_setup();
+    accounts_setup
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc(&issuer, "user-42", UserId::new("alice"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);

@@ -265,7 +265,8 @@ fn build(o: Opts) -> Router {
         Arc::new(NullAuditSink),
     ));
     let accounts = mem.accounts.clone();
-    accounts
+    let accounts_setup = mem.account_setup();
+    accounts_setup
         .upsert(Account {
             created_at: None,
             disabled: None,
@@ -276,7 +277,7 @@ fn build(o: Opts) -> Router {
             password: Some(InsecureStubHasher.hash("pw")),
         })
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc("https://idp.example", "user-42", UserId::new("alice"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
@@ -525,15 +526,15 @@ async fn build_standin_states() -> Out {
         .await;
         let old = format!(
             "planeter_csrf={CSRF}; planeter_session={}",
-            planeter_auth::SessionStore::create(
-                &*w.sessions,
-                planeter_store::UserId::new("alice"),
-                account_world::NOW - 3600,
-                account_world::NOW + 3600
-            )
-            .unwrap()
-            .id
-            .0
+            w.sessions
+                .create_unchecked(
+                    planeter_store::UserId::new("alice"),
+                    account_world::NOW - 3600,
+                    account_world::NOW + 3600
+                )
+                .unwrap()
+                .id
+                .0
         );
         visit(
             &mut out,

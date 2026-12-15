@@ -1250,7 +1250,7 @@ fn disable_names_the_repositories_it_leaves_without_an_administrator_bounded_and
 #[test]
 fn list_is_bounded_and_list_check_reports_a_case_collision_and_every_command_still_works() {
     let w = world("collision");
-    let accounts = w.db().accounts.clone();
+    let accounts = w.db().account_setup();
     for h in ["Alice", "alice", "ALICE", "bob"] {
         accounts.upsert(Account::local(h, h, None)).unwrap();
     }
@@ -1890,7 +1890,7 @@ fn list_check_reports_an_account_whose_handle_is_a_word_of_the_server_and_does_n
     // `account` is a word of the server (the pages of a person's own account are under it): an account that has it keeps working, is reported
     // by `list --check` as case collisions are, and is not renamed (RFC 014 Amendment 2, D; handoff decision 14).
     let w = world("reserved-handle");
-    let accounts = w.db().accounts.clone();
+    let accounts = w.db().account_setup();
     for h in ["account", "carol", "login"] {
         accounts.upsert(Account::local(h, h, None)).unwrap();
     }

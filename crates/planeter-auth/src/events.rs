@@ -317,13 +317,11 @@ impl AccountEvent {
     }
 }
 
-/// Where the events are kept. **No method deletes or changes a row.**
+/// Where the events are kept, **as the server reads them**. **No method deletes or changes a row, and none appends one:** an event is written
+/// by the operation it records, **in the same transaction** ([`AccountOps`](crate::AccountOps)); the engine's tests have a writer of their own
+/// for setting a log up (`test-support`). The order is **newest first, a tie by the greater event id** (events are numbered in the order they
+/// were written, so the greater id is the later one).
 pub trait AccountEventStore: Send + Sync {
-    /// Append one event (its detail is made display-safe and cut again here, so a caller that built the struct by hand cannot write a
-    /// disguise or an overlong text).
-    fn record(&self, event: &AccountEvent) -> Result<()>;
     /// The account's newest events first, at most `limit` (and never more than [`RECENT_MAX`]).
     fn recent(&self, account: &str, limit: usize) -> Result<Vec<AccountEvent>>;
-    /// Every event of the account, oldest first.
-    fn all(&self, account: &str) -> Result<Vec<AccountEvent>>;
 }

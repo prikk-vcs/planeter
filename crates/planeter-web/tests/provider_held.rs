@@ -108,10 +108,11 @@ async fn planeter_asks_the_provider_for_no_userinfo_and_keeps_no_name_and_no_ema
     let mem = Stores::open_in_memory().unwrap();
     let db = Stores::open_in_memory().unwrap();
     let accounts = db.accounts.clone();
-    accounts
+    let accounts_setup = db.account_setup();
+    accounts_setup
         .upsert(Account::local("alice", "Alice A", Some(Stub.hash("pw"))))
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc(ISSUER, "user-42", UserId::new("alice"))
         .unwrap();
     let before = accounts.get(&UserId::new("alice")).unwrap().unwrap();

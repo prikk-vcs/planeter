@@ -5,14 +5,18 @@
 use std::sync::Arc;
 
 use planeter_auth::{
-    Account, AccountStore, AuthError, Authenticator, DeployKeyRecord, InsecureStubHasher,
-    PasswordHasher, SshKeyRecord, TokenHasher, TokenRecord,
+    Account, AuthError, Authenticator, DeployKeyRecord, InsecureStubHasher, PasswordHasher,
+    SshKeyRecord, TokenHasher, TokenRecord,
 };
 use planeter_core::{Principal, RepoScope, Scope, ScopeAccess};
 use planeter_store::{RepoId, UserId};
 use planeter_store_sqlite::Stores;
 
-fn fixture() -> (Authenticator, Arc<dyn AccountStore>, Stores) {
+fn fixture() -> (
+    Authenticator,
+    planeter_store_sqlite::SqliteAccountStore,
+    Stores,
+) {
     let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Authenticator::new(
@@ -22,7 +26,7 @@ fn fixture() -> (Authenticator, Arc<dyn AccountStore>, Stores) {
         hasher.clone(),
     )
     .with_clock(|| 1000);
-    (auth, stores.accounts.clone(), stores)
+    (auth, stores.account_setup(), stores)
 }
 
 #[test]

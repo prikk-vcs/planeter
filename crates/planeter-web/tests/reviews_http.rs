@@ -61,7 +61,7 @@ struct World {
     router: Router,
     changes: Arc<dyn planeter_store::ChangeStore>,
     reviews: Arc<dyn planeter_store::ReviewStore>,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -191,14 +191,14 @@ fn world(name: &str, cfg: ReviewConfig) -> World {
         )
         .with_clock(now),
     );
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let router = router(AppState {
         read,
         gate: Arc::new(planeter_web::PrikkGate::default()),
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: now,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -304,7 +304,7 @@ impl World {
     fn session(&self, user: &str) -> String {
         let s = self
             .sessions
-            .create(UserId::new(user), now(), now() + 3600)
+            .create_unchecked(UserId::new(user), now(), now() + 3600)
             .unwrap();
         format!("planeter_csrf=tok123; planeter_session={}", s.id.0)
     }

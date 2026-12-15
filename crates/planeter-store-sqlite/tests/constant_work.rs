@@ -35,7 +35,8 @@ fn setup() -> (Authenticator, Arc<CountingHasher>) {
     let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(CountingHasher::default());
     let accounts = stores.accounts.clone();
-    accounts
+    let accounts_setup = stores.account_setup();
+    accounts_setup
         .upsert(Account {
             created_at: None,
             disabled: None,
@@ -46,7 +47,7 @@ fn setup() -> (Authenticator, Arc<CountingHasher>) {
             password: Some(hasher.hash("s3cret")),
         })
         .unwrap();
-    accounts
+    accounts_setup
         .upsert(Account {
             created_at: None,
             disabled: None,

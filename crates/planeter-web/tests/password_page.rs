@@ -11,7 +11,7 @@ mod account_world;
 use account_world::{
     Caller, NOW, World, request, send, sign_in, token_secret, world, world_passwords_off,
 };
-use planeter_auth::{AccountEventKind, EventBy};
+use planeter_auth::{AccountEventKind, AccountStore as _, EventBy, SessionStore as _};
 use planeter_store::UserId;
 
 const NEW: &str = "a-new-password-of-the-person-7";
@@ -63,8 +63,7 @@ fn stored(w: &World, user: &str) -> String {
 }
 
 fn events(w: &World, user: &str) -> Vec<(AccountEventKind, EventBy, String)> {
-    w.db.account_events
-        .clone()
+    w.db.account_event_setup()
         .all(user)
         .unwrap()
         .into_iter()
@@ -235,7 +234,7 @@ async fn every_error_of_the_form_is_said_at_once_and_nothing_is_changed() {
         .unwrap();
     let handle_session = Caller::Session(
         w.sessions
-            .create(UserId::new("alice-the-person"), NOW, NOW + 3600)
+            .create_unchecked(UserId::new("alice-the-person"), NOW, NOW + 3600)
             .unwrap()
             .id
             .0,
@@ -401,7 +400,7 @@ async fn no_recent_sign_in_is_needed_a_session_of_any_age_may_change_it() {
     // Made two days ago, still valid.
     let old = w
         .sessions
-        .create(UserId::new("alice"), NOW - 2 * 86_400, NOW + 3600)
+        .create_unchecked(UserId::new("alice"), NOW - 2 * 86_400, NOW + 3600)
         .unwrap()
         .id
         .0;

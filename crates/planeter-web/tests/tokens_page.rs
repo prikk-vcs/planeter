@@ -19,7 +19,7 @@ const RECENT: u64 = 15 * 60;
 /// A session of `user` made `age` seconds before now: the cookie value.
 fn aged(w: &World, user: &str, age: u64) -> String {
     w.sessions
-        .create(UserId::new(user), NOW - age, NOW + 3600)
+        .create_unchecked(UserId::new(user), NOW - age, NOW + 3600)
         .unwrap()
         .id
         .0

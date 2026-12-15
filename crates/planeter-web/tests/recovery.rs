@@ -1818,9 +1818,9 @@ async fn the_door_shows_the_plan_to_an_administrator_and_tells_nobody_else_anyth
         assert_eq!(anon.0, StatusCode::NOT_FOUND);
     }
     // A session cookie is not looked at.
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let s = sessions
-        .create(UserId::new("alice"), now(), now() + 100)
+        .create_unchecked(UserId::new("alice"), now(), now() + 100)
         .unwrap();
     let (status, _) = call(
         &w.router,

@@ -79,11 +79,6 @@ impl SqliteAccountEventStore {
 }
 
 impl AccountEventStore for SqliteAccountEventStore {
-    fn record(&self, event: &AccountEvent) -> Result<()> {
-        let conn = self.db.lock().map_err(be)?;
-        insert_event(&conn, event).map_err(be)
-    }
-
     fn recent(&self, account: &str, limit: usize) -> Result<Vec<AccountEvent>> {
         let conn = self.db.lock().map_err(be)?;
         let mut stmt = conn
@@ -101,8 +96,20 @@ impl AccountEventStore for SqliteAccountEventStore {
             .map_err(be)?;
         Ok(rows)
     }
+}
 
-    fn all(&self, account: &str) -> Result<Vec<AccountEvent>> {
+/// **Tests only** (the `test-support` feature): the two calls that are not the server's. A log is written by the operation it records, in
+/// the same transaction ([`AccountOps`](planeter_auth::AccountOps)); a test sets one up here, and reads one whole.
+#[cfg(feature = "test-support")]
+impl SqliteAccountEventStore {
+    /// Append one event as it is (its detail is made display-safe and cut again, so a hand-built one cannot write a disguise).
+    pub fn record(&self, event: &AccountEvent) -> Result<()> {
+        let conn = self.db.lock().map_err(be)?;
+        insert_event(&conn, event).map_err(be)
+    }
+
+    /// Every event of the account, oldest first.
+    pub fn all(&self, account: &str) -> Result<Vec<AccountEvent>> {
         let conn = self.db.lock().map_err(be)?;
         let mut stmt = conn
             .prepare("SELECT account, kind, \"by\", detail, at FROM account_events WHERE account = ?1 ORDER BY id")

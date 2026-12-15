@@ -93,7 +93,7 @@ fn app_with_accounts(
 ) -> (
     AppState,
     Arc<MockFetcher>,
-    Arc<dyn planeter_auth::AccountStore>,
+    planeter_store_sqlite::SqliteAccountStore,
 ) {
     let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
@@ -106,7 +106,7 @@ fn app_with_accounts(
         membership,
         Arc::new(NullAuditSink),
     ));
-    let accounts = stores.accounts.clone();
+    let accounts = stores.account_setup();
     accounts
         .upsert(Account {
             created_at: None,
@@ -123,7 +123,7 @@ fn app_with_accounts(
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Arc::new(Authenticator::new(
-        accounts.clone(),
+        Arc::new(accounts.clone()),
         stores.credentials.clone(),
         hasher.clone(),
         hasher,
@@ -447,7 +447,7 @@ async fn an_identity_with_no_account_is_told_it_is_not_linked_in_the_same_plain_
 /// An account store that disables the account **after** it has been read once: the provider's answer has been checked against an active
 /// account, and the disable lands before the session is made.
 struct DisablesAfterRead {
-    inner: Arc<dyn planeter_auth::AccountStore>,
+    inner: planeter_store_sqlite::SqliteAccountStore,
     armed: AtomicBool,
 }
 
@@ -459,9 +459,6 @@ impl AccountStore for DisablesAfterRead {
         }
         Ok(read)
     }
-    fn upsert(&self, account: Account) -> Result<(), AuthError> {
-        self.inner.upsert(account)
-    }
     fn set_password_hash(
         &self,
         user: &UserId,
@@ -469,15 +466,6 @@ impl AccountStore for DisablesAfterRead {
         new: PasswordHash,
     ) -> Result<bool, AuthError> {
         self.inner.set_password_hash(user, old, new)
-    }
-    fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool, AuthError> {
-        self.inner.disable(user, reason, at)
-    }
-    fn enable(&self, user: &UserId) -> Result<bool, AuthError> {
-        self.inner.enable(user)
-    }
-    fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<(), AuthError> {
-        self.inner.link_oidc(issuer, subject, user)
     }
     fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>, AuthError> {
         self.inner.lookup_oidc(issuer, subject)
@@ -490,7 +478,7 @@ async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_sessio
     let stores = Stores::open_in_memory().unwrap();
     let (mut state, fetcher) = app("web-oidc-stale");
     let db = Stores::open_in_memory().unwrap();
-    let inner = db.accounts.clone();
+    let inner = db.account_setup();
     inner
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
@@ -498,7 +486,7 @@ async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_sessio
         .link_oidc(ISSUER, "user-42", UserId::new("alice"))
         .unwrap();
     let accounts = Arc::new(DisablesAfterRead {
-        inner,
+        inner: inner.clone(),
         armed: AtomicBool::new(true),
     });
     let sessions = db.sessions.clone();
@@ -528,6 +516,6 @@ async fn a_disable_between_the_providers_answer_and_the_session_leaves_no_sessio
         body.contains("This account has been disabled. Ask the person who runs this server."),
         "{body}"
     );
-    assert!(accounts.enable(&alice).unwrap());
+    assert!(inner.enable(&alice).unwrap());
     assert!(sessions.list(&alice, 1_000_000).unwrap().is_empty());
 }

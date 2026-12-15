@@ -70,11 +70,12 @@ struct World {
 fn world(db: &Stores, name: &str, ttl_secs: Option<u64>, now: fn() -> u64) -> World {
     let stores = Stores::open_in_memory().unwrap();
     let accounts = db.accounts.clone();
+    let accounts_setup = db.account_setup();
     if accounts.get(&UserId::new("alice")).unwrap().is_none() {
-        accounts
+        accounts_setup
             .upsert(Account::local("alice", "Alice", Some(Stub.hash("pw"))))
             .unwrap();
-        accounts
+        accounts_setup
             .link_oidc(ISSUER, "user-42", UserId::new("alice"))
             .unwrap();
     }

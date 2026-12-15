@@ -13,6 +13,7 @@ use account_world::{
 };
 use planeter_auth::password::check_new_password;
 use planeter_auth::{Account, EventBy, PasswordHash, PasswordHasher};
+use planeter_auth::{AccountStore as _, SessionStore as _};
 use planeter_store::UserId;
 
 type Act = Box<dyn FnOnce() + Send>;
@@ -260,7 +261,7 @@ fn the_server_never_opens_a_session_without_a_proof() {
     for dir in [web.join("src"), binary].into_iter().filter(|d| d.is_dir()) {
         let mut text = String::new();
         source_without_space(&dir, &mut text);
-        for call in ["sessions.create(", "SessionStore::create("] {
+        for call in ["sessions.create_unchecked(", "SessionStore::create("] {
             assert!(!text.contains(call), "{}: {call}", dir.display());
         }
     }

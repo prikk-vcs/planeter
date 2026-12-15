@@ -1,5 +1,4 @@
-//! RFC 014 D-8 / T5: the token record (an id, a name, a creation time, a last use), the rules of a new token, the bound of 200, the revocation
-//! by id **and** holder, and the once-an-hour write of `last_used_at`. One contract, run over the SQLite store (the in-memory store is gone, RFC 016 stage 1 step D1).
+//! RFC 014 D-8 / T5: the token record (an id, a name, a creation time, a last use), the rules of a new token, the bound of 200, the once-an-hour write of `last_used_at`. One contract, run over the SQLite store (the in-memory store is gone, RFC 016 stage 1 step D1).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -228,46 +227,6 @@ fn expired_tokens_do_not_count_against_the_bound() {
     });
 }
 
-#[test]
-fn a_token_is_revoked_by_its_id_and_its_holder_and_a_wrong_holder_changes_nothing() {
-    each(|s| {
-        let a = s
-            .make(new_token("tok-a", "alice", "a", Some(NOW + DAY)), NOW)
-            .unwrap();
-        let b = s
-            .make(new_token("tok-b", "bob", "b", Some(NOW + DAY)), NOW)
-            .unwrap();
-        // Bob presents alice's id: nothing happens, to either token.
-        assert!(!s.revoke_token(&UserId::new("bob"), &a.id).unwrap());
-        assert!(
-            s.find_token(&Sha256TokenHasher.hash("tok-a"))
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(s.list_tokens(&alice()).unwrap().len(), 1);
-        // An id nobody has, and an id of the other kind.
-        assert!(!s.revoke_token(&alice(), "0000000000000000").unwrap());
-        assert!(!s.revoke_token(&alice(), &b.id).unwrap());
-        assert!(
-            s.find_token(&Sha256TokenHasher.hash("tok-b"))
-                .unwrap()
-                .is_some()
-        );
-        // The holder revokes: the token is gone and refused.
-        assert!(s.revoke_token(&alice(), &a.id).unwrap());
-        assert!(
-            s.find_token(&Sha256TokenHasher.hash("tok-a"))
-                .unwrap()
-                .is_none()
-        );
-        assert!(s.list_tokens(&alice()).unwrap().is_empty());
-        assert!(
-            !s.revoke_token(&alice(), &a.id).unwrap(),
-            "twice is nothing"
-        );
-    });
-}
-
 /// A store that counts how the authenticator uses `touch_token`, over the real store.
 struct Counting<S> {
     inner: S,
@@ -280,9 +239,6 @@ impl<S: Store> CredentialStore for Counting<S> {
     }
     fn list_tokens(&self, u: &UserId) -> planeter_auth::identity::Result<Vec<TokenListing>> {
         self.inner.list_tokens(u)
-    }
-    fn revoke_token(&self, u: &UserId, id: &str) -> planeter_auth::identity::Result<bool> {
-        self.inner.revoke_token(u, id)
     }
     fn touch_token(&self, h: &TokenHash, now: u64) -> planeter_auth::identity::Result<bool> {
         self.touches.fetch_add(1, Ordering::SeqCst);

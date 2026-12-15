@@ -38,11 +38,14 @@ fn scope(expires_at: Option<u64>) -> Scope {
 
 struct World {
     auth: Authenticator,
-    accounts: Arc<dyn AccountStore>,
+    accounts: planeter_store_sqlite::SqliteAccountStore,
     hasher: Arc<Counting>,
 }
 
-fn world(accounts: Arc<dyn AccountStore>, creds: Arc<SqliteCredentialStore>) -> World {
+fn world(
+    accounts: planeter_store_sqlite::SqliteAccountStore,
+    creds: Arc<SqliteCredentialStore>,
+) -> World {
     let hasher = Arc::new(Counting::default());
     for user in ["alice", "bob"] {
         accounts
@@ -81,8 +84,13 @@ fn world(accounts: Arc<dyn AccountStore>, creds: Arc<SqliteCredentialStore>) -> 
             write: true,
         })
         .unwrap();
-    let auth = Authenticator::new(accounts.clone(), creds, hasher.clone(), Arc::new(t))
-        .with_clock(|| 1000);
+    let auth = Authenticator::new(
+        Arc::new(accounts.clone()),
+        creds,
+        hasher.clone(),
+        Arc::new(t),
+    )
+    .with_clock(|| 1000);
     World {
         auth,
         accounts,
@@ -105,7 +113,7 @@ fn alice() -> UserId {
 fn each_store(check: impl Fn(&World)) {
     let db = SqliteDb::open_in_memory().unwrap();
     check(&world(
-        Arc::new(SqliteAccountStore::new(db.clone()).unwrap()),
+        SqliteAccountStore::new(db.clone()).unwrap(),
         Arc::new(SqliteCredentialStore::new(db).unwrap()),
     ));
 }
@@ -235,7 +243,7 @@ fn a_token_is_checked_at_each_use_not_only_when_it_was_made() {
 #[test]
 fn an_account_with_no_row_is_not_disabled_and_a_store_that_cannot_answer_fails_closed() {
     let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let accounts = SqliteAccountStore::new(db.clone()).unwrap();
     let creds = Arc::new(SqliteCredentialStore::new(db).unwrap());
     creds
         .add_token(TokenRecord {
@@ -294,9 +302,11 @@ fn disabling_ends_the_accounts_sessions_in_the_same_transaction_and_a_failure_ch
     for u in ["alice", "bob"] {
         accounts.upsert(Account::local(u, u, None)).unwrap();
     }
-    let a1 = sessions.create(alice(), 10, 5000).unwrap();
-    let a2 = sessions.create(alice(), 11, 5000).unwrap();
-    let b1 = sessions.create(UserId::new("bob"), 12, 5000).unwrap();
+    let a1 = sessions.create_unchecked(alice(), 10, 5000).unwrap();
+    let a2 = sessions.create_unchecked(alice(), 11, 5000).unwrap();
+    let b1 = sessions
+        .create_unchecked(UserId::new("bob"), 12, 5000)
+        .unwrap();
 
     // A failure inside the transaction (a trigger refuses the deletion of sessions) leaves the account **enabled** and every session.
     db.lock()
@@ -333,7 +343,7 @@ fn disabling_ends_the_accounts_sessions_in_the_same_transaction_and_a_failure_ch
 #[test]
 fn the_state_columns_survive_a_round_trip() {
     let db = SqliteDb::open_in_memory().unwrap();
-    let accounts = Arc::new(SqliteAccountStore::new(db.clone()).unwrap());
+    let accounts = SqliteAccountStore::new(db.clone()).unwrap();
     let creds = Arc::new(SqliteCredentialStore::new(db.clone()).unwrap());
     let w = world(accounts.clone(), creds);
     assert!(w.accounts.disable(&alice(), "reason here", 321).unwrap());

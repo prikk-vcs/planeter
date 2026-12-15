@@ -8,12 +8,12 @@
 mod account_world;
 
 use account_world::{Caller, NOW, World, request, send, sign_in, token_secret, world};
+use planeter_auth::AccountEventStore as _;
 use planeter_auth::{AccountEvent, AccountEventKind, EventBy, EventDetail, RepoRole};
 use planeter_core::ScopeAccess;
-use std::sync::Arc;
 
-fn store(w: &World) -> Arc<dyn planeter_auth::AccountEventStore> {
-    w.db.account_events.clone()
+fn store(w: &World) -> planeter_store_sqlite::SqliteAccountEventStore {
+    w.db.account_event_setup()
 }
 
 async fn page(w: &World, who: &Caller, lang: &str) -> account_world::Reply {

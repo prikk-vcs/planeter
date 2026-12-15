@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
+use planeter_auth::SessionStore as _;
 use planeter_auth::{
     Account, Authenticator, InsecureStubHasher, OidcConfig, OidcError, OidcProvider,
     VerifiedIdentity,
@@ -967,10 +968,11 @@ fn c03_claims_sub_email_and_no_userinfo() {
     );
     // planeter stores no email from it: the account row is unchanged by an OIDC sign-in.
     let accounts = mem.accounts.clone();
-    accounts
+    let accounts_setup = mem.account_setup();
+    accounts_setup
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc(&c.issuer, &sub, UserId::new("alice"))
         .unwrap();
     let before = format!("{:?}", accounts.get(&UserId::new("alice")).unwrap());
@@ -1299,22 +1301,23 @@ fn c05_prompt_login_is_not_read_as_a_recent_sign_in() {
         .finish_login(&begin.state, &cb.code.clone().unwrap(), now())
         .expect("planeter completes the sign-in");
     let accounts = mem.accounts.clone();
-    accounts
+    let accounts_setup = mem.account_setup();
+    accounts_setup
         .upsert(Account::local("alice", "Alice", None))
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc(&who.issuer, &who.subject, UserId::new("alice"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Authenticator::new(accounts, mem.credentials.clone(), hasher.clone(), hasher);
-    let sessions = mem.sessions.clone();
+    let sessions = mem.session_setup();
     let t_made = now();
     let principal = auth.authenticate_oidc(&who).unwrap();
     let Principal::User(u) = principal else {
         panic!("a user")
     };
     let s = sessions
-        .create(u, t_made, t_made + sessions.ttl_secs())
+        .create_unchecked(u, t_made, t_made + sessions.ttl_secs())
         .unwrap();
     r.check(
         "planeter's claim (\"a sign-in to planeter within 15 minutes\") is unchanged: the session's age is planeter's own clock, and the provider's answer carries nothing it could be read from",
@@ -1567,21 +1570,22 @@ fn c08_offboarding_a_disabled_user() {
     let s = sign_in(&c, &rig, &b, &c.user, &c.password);
     let who = s.who.as_ref().expect("a sign-in").clone();
     let accounts = mem.accounts.clone();
-    accounts
+    let accounts_setup = mem.account_setup();
+    accounts_setup
         .upsert(Account::local("interop", "Interop", None))
         .unwrap();
-    accounts
+    accounts_setup
         .link_oidc(&who.issuer, &who.subject, UserId::new("interop"))
         .unwrap();
     let hasher = Arc::new(InsecureStubHasher);
     let auth = Authenticator::new(accounts, mem.credentials.clone(), hasher.clone(), hasher);
-    let sessions = mem.sessions.clone();
+    let sessions = mem.session_setup();
     let t_made = now();
     let Principal::User(u) = auth.authenticate_oidc(&who).unwrap() else {
         panic!("a user")
     };
     let session = sessions
-        .create(u, t_made, t_made + sessions.ttl_secs())
+        .create_unchecked(u, t_made, t_made + sessions.ttl_secs())
         .unwrap();
     r.note(format!("    planeter session made at {t_made}, lifetime {} h (the store's `ttl_secs`: PLANETER_SESSION_HOURS)", sessions.ttl_secs() / 3600));
     // The provider side before: a pending code, a refresh token, the provider's own session.

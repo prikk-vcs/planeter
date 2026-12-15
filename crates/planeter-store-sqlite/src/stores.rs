@@ -404,6 +404,25 @@ impl Stores {
         SqliteCredentialStore::new(self.db.clone()).expect("the credential tables exist")
     }
 
+    /// **Tests only:** the account store with its set-up writers (`upsert`, `disable`, `enable`, `link_oidc`), which are not part of the interface.
+    #[cfg(feature = "test-support")]
+    pub fn account_setup(&self) -> SqliteAccountStore {
+        SqliteAccountStore::new(self.db.clone()).expect("the account tables exist")
+    }
+
+    /// **Tests only:** the session store with its test-only opener (`create_unchecked`), which is not part of the interface; it is the store
+    /// the server's `sessions` is (the same lifetime, the same database).
+    #[cfg(feature = "test-support")]
+    pub fn session_setup(&self) -> SqliteSessionStore {
+        self.session_store.clone()
+    }
+
+    /// **Tests only:** the account-event store with its set-up writer (`record`) and its whole read (`all`), which are not part of the interface.
+    #[cfg(feature = "test-support")]
+    pub fn account_event_setup(&self) -> SqliteAccountEventStore {
+        SqliteAccountEventStore::over(self.db.clone())
+    }
+
     /// **Tests only:** the membership store with its set-up methods (grants, teams, roles), which are not part of the interface.
     #[cfg(feature = "test-support")]
     pub fn membership_setup(&self) -> SqliteMembershipStore {

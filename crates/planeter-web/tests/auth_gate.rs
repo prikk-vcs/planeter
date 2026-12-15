@@ -55,7 +55,7 @@ struct Harness {
     router: Router,
     gate: Arc<BlockingGate>,
     hasher: Arc<SlowHasher>,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
     csrf: String,
 }
 
@@ -63,8 +63,9 @@ fn harness(concurrency: usize, wait: Duration, delay_ms: u64) -> Harness {
     let stores = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(SlowHasher::default());
     let accounts = stores.accounts.clone();
+    let accounts_setup = stores.account_setup();
     for name in ["alice", "user-1", "user-2", "user-3", "user-4"] {
-        accounts
+        accounts_setup
             .upsert(Account {
                 created_at: None,
                 disabled: None,
@@ -98,14 +99,14 @@ fn harness(concurrency: usize, wait: Duration, delay_ms: u64) -> Harness {
         Arc::new(NullAuditSink),
     ));
     let gate = Arc::new(BlockingGate::new(concurrency, wait));
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let state = AppState {
         read,
         gate: Arc::new(PrikkGate::default()),
         auth_gate: Arc::clone(&gate),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -236,7 +237,7 @@ async fn a_cheap_route_and_a_session_check_are_answered_while_the_auth_gate_is_f
     h.hasher.held.store(true, Ordering::SeqCst);
     let session = h
         .sessions
-        .create(UserId::new("alice"), 1_000_000, 1_000_000 + 3600)
+        .create_unchecked(UserId::new("alice"), 1_000_000, 1_000_000 + 3600)
         .unwrap();
     // Two sign-ins fill the gate; three more queue behind them.
     let busy: Vec<_> = (0..5)

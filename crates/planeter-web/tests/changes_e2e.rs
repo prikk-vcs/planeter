@@ -292,7 +292,7 @@ struct World {
     gate: Arc<planeter_web::PrikkGate>,
     spool: PathBuf,
     forge_keys: PathBuf,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
 }
 
 struct Opts {
@@ -452,14 +452,14 @@ fn world_with(name: &str, o: Opts, initial: &[(&str, &[u8])]) -> World {
         principal_limit: RateLimiter::new(100_000, Duration::from_secs(60)),
     }));
     let gate = Arc::new(o.gate.unwrap_or_default());
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let router = router(AppState {
         read,
         gate: gate.clone(),
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: now,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -1746,7 +1746,7 @@ async fn page(w: &World, uri: &str, lang: &str, cookie: Option<&str>) -> Reply {
 fn session(w: &World, user: &str) -> String {
     let s = w
         .sessions
-        .create(UserId::new(user), now(), now() + 3600)
+        .create_unchecked(UserId::new(user), now(), now() + 3600)
         .unwrap();
     format!("planeter_csrf=tok123; planeter_session={}", s.id.0)
 }

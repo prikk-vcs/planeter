@@ -25,6 +25,14 @@ fn prikk_available() -> bool {
 
 /// A private repo owned by alice (password `pw`); `real` = create it through prikk init.
 fn app(subdir: &str, real: bool) -> AppState {
+    app_with_sessions(subdir, real).0
+}
+
+/// [`app`], and the session store behind it with its test-only opener (a sign-in made without a password).
+fn app_with_sessions(
+    subdir: &str,
+    real: bool,
+) -> (AppState, planeter_store_sqlite::SqliteSessionStore) {
     let stores = Stores::open_in_memory().unwrap();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(subdir);
     let _ = std::fs::remove_dir_all(&root);
@@ -58,7 +66,8 @@ fn app(subdir: &str, real: bool) -> AppState {
         Arc::new(NullAuditSink),
     ));
     let accounts = stores.accounts.clone();
-    accounts
+    let accounts_setup = stores.account_setup();
+    accounts_setup
         .upsert(Account {
             created_at: None,
             disabled: None,
@@ -76,7 +85,7 @@ fn app(subdir: &str, real: bool) -> AppState {
         hasher.clone(),
         hasher,
     ));
-    AppState {
+    let state = AppState {
         read,
         gate: Arc::new(planeter_web::PrikkGate::default()),
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
@@ -92,7 +101,8 @@ fn app(subdir: &str, real: bool) -> AppState {
         oidc: None,
         transport: None,
         creation: None,
-    }
+    };
+    (state, stores.session_setup())
 }
 
 async fn send(r: &axum::Router, req: Request<Body>) -> Response {
@@ -262,10 +272,9 @@ async fn signed_in_owner_browses_her_private_repo() {
         eprintln!("skipping: prikk not on PATH");
         return;
     }
-    let state = app("ui-browse", true);
-    let session = state
-        .sessions
-        .create(UserId::new("alice"), 1_000_000, 2_000_000)
+    let (state, sessions) = app_with_sessions("ui-browse", true);
+    let session = sessions
+        .create_unchecked(UserId::new("alice"), 1_000_000, 2_000_000)
         .unwrap();
     let r = router(state);
     let with_session = |uri: &str| {

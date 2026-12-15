@@ -356,7 +356,7 @@ struct World {
     revisions: Arc<dyn planeter_store::RevisionStore>,
     hosting: Arc<HostingService>,
     store: Arc<dyn planeter_store::RepositoryStore>,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
     recovery: Arc<RecoveryService>,
     recoveries: Arc<dyn planeter_store::RecoveryStore>,
     artifacts: Arc<ArtifactStore>,
@@ -555,14 +555,14 @@ fn world(name: &str, o: Opts) -> World {
         ip_limit: RateLimiter::new(o.ip_limit, Duration::from_secs(60)),
         principal_limit: RateLimiter::new(o.ip_limit, Duration::from_secs(60)),
     }));
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let router = router(AppState {
         read,
         gate: Arc::new(planeter_web::PrikkGate::default()),
         auth_gate: Arc::new(planeter_web::BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: now,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -1272,7 +1272,7 @@ async fn a_stranger_a_reader_a_read_only_token_a_cookie_and_the_anonymous_are_re
     // The control: the same cookie is a perfectly good session for a read.
     let session = w
         .sessions
-        .create(UserId::new("alice"), now(), now() + 3600)
+        .create_unchecked(UserId::new("alice"), now(), now() + 3600)
         .unwrap();
     let cookie = format!("planeter_session={}", session.id.0);
     let read = send(
@@ -3071,7 +3071,7 @@ async fn make_proposal_on(
 fn session_for(w: &World, user: &str) -> String {
     let s = w
         .sessions
-        .create(UserId::new(user), now(), now() + 3600)
+        .create_unchecked(UserId::new(user), now(), now() + 3600)
         .unwrap();
     format!("planeter_csrf=tok123; planeter_session={}", s.id.0)
 }

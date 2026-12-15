@@ -80,14 +80,17 @@ fn world(db: &Stores, name: &str, passwords: bool) -> World {
     let mem = Stores::open_in_memory().unwrap();
     let hasher = Arc::new(Counting::default());
     let accounts = db.accounts.clone();
+    let accounts_setup = db.account_setup();
     if accounts.get(&UserId::new("alice")).unwrap().is_none() {
-        accounts
+        accounts_setup
             .upsert(Account::local("alice", "Alice", Some(hasher.hash("pw"))))
             .unwrap();
-        accounts
+        accounts_setup
             .link_oidc(ISSUER, "user-42", UserId::new("alice"))
             .unwrap();
-        accounts.upsert(Account::local("bob", "Bob", None)).unwrap();
+        accounts_setup
+            .upsert(Account::local("bob", "Bob", None))
+            .unwrap();
     }
     let creds = db.credentials.clone();
     let _seed = db.credential_setup();

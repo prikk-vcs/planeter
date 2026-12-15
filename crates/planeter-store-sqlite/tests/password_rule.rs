@@ -87,9 +87,10 @@ fn composed_and_decomposed_forms_are_one_password() {
     // Through the authenticator, with real Argon2id: set one way, sign in the other way, both ways.
     let hasher = Arc::new(Argon2idHasher);
     let accounts = stores.accounts.clone();
+    let accounts_setup = stores.account_setup();
     for (user, set_with) in [("composed", composed), ("decomposed", decomposed.as_str())] {
         let pw = check_new_password(set_with, user).unwrap();
-        accounts
+        accounts_setup
             .upsert(Account::local(user, user, Some(hasher.hash(pw.as_str()))))
             .unwrap();
     }
@@ -235,7 +236,7 @@ fn no_error_and_no_debug_text_contains_the_password() {
 
 fn authenticator_with(hash: &str, stores: &Stores) -> Authenticator {
     stores
-        .accounts
+        .account_setup()
         .upsert(Account::local(
             "alice",
             "Alice",

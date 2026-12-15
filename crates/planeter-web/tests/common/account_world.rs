@@ -40,8 +40,8 @@ pub struct World {
     pub router: Router,
     /// The sign-in's own throttle, the one `POST /login` uses: a test can ask whether an account's sign-in is locked.
     pub login_throttle: Arc<planeter_auth::LoginThrottle>,
-    pub accounts: Arc<dyn planeter_auth::AccountStore>,
-    pub sessions: Arc<dyn planeter_auth::SessionStore>,
+    pub accounts: planeter_store_sqlite::SqliteAccountStore,
+    pub sessions: planeter_store_sqlite::SqliteSessionStore,
     pub service: Arc<AccountService>,
     pub db: Stores,
 }
@@ -81,10 +81,10 @@ fn build(
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let _ = NEXT.fetch_add(1, Ordering::Relaxed);
     let db = Stores::open_in_memory().unwrap();
-    let accounts = db.accounts.clone();
+    let accounts = db.account_setup();
     let creds = db.credentials.clone();
     let seed = db.credential_setup();
-    let sessions = db.sessions.clone();
+    let sessions = db.session_setup();
     for user in ["alice", "bob"] {
         accounts
             .upsert(Account::local(
@@ -125,10 +125,15 @@ fn build(
         Arc::new(planeter_web::creation::is_reserved),
     ));
     let auth = Arc::new(
-        Authenticator::new(accounts.clone(), creds, hasher, Arc::new(Sha256TokenHasher))
-            .with_clock(|| NOW)
-            .with_local_passwords(local_passwords)
-            .with_account_service(service.clone()),
+        Authenticator::new(
+            Arc::new(accounts.clone()),
+            creds,
+            hasher,
+            Arc::new(Sha256TokenHasher),
+        )
+        .with_clock(|| NOW)
+        .with_local_passwords(local_passwords)
+        .with_account_service(service.clone()),
     );
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
@@ -153,7 +158,7 @@ fn build(
         }),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: || NOW,
         login_throttle: login_throttle.clone(),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -175,7 +180,7 @@ fn build(
 /// A new sign-in of `user`, made now: the cookie value.
 pub fn sign_in(w: &World, user: &str) -> String {
     w.sessions
-        .create(UserId::new(user), NOW, NOW + 3600)
+        .create_unchecked(UserId::new(user), NOW, NOW + 3600)
         .unwrap()
         .id
         .0

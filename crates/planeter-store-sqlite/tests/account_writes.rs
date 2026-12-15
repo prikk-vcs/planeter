@@ -280,7 +280,10 @@ fn a_write_that_fails_half_way_leaves_no_row_and_no_event() {
             NOW,
         )
         .unwrap();
-    let session = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
+    let session = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
     w.db.lock()
         .unwrap()
         .execute_batch(
@@ -321,9 +324,18 @@ fn set_password_ends_that_accounts_sessions_and_writes_the_event_and_the_time() 
     w.service
         .create_account("bob", "Bob", None, EventBy::Operator, NOW)
         .unwrap();
-    let a1 = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let a2 = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
-    let b1 = w.sessions.create(UserId::new("bob"), 12, 99_999).unwrap();
+    let a1 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let a2 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
+    let b1 = w
+        .sessions
+        .create_unchecked(UserId::new("bob"), 12, 99_999)
+        .unwrap();
     w.service
         .set_password(
             "alice",
@@ -454,7 +466,10 @@ fn disable_and_enable_write_their_events_end_sessions_and_do_nothing_twice() {
     w.service
         .create_account("alice", "Alice", None, EventBy::Operator, NOW)
         .unwrap();
-    let s = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
+    let s = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
     assert!(
         w.service
             .disable(

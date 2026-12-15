@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use account_world::{CSRF, Caller, World, request, send, sign_in, world};
+use planeter_auth::AccountStore as _;
 use planeter_store::UserId;
 use planeter_store_sqlite::set_call_hook;
 use planeter_web::door;

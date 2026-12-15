@@ -20,15 +20,16 @@ const CSRF: &str = "tok123";
 
 struct App {
     router: Router,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
 }
 
 /// An app whose accounts are `names`: (account id, display name). Every account's password is `pw`.
 fn app(names: &[(&str, &str)]) -> App {
     let stores = Stores::open_in_memory().unwrap();
     let accounts = stores.accounts.clone();
+    let accounts_setup = stores.account_setup();
     for (id, name) in names {
-        accounts
+        accounts_setup
             .upsert(Account {
                 created_at: None,
                 disabled: None,
@@ -53,7 +54,7 @@ fn app(names: &[(&str, &str)]) -> App {
         Arc::new(NullAuditSink),
     ));
     let hasher = Arc::new(InsecureStubHasher);
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let router = router(AppState {
         read,
         gate: Arc::new(PrikkGate::default()),
@@ -65,7 +66,7 @@ fn app(names: &[(&str, &str)]) -> App {
             hasher,
         )),
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -293,7 +294,7 @@ async fn header_for(id: &str, display_name: &str) -> String {
     let a = app(&[(id, display_name)]);
     let session = a
         .sessions
-        .create(UserId::new(id), 1_000_000, 1_000_000 + 3600)
+        .create_unchecked(UserId::new(id), 1_000_000, 1_000_000 + 3600)
         .unwrap();
     let r = send(
         &a.router,

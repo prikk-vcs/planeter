@@ -48,18 +48,18 @@ impl PasswordHasher for Counting {
 
 struct World {
     router: Router,
-    accounts: Arc<dyn planeter_auth::AccountStore>,
-    sessions: Arc<dyn planeter_auth::SessionStore>,
+    accounts: planeter_store_sqlite::SqliteAccountStore,
+    sessions: planeter_store_sqlite::SqliteSessionStore,
     hasher: Arc<Counting>,
 }
 
 fn world(name: &str) -> World {
     let mem = Stores::open_in_memory().unwrap();
     let db = Stores::open_in_memory().unwrap();
-    let accounts = db.accounts.clone();
+    let accounts = db.account_setup();
     let creds = db.credentials.clone();
     let seed = db.credential_setup();
-    let sessions = db.sessions.clone();
+    let sessions = db.session_setup();
     let hasher = Arc::new(Counting::default());
     for user in ["alice", "bob"] {
         accounts
@@ -84,7 +84,7 @@ fn world(name: &str) -> World {
     }
     let auth = Arc::new(
         Authenticator::new(
-            accounts.clone(),
+            Arc::new(accounts.clone()),
             creds,
             hasher.clone(),
             Arc::new(Sha256TokenHasher),
@@ -121,7 +121,7 @@ fn world(name: &str) -> World {
         auth_gate: Arc::new(BlockingGate::auth_default()),
         auth,
         content_origin: ContentOrigin::new("https://raw.planeter.example"),
-        sessions: sessions.clone(),
+        sessions: Arc::new(sessions.clone()),
         now_unix: || NOW,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),
@@ -191,11 +191,11 @@ async fn a_live_session_and_a_token_are_refused_on_the_very_next_request_after_d
     let w = world("account-disabled-live");
     let alice = w
         .sessions
-        .create(UserId::new("alice"), NOW, NOW + 3600)
+        .create_unchecked(UserId::new("alice"), NOW, NOW + 3600)
         .unwrap();
     let bob = w
         .sessions
-        .create(UserId::new("bob"), NOW, NOW + 3600)
+        .create_unchecked(UserId::new("bob"), NOW, NOW + 3600)
         .unwrap();
 
     // Before: the session is a sign-in, the token is a principal (the private repository is not a 404 for it).
@@ -255,7 +255,7 @@ async fn a_session_that_was_made_after_the_account_was_disabled_is_refused_too()
     w.accounts.disable(&UserId::new("alice"), "x", NOW).unwrap();
     let late = w
         .sessions
-        .create(UserId::new("alice"), NOW, NOW + 3600)
+        .create_unchecked(UserId::new("alice"), NOW, NOW + 3600)
         .unwrap();
     assert!(!signed_in(&send(&w, home(Some(&late.id.0))).await.2));
 }

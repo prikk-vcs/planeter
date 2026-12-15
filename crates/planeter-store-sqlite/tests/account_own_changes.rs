@@ -124,10 +124,22 @@ fn dump(db: &SqliteDb) -> Vec<String> {
 #[test]
 fn a_change_of_password_by_the_holder_ends_every_other_sign_in_and_keeps_the_one_that_made_it() {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let other1 = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
-    let other2 = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
-    let bobs = w.sessions.create(UserId::new("bob"), 13, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let other1 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
+    let other2 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 12, 99_999)
+        .unwrap();
+    let bobs = w
+        .sessions
+        .create_unchecked(UserId::new("bob"), 13, 99_999)
+        .unwrap();
     let ended = w
         .service
         .change_password(
@@ -164,8 +176,14 @@ fn a_change_of_password_by_the_holder_ends_every_other_sign_in_and_keeps_the_one
 #[test]
 fn the_operators_set_password_still_ends_all_of_them_and_a_kept_one_is_the_only_difference() {
     let w = world();
-    let s1 = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let s2 = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
+    let s1 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let s2 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
     w.service
         .set_password(
             "alice",
@@ -184,7 +202,10 @@ fn the_operators_set_password_still_ends_all_of_them_and_a_kept_one_is_the_only_
         )
     );
     // The same, said as the holder's but with nothing kept: it is `None` that ends all, not the actor.
-    let s3 = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
+    let s3 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 12, 99_999)
+        .unwrap();
     w.service
         .change_password(
             &proof(&w, "alice", "operator-chose-this-1"),
@@ -200,7 +221,10 @@ fn the_operators_set_password_still_ends_all_of_them_and_a_kept_one_is_the_only_
 #[test]
 fn a_change_with_no_other_sign_in_says_none_ended_and_an_unknown_account_changes_nothing() {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
     let changed = w
         .service
         .change_password(
@@ -230,7 +254,10 @@ fn a_change_with_no_other_sign_in_says_none_ended_and_an_unknown_account_changes
 #[test]
 fn a_change_for_a_proof_that_no_longer_holds_changes_nothing() {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
     let stale = proof(&w, "alice", "old-password-one");
     w.service
         .set_password(
@@ -262,9 +289,18 @@ fn a_change_for_a_proof_that_no_longer_holds_changes_nothing() {
 #[test]
 fn one_other_sign_in_is_ended_by_its_handle_with_one_event_and_the_one_asking_is_never_ended() {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let other = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
-    let third = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let other = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
+    let third = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 12, 99_999)
+        .unwrap();
     // Its own handle: that is signing out, which is not this. Nothing ends, no event.
     let before = dump(&w.db);
     assert!(
@@ -307,9 +343,18 @@ fn one_other_sign_in_is_ended_by_its_handle_with_one_event_and_the_one_asking_is
 fn a_handle_of_another_account_an_ended_one_and_an_unknown_one_are_answered_alike_and_change_nothing()
  {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let ended = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
-    let bobs = w.sessions.create(UserId::new("bob"), 12, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let ended = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
+    let bobs = w
+        .sessions
+        .create_unchecked(UserId::new("bob"), 12, 99_999)
+        .unwrap();
     w.sessions.delete(&ended.id).unwrap();
     let before = dump(&w.db);
     for handle in [
@@ -332,10 +377,22 @@ fn a_handle_of_another_account_an_ended_one_and_an_unknown_one_are_answered_alik
 #[test]
 fn all_the_others_are_ended_with_one_event_that_counts_them_and_none_when_there_are_none() {
     let w = world();
-    let mine = w.sessions.create(UserId::new("alice"), 10, 99_999).unwrap();
-    let o1 = w.sessions.create(UserId::new("alice"), 11, 99_999).unwrap();
-    let o2 = w.sessions.create(UserId::new("alice"), 12, 99_999).unwrap();
-    let bobs = w.sessions.create(UserId::new("bob"), 13, 99_999).unwrap();
+    let mine = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 10, 99_999)
+        .unwrap();
+    let o1 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 11, 99_999)
+        .unwrap();
+    let o2 = w
+        .sessions
+        .create_unchecked(UserId::new("alice"), 12, 99_999)
+        .unwrap();
+    let bobs = w
+        .sessions
+        .create_unchecked(UserId::new("bob"), 13, 99_999)
+        .unwrap();
     assert_eq!(
         w.service
             .end_other_sessions("alice", &mine.id.hash(), EventBy::SelfService, NOW)

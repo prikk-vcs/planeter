@@ -145,9 +145,9 @@ fn app(repos: Repos) -> App {
         Arc::new(NullAuditSink),
     ));
     let hasher = Arc::new(InsecureStubHasher);
-    let sessions = stores.sessions.clone();
+    let sessions = stores.session_setup();
     let alice = sessions
-        .create(UserId::new("alice"), 1_000_000, 2_000_000)
+        .create_unchecked(UserId::new("alice"), 1_000_000, 2_000_000)
         .unwrap();
     let router = router(AppState {
         read,
@@ -160,7 +160,7 @@ fn app(repos: Repos) -> App {
             hasher,
         )),
         content_origin: ContentOrigin::new(format!("https://{RAW}")),
-        sessions,
+        sessions: Arc::new(sessions),
         now_unix: || 1_000_000,
         login_throttle: Arc::new(planeter_auth::LoginThrottle::default()),
         ip_throttle: Arc::new(planeter_auth::LoginThrottle::new(20, 15 * 60)),

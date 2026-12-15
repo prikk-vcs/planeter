@@ -2,9 +2,7 @@
 //! is codes, counts, a host, a date and the two texts a person typed; a detail that does not parse is `None` (never the raw text); the
 //! longest legal event fits the column's cut.
 
-use planeter_auth::{
-    AccountEvent, AccountEventKind, AccountEventStore, EventBy, EventDetail, RepoRole,
-};
+use planeter_auth::{AccountEvent, AccountEventKind, EventBy, EventDetail, RepoRole};
 use planeter_core::ScopeAccess;
 use planeter_store_sqlite::SqliteAccountEventStore;
 use planeter_store_sqlite::SqliteDb;

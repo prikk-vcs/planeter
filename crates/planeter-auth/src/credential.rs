@@ -190,7 +190,8 @@ impl DeployKeyRecord {
 /// Persistence + lookup of machine credentials. Lookups are by the presented secret's hash/fingerprint.
 pub trait CredentialStore: Send + Sync {
     fn find_token(&self, hash: &TokenHash) -> Result<Option<TokenRecord>>;
-    /// The tokens of `user`, newest first, **at most [`TOKENS_MAX`]**. No hash, no secret.
+    /// The tokens of `user`, **newest first: by `created_at` (a token made before it was recorded counts as the oldest), a tie by the greater
+    /// row (the one inserted later)**, **at most [`TOKENS_MAX`]**. No hash, no secret.
     fn list_tokens(&self, user: &UserId) -> Result<Vec<TokenListing>>;
     /// The tokens of `user` that have **not expired** at `now`, newest first, at most [`TOKENS_MAX`] (the person's own page: an expired token
     /// cannot be used and is not shown, and expired rows cannot crowd a live one out of the bound).
@@ -201,9 +202,6 @@ pub trait CredentialStore: Send + Sync {
             .filter(|t| t.scope.expires_at.is_none_or(|e| e > now))
             .collect())
     }
-    /// Revoke the token with this public `id` **that belongs to `user`**: a person's id never reaches another's token (`Ok(false)`, and
-    /// nothing changes, when `user` has no such token). The record is removed; the account's event log is the history.
-    fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool>;
     /// Record that the token with this hash was used at `now`. **Written at most once an hour per token**: the stored time is compared
     /// first, and a token used again within the hour writes nothing. `Ok(true)` when a write was made.
     fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool>;

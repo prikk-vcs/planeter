@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use planeter_auth::{
-    AccountEvent, AccountEventKind, AccountEventStore, AccountStore, Argon2idHasher, Authenticator,
-    CredentialStore, EventBy, LEGACY_TOKEN_NAME, Sha256TokenHasher, TokenHasher,
+    AccountEvent, AccountEventKind, AccountEventStore, AccountOps, AccountStore, Argon2idHasher,
+    Authenticator, CredentialStore, EventBy, LEGACY_TOKEN_NAME, Sha256TokenHasher, TokenHasher,
 };
 use planeter_store::UserId;
 use planeter_store_sqlite::SqliteDb;
@@ -259,7 +259,7 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
             .is_some()
     );
 
-    // The older tokens are listed with the placeholder name and their new ids, and revoked by id and holder only.
+    // The older tokens are listed with the placeholder name and their new ids, and a token is revoked by its id and holder only (`AccountOps::revoke_token`).
     let listed = creds.list_tokens(&UserId::new("alice")).unwrap();
     assert_eq!(listed.len(), 2);
     assert!(
@@ -267,10 +267,10 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
             .iter()
             .all(|t| t.name == LEGACY_TOKEN_NAME && t.created_at.is_none())
     );
-    assert!(
-        !creds
-            .revoke_token(&UserId::new("bob"), &listed[0].id)
-            .unwrap(),
+    let ops = planeter_store_sqlite::SqliteAccountOps::new(SqliteDb::open(&path).unwrap()).unwrap();
+    assert_eq!(
+        ops.revoke_token("bob", &listed[0].id, EventBy::Operator, 100),
+        Err(planeter_auth::AccountRefusal::NoSuchToken),
         "not bob's token"
     );
     assert!(

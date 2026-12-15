@@ -382,7 +382,7 @@ fn no_stored_detail_holds_a_word_of_the_catalogs_except_the_role_and_scope_codes
     );
     let _ = db.accounts.clone();
     let _ = db.credentials.clone();
-    let events = db.account_events.clone();
+    let events = db.account_event_setup();
     // Names that are not words of any catalog: what a person typed is theirs, and the canary tells it from what the system wrote.
     let (handle, owner, repo, issuer, reason, token_name) = (
         "zqalice",

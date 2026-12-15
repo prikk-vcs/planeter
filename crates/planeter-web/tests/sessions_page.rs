@@ -8,7 +8,7 @@
 mod account_world;
 
 use account_world::{Caller, NOW, World, request, send, sign_in, token_secret, world};
-use planeter_auth::{AccountEventKind, EventBy, SessionId};
+use planeter_auth::{AccountEventKind, EventBy, SessionId, SessionStore as _};
 use planeter_store::UserId;
 
 fn csrf() -> String {
@@ -53,7 +53,7 @@ async fn end_others(w: &World, who: &Caller) -> account_world::Reply {
 
 fn make(w: &World, user: &str, created: u64) -> planeter_auth::Session {
     w.sessions
-        .create(UserId::new(user), created, NOW + 3600)
+        .create_unchecked(UserId::new(user), created, NOW + 3600)
         .unwrap()
 }
 
@@ -65,8 +65,7 @@ fn live(w: &World, cookie: &str) -> bool {
 }
 
 fn events(w: &World, user: &str) -> Vec<(AccountEventKind, EventBy, String)> {
-    w.db.account_events
-        .clone()
+    w.db.account_event_setup()
         .all(user)
         .unwrap()
         .into_iter()

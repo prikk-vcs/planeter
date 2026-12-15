@@ -577,7 +577,42 @@ impl AccountStore for SqliteAccountStore {
         .map_err(be)
     }
 
-    fn upsert(&self, account: Account) -> Result<()> {
+    fn set_password_hash(
+        &self,
+        user: &UserId,
+        old: &PasswordHash,
+        new: PasswordHash,
+    ) -> Result<bool> {
+        let changed = self
+            .db
+            .lock()
+            .map_err(be)?
+            .execute(
+                "UPDATE accounts SET password_hash = ?3 WHERE user = ?1 AND password_hash = ?2",
+                params![user.as_str(), old.0, new.0],
+            )
+            .map_err(be)?;
+        Ok(changed > 0)
+    }
+
+    fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>> {
+        let conn = self.db.lock().map_err(be)?;
+        conn.query_row(
+            "SELECT user FROM oidc_links WHERE issuer = ?1 AND subject = ?2",
+            params![issuer, subject],
+            |r| Ok(UserId::new(r.get::<_, String>(0)?)),
+        )
+        .optional()
+        .map_err(be)
+    }
+}
+
+/// **Tests only** (the `test-support` feature): the account writes that no server path makes, kept for setting a world up. They are not part of
+/// [`AccountStore`]: the server writes an account through `AccountOps`, which writes the event with the act, in one transaction.
+#[cfg(feature = "test-support")]
+impl SqliteAccountStore {
+    /// Write an account as it is (a fixture): it never refuses a handle, but keeps the case-insensitive key and the collision mark true.
+    pub fn upsert(&self, account: Account) -> Result<()> {
         // The legacy write: it never refuses a handle (existing tests and hand-seeded data), but keeps the case-insensitive key and the
         // collision mark true. It does not touch the state columns (disabled, created, password changed).
         let key = planeter_core::creation::handle_key(account.user.as_str());
@@ -613,7 +648,7 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
-    fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool> {
+    pub fn disable(&self, user: &UserId, reason: &str, at: u64) -> Result<bool> {
         let reason = planeter_auth::text::escape_display(reason, 200);
         immediate(&self.db, |conn| {
             let changed = conn.execute(
@@ -631,7 +666,7 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
-    fn enable(&self, user: &UserId) -> Result<bool> {
+    pub fn enable(&self, user: &UserId) -> Result<bool> {
         immediate(&self.db, |conn| {
             let changed = conn.execute(
                 "UPDATE accounts SET disabled_at = NULL, disabled_reason = NULL WHERE user = ?1 AND disabled_at IS NOT NULL",
@@ -648,25 +683,8 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
-    fn set_password_hash(
-        &self,
-        user: &UserId,
-        old: &PasswordHash,
-        new: PasswordHash,
-    ) -> Result<bool> {
-        let changed = self
-            .db
-            .lock()
-            .map_err(be)?
-            .execute(
-                "UPDATE accounts SET password_hash = ?3 WHERE user = ?1 AND password_hash = ?2",
-                params![user.as_str(), old.0, new.0],
-            )
-            .map_err(be)?;
-        Ok(changed > 0)
-    }
-
-    fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()> {
+    /// Link an identity to an account as a fixture: **an identity linked to another account is moved**; the server's link is `AccountOps::link_oidc`, which refuses it.
+    pub fn link_oidc(&self, issuer: &str, subject: &str, user: UserId) -> Result<()> {
         self.db
             .lock()
             .map_err(be)?
@@ -677,17 +695,6 @@ impl AccountStore for SqliteAccountStore {
             )
             .map_err(be)?;
         Ok(())
-    }
-
-    fn lookup_oidc(&self, issuer: &str, subject: &str) -> Result<Option<UserId>> {
-        let conn = self.db.lock().map_err(be)?;
-        conn.query_row(
-            "SELECT user FROM oidc_links WHERE issuer = ?1 AND subject = ?2",
-            params![issuer, subject],
-            |r| Ok(UserId::new(r.get::<_, String>(0)?)),
-        )
-        .optional()
-        .map_err(be)
     }
 }
 
@@ -874,20 +881,6 @@ impl CredentialStore for SqliteCredentialStore {
 
     fn list_live_tokens(&self, user: &UserId, now: u64) -> Result<Vec<TokenListing>> {
         token_listing(&self.db, user, Some(sql_i64(now).map_err(be)?))
-    }
-
-    fn revoke_token(&self, user: &UserId, id: &str) -> Result<bool> {
-        // By id **and** user, in the statement itself: another person's id matches nothing.
-        let n = self
-            .db
-            .lock()
-            .map_err(be)?
-            .execute(
-                "DELETE FROM tokens WHERE id = ?1 AND user = ?2",
-                params![id, user.as_str()],
-            )
-            .map_err(be)?;
-        Ok(n > 0)
     }
 
     fn touch_token(&self, hash: &TokenHash, now: u64) -> Result<bool> {
@@ -1238,11 +1231,6 @@ impl SqliteSessionStore {
 }
 
 impl SessionStore for SqliteSessionStore {
-    fn create(&self, user: UserId, now_unix: u64, expires_at: u64) -> Result<Session> {
-        self.open_session(user, now_unix, expires_at, |_| Ok(true))?
-            .ok_or_else(|| be("no session was opened"))
-    }
-
     fn create_for(
         &self,
         proof: &SignInProof,
@@ -1363,31 +1351,6 @@ impl SessionStore for SqliteSessionStore {
         .map_err(be)
     }
 
-    fn delete_by_handle(&self, user: &UserId, handle: &str) -> Result<bool> {
-        // Scoped to the user in the statement itself: another account's handle matches no row, as an unknown one does.
-        let n = self
-            .db
-            .lock()
-            .map_err(be)?
-            .execute(
-                "DELETE FROM login_sessions WHERE user = ?1 AND handle = ?2",
-                params![user.as_str(), handle],
-            )
-            .map_err(be)?;
-        Ok(n > 0)
-    }
-
-    fn delete_others(&self, user: &UserId, keep_id_hash: &str) -> Result<usize> {
-        self.db
-            .lock()
-            .map_err(be)?
-            .execute(
-                "DELETE FROM login_sessions WHERE user = ?1 AND id_hash <> ?2",
-                params![user.as_str(), keep_id_hash],
-            )
-            .map_err(be)
-    }
-
     fn ttl_secs(&self) -> u64 {
         self.ttl.unwrap_or(planeter_auth::session::SESSION_TTL_SECS)
     }
@@ -1400,7 +1363,7 @@ mod session_tests {
     #[test]
     fn sqlite_sessions_round_trip_and_expire() {
         let s = SqliteSessionStore::new(SqliteDb::open_in_memory().unwrap()).unwrap();
-        let sess = s.create(UserId::new("bob"), 10, 20).unwrap();
+        let sess = s.create_unchecked(UserId::new("bob"), 10, 20).unwrap();
         assert_eq!(
             s.get(&sess.id, 15).unwrap().unwrap().user,
             UserId::new("bob")
@@ -1431,7 +1394,9 @@ mod session_tests {
     #[test]
     fn the_table_holds_the_hash_of_the_cookie_and_the_cookie_is_nowhere_in_it() {
         let (s, db) = store();
-        let a = s.create(UserId::new("alice"), 100, 1_000_000).unwrap();
+        let a = s
+            .create_unchecked(UserId::new("alice"), 100, 1_000_000)
+            .unwrap();
         let conn = db.lock().unwrap();
         let (hash, handle): (String, String) = conn
             .query_row("SELECT id_hash, handle FROM login_sessions", [], |r| {
@@ -1472,7 +1437,9 @@ mod session_tests {
                  CREATE TRIGGER count_writes AFTER UPDATE ON login_sessions BEGIN INSERT INTO writes VALUES (1); END;",
             )
             .unwrap();
-        let a = s.create(UserId::new("alice"), 10_000, 1_000_000).unwrap();
+        let a = s
+            .create_unchecked(UserId::new("alice"), 10_000, 1_000_000)
+            .unwrap();
         for t in [10_001, 10_500, 13_000, 13_599] {
             s.get(&a.id, t).unwrap().unwrap();
         }
@@ -1496,7 +1463,9 @@ mod session_tests {
                 .unwrap();
             }
         }
-        let live = s.create(UserId::new("bob"), 10, 1_000_000).unwrap();
+        let live = s
+            .create_unchecked(UserId::new("bob"), 10, 1_000_000)
+            .unwrap();
         // Dropped 100 of the 150 that expired (at 50) when a sign-in at 100 comes: not before.
         assert_eq!(
             count(
@@ -1505,7 +1474,9 @@ mod session_tests {
             ),
             150
         );
-        let next = s.create(UserId::new("bob"), 100, 1_000_000).unwrap();
+        let next = s
+            .create_unchecked(UserId::new("bob"), 100, 1_000_000)
+            .unwrap();
         assert_eq!(
             count(
                 &db,
@@ -1513,7 +1484,9 @@ mod session_tests {
             ),
             50
         );
-        let third = s.create(UserId::new("bob"), 101, 1_000_000).unwrap();
+        let third = s
+            .create_unchecked(UserId::new("bob"), 101, 1_000_000)
+            .unwrap();
         assert_eq!(
             count(
                 &db,
@@ -1530,8 +1503,10 @@ mod session_tests {
     fn the_bound_holds_in_the_table_after_many_sign_ins() {
         let (s, db) = store();
         for i in 0..(u64::try_from(SESSIONS_PER_ACCOUNT_MAX).unwrap() * 2 + 3) {
-            s.create(UserId::new("alice"), 100 + i, 1_000_000).unwrap();
-            s.create(UserId::new("bob"), 100 + i, 1_000_000).unwrap();
+            s.create_unchecked(UserId::new("alice"), 100 + i, 1_000_000)
+                .unwrap();
+            s.create_unchecked(UserId::new("bob"), 100 + i, 1_000_000)
+                .unwrap();
         }
         for who in ["alice", "bob"] {
             let n: i64 = db
@@ -1589,7 +1564,7 @@ mod session_tests {
         for id in ["plain-id-1", "plain-id-2", "plain-id-3"] {
             assert!(s.get(&SessionId(id.into()), 20).unwrap().is_none());
         }
-        let a = s.create(UserId::new("alice"), 30, 1_000).unwrap();
+        let a = s.create_unchecked(UserId::new("alice"), 30, 1_000).unwrap();
         assert!(s.get(&a.id, 31).unwrap().is_some());
     }
 
