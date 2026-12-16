@@ -37,4 +37,4 @@
 
 ## Evidence (to be completed at the tag commit)
 
-CI run on the candidate (push): `49675033270`. Dispatch with the publish dry run: `49675051929`. `release.yml` dry run: `49675055992`. Results: *to be written from the runs.* The tag commit's own CI and dispatch, and `deny` and `audit` immediately before the tag, are the last steps (RELEASING, "Before the tag").
+CI on the candidate `45c3785` (the push run `49675033270`: every job green), the dispatch with the workflow's publish dry run (`49675051929`: every job green; `client (macos-15)` was cancelled with no step started, as on 2026-12-14, and passed on re-run; the `publish-dry-run` job packaged and built the crates, `planeter-store-sqlite` among them), and the dry run of `release.yml` (`49675055992`: gates, both builds and both images green; the manifest and publish jobs skipped, as in a dry run). The tag commit's own CI and dispatch, and `deny` and `audit` immediately before the tag, are the last steps (RELEASING, "Before the tag").
