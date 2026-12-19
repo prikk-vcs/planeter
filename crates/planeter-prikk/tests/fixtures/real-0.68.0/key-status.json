@@ -1,0 +1,29 @@
+{
+  "schema_version": "key-status-v1",
+  "roles": [
+    {
+      "role": "author",
+      "source": "key-directory",
+      "path": "/srv/r/k/prikk/author.seed",
+      "usable": true,
+      "reason": null,
+      "key_id": "ed25519-b86066f87c983823",
+      "key_id_source": "key-file",
+      "public_key": "b86066f87c98382378f3a6d655683e6b9b574188322c7ac4b16b91d2314fed38",
+      "binding": "matches",
+      "temporary_files": []
+    },
+    {
+      "role": "maintainer",
+      "source": "key-directory",
+      "path": "/srv/r/k/prikk/maintainer.seed",
+      "usable": true,
+      "reason": null,
+      "key_id": "ed25519-b725d581541b099e",
+      "key_id_source": "key-file",
+      "public_key": "b725d581541b099ec32383fa680d866c3f17c74fb1b9f1a07af152547734ec58",
+      "binding": "matches",
+      "temporary_files": []
+    }
+  ]
+}

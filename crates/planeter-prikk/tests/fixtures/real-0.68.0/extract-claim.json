@@ -1,0 +1,17 @@
+{
+  "schema_version": "extract-report-v1",
+  "extract_repository": "/srv/r/w2/.prikk",
+  "point": "476fddc978a8deb76296ea686450d14e18a0ae6755e7da2abb8280f9b24c2e3f",
+  "point_kind": "claim",
+  "target_block_id": "0ab1048d23b5150d403fbcdbbe37995bc9f6351846025cb52dd27c749b95990d",
+  "claim_parent_block_id": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a",
+  "chain": [
+    {"claim_id": "476fddc978a8deb76296ea686450d14e18a0ae6755e7da2abb8280f9b24c2e3f", "target_block_id": "0ab1048d23b5150d403fbcdbbe37995bc9f6351846025cb52dd27c749b95990d", "parent_block_ids": ["10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a"], "signature": {"outcome": "sound", "key_id": "ed25519-b725d581541b099e"}, "other_candidates": []}
+  ],
+  "chain_signature": "sound",
+  "provisional": false,
+  "written": true,
+  "file_count": 3,
+  "total_bytes": 25,
+  "largest_file_bytes": 11
+}

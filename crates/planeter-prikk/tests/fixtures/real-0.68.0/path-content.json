@@ -1,0 +1,6 @@
+{
+  "schema_version": "path-content-v1",
+  "point": "heads/main",
+  "target_block_id": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a",
+  "path": "b.bin", "kind": "file", "encoding": "text", "mode": 33188, "size": 8
+}

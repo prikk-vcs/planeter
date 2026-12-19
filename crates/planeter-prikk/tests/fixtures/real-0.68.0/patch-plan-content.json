@@ -1,0 +1,14 @@
+{
+  "schema_version": "patch-plan-content-v1",
+  "ref": "heads/main",
+  "target_block_id": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a",
+  "coverage": {
+    "applied_operation_kinds": ["create-file","edit-text"],
+    "walk": "single-parent"
+  },
+  "content": [
+    {"path": "a.txt", "mode": 33188, "content": {"kind": "text", "text": "hello\nmore\n"}},
+    {"path": "b.bin", "mode": 33188, "content": {"kind": "text", "text": "bin\u0000data"}}
+  ],
+  "not_found": ["missing"]
+}

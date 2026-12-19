@@ -1,0 +1,32 @@
+{
+  "schema_version": "prepo-import-report-v1",
+  "ok": true,
+  "resumed": false,
+  "written_objects": {
+    "patch": 2,
+    "blob": 3,
+    "block": 2,
+    "attestation": 0,
+    "ref-state": 2,
+    "tag": 0,
+    "recognition-claim": 0
+  },
+  "merged_objects": {
+    "patch": 0,
+    "blob": 0,
+    "block": 0,
+    "attestation": 0,
+    "ref-state": 0,
+    "tag": 0,
+    "recognition-claim": 0
+  },
+  "dropped_signatures": [],
+  "recorded_author_key_count": 1,
+  "landings": [{ "ref_name": "heads/main", "landed_as": "heads/main", "adopted": true, "remote_reason": null, "landed": true, "collision_target": null, "publication_trusted": true, "class": "no-local-history", "ref_state_chain": null, "completed_by_interrupted_run": false }],
+  "note": null,
+  "already_imported": false,
+  "materialized_into_worktree": true,
+  "materialized_written_files": 2,
+  "materialized_unchanged_files": 0,
+  "materialized_deleted_files": 0
+}

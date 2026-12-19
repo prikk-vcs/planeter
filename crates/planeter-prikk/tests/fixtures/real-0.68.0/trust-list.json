@@ -1,0 +1,9 @@
+{
+  "schema_version": "trust-list-v1",
+  "keys": [
+    {"key_id": "ed25519-b725d581541b099e", "public_key": "b725d581541b099ec32383fa680d866c3f17c74fb1b9f1a07af152547734ec58", "also_adopted_as": [], "defect": null, "defect_message": null}
+  ],
+  "trust_tip": "561e7e2ff7515e3094d39502a899f3eba014eac6ba33d38f542f2356bfca2cc1",
+  "chain": [],
+  "for_a_statement": {"trust_tip": "561e7e2ff7515e3094d39502a899f3eba014eac6ba33d38f542f2356bfca2cc1", "in_history": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a"}
+}

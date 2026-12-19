@@ -1,0 +1,15 @@
+{
+  "schema_version": "extract-report-v1",
+  "extract_repository": "/srv/r/w2/.prikk",
+  "point": "heads/main",
+  "point_kind": "ref",
+  "target_block_id": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a",
+  "claim_parent_block_id": null,
+  "chain": [],
+  "chain_signature": null,
+  "provisional": false,
+  "written": true,
+  "file_count": 2,
+  "total_bytes": 19,
+  "largest_file_bytes": 11
+}

@@ -1,0 +1,78 @@
+//! **The documents of the floor, made again** (prikk 0.68.0, release 0.14.0; the handoff `prikk-0-68-0-floor-handoff-v1`, section 1). The nineteen
+//! documents of `tests/fixtures/real-0.58.0/` are produced again by the released prikk 0.68.0 with the same commands (`tests/unknown_fields.rs` lists
+//! them), on a small throwaway repository, with the absolute paths rewritten to `/srv/r` and nothing else edited; they sit **next to the old ones**, which
+//! stay (`unknown_fields.rs` still reads them, and the fixtures of 0.54.1 to 0.62.0 are what each test says they are).
+//!
+//! One difference of the *recipe*, not of prikk: the tag is made after the archive was exported, because an archive that carries a tag is refused by
+//! `archive import --adopt` from 0.66.0 on (the hosted-repository note of the review request, "the tag case").
+//!
+//! The differences from the 0.58.0 documents were read one by one (the script `shape_diff.py` in `scripts/` of the review request): **new
+//! fields only** (`recognized_by`, `truncated`, `author`, `chain`, `trust_tip`, `for_a_statement`, `also_adopted_as`, `defect`, `defect_message`,
+//! `temp_files`, `warning_counts`, `ways_out`, `unreached_withheld`, `ref_publication_issues`, `trailing_partial_bytes`, `closed_branch_set_aside`,
+//! `details`, `temporary_files`), no field lost, no type changed except one: `landings[].remote_reason` is `null` where the 0.58.0 document (made with a
+//! received ref) had a sentence. (`archive-verify.json`'s key `status` is `carried, not adopted` here and `adopted` in the old one: the recipe verifies before adopting.) None of them is read by the model except `closed_branch_set_aside`; the others are ignored, as the rule
+//! says, and the test below shows that every document still reads and means what the old one did.
+
+use std::path::Path;
+
+use planeter_prikk::delivery::parse_import_refusal;
+use planeter_prikk::exchange::parse_pending_json;
+use planeter_prikk::extract::{parse_refusal, parse_report};
+use planeter_prikk::model::*;
+use serde::de::DeserializeOwned;
+
+fn text(name: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/real-0.68.0")
+            .join(name),
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn read<T: DeserializeOwned>(name: &str) -> T {
+    serde_json::from_str(&text(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[test]
+fn every_document_of_prikk_0_68_0_reads_and_means_what_the_old_one_did() {
+    let verify: VerifyReport = read("verify.json");
+    assert!(verify.verdict.ok && verify.verdict.failed_conditions.is_empty());
+    assert!(
+        verify
+            .stages
+            .iter()
+            .all(|s| matches!(s, Stage::Evaluated { .. }))
+    );
+    assert!(verify.received_unadopted.is_empty() && verify.closed_branch_set_aside.is_empty());
+    assert!(verify.publication_trust_issues.is_empty());
+
+    let log: LogReport = read("log.json");
+    assert_eq!(log.blocks.len(), 2, "two sealed blocks of the throwaway");
+    let _: ShowReport = read("show.json");
+    let _: BranchList = read("branch.json");
+    let tags: TagList = read("tag.json");
+    assert_eq!(tags.tags.len(), 1);
+    let _: StatusReport = read("status.json");
+    let w: WorktreeStatusReport = read("worktree-status.json");
+    assert!(!w.changes.is_empty(), "the changed file is listed");
+    let _: PatchPlanContent = read("patch-plan-content.json");
+    let tree: TreeListing = read("tree.json");
+    assert!(!tree.entries.is_empty());
+    let _: PathContentMeta = read("path-content.json");
+    let _: KeyStatus = read("key-status.json");
+    let trust: TrustList = read("trust-list.json");
+    assert_eq!(trust.keys.len(), 1);
+    let _: TrustCheck = read("trust-check.json");
+    let _: ArchiveVerifyReport = read("archive-verify.json");
+    let imp: ArchiveImportReport = read("archive-import.json");
+    assert!(imp.object_count() > 0);
+
+    // the readers that go through their public functions
+    assert!(parse_report(&text("extract-report.json")).is_ok());
+    let claim = parse_report(&text("extract-claim.json")).unwrap();
+    assert!(!claim.chain.is_empty(), "the claim has a chain");
+    assert!(parse_refusal(&text("extract-refusal.json")).is_ok());
+    assert!(parse_pending_json(&text("sync-pending.json")).is_ok());
+    let _ = parse_import_refusal; // the refusal documents of 0.57.0 stay the ones `unknown_fields.rs` reads
+}
