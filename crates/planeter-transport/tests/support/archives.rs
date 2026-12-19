@@ -272,3 +272,53 @@ pub fn tampered(archive: &Path, out: &Path) -> PathBuf {
     std::fs::write(out, bytes).unwrap();
     out.to_path_buf()
 }
+
+/// A **hosted-style repository** (a working directory with a `.prikk`) whose history signed by a **removed** key is reached only through a branch a
+/// trusted key **closed**: prikk 0.66.0 and later set it aside and the verification passes (`closed_branch_set_aside[]`, exit 0; 0.65.0 failed it).
+/// A makes `heads/main`; B (another key, A trusts it for the time being) signs two changes on `heads/old`; A closes `heads/old` and removes B's key.
+/// Returns the repository's working directory.
+pub fn closed_branch_set_aside_repo(base: &Path, name: &str) -> PathBuf {
+    let a = Maintainer::new(base, &format!("{name}-a"));
+    let b = Maintainer::new(base, &format!("{name}-b"));
+    let from_b = base.join(format!("{name}-b.archive"));
+    b.archive(&from_b);
+    let key = b.carried(&from_b).remove(0);
+    let trust = |verb: &str| {
+        let mut args = vec!["trust", "maintainer", verb, "--key-id", &key.key_id];
+        if verb == "add" {
+            args.extend(["--public-key", &key.public_key]);
+        }
+        run(&a.work, &a.keys, &args);
+    };
+    trust("add");
+    run(
+        &a.work,
+        &a.keys,
+        &["branch", "create", "heads/old", "--from", "heads/main"],
+    );
+    run(&a.work, &b.keys, &["branch", "switch", "heads/old"]);
+    for (file, message) in [("b.txt", "b by B"), ("c.txt", "c by B")] {
+        a.write(file, "from B\n");
+        run(
+            &a.work,
+            &b.keys,
+            &[
+                "commit",
+                "--from-worktree",
+                "--ref",
+                "heads/old",
+                "-m",
+                message,
+            ],
+        );
+        run(
+            &a.work,
+            &b.keys,
+            &["seal", "--allow-no-audit", "--ref", "heads/old"],
+        );
+    }
+    run(&a.work, &a.keys, &["branch", "switch", "heads/main"]);
+    run(&a.work, &a.keys, &["branch", "close", "heads/old"]);
+    trust("remove");
+    a.work.clone()
+}

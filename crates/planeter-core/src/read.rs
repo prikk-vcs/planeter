@@ -419,6 +419,18 @@ pub struct VerifyView {
     /// How many items prikk reported (one per received block and ref-state; more than `received_unadopted` lists when there are many). Absent when 0.
     #[serde(skip_serializing_if = "is_zero")]
     pub received_unadopted_total: u64,
+    /// prikk 0.66.0 (PK-110, IS-115): history signed by a key that was **removed**, reached **only through branches a trusted key closed** — prikk set
+    /// it aside and the verification passed (`ok` stays prikk's). The first [`planeter_prikk::findings::RECEIVED_UNADOPTED_LISTED_MAX`] items (one per
+    /// object), prikk's own words. **Absent from the JSON when there is none**: the document is then byte-identical to what it was. Shown by the
+    /// Verification page under its own heading; it changes **neither the badge nor `ok`**.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed_branch_set_aside: Vec<SetAsideView>,
+    /// How many items prikk reported (one per object; more than `closed_branch_set_aside` lists when there are many). Absent when 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub closed_branch_set_aside_total: u64,
+    /// How many closed branches the items belong to (what the page's sentence counts). Absent when 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub closed_branch_set_aside_branches: u64,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -429,6 +441,14 @@ fn is_zero(n: &u64) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ReceivedUnadoptedView {
     pub key_id: String,
+    pub message: String,
+}
+
+/// One item of `closed_branch_set_aside`: the key, the closed branch and prikk's sentence, as they came.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SetAsideView {
+    pub key_id: String,
+    pub ref_name: String,
     pub message: String,
 }
 
@@ -478,6 +498,18 @@ impl VerifyView {
                 })
                 .collect(),
             received_unadopted_total: v.received_unadopted.len() as u64,
+            closed_branch_set_aside: v
+                .closed_branch_set_aside_notes()
+                .into_iter()
+                .take(planeter_prikk::findings::RECEIVED_UNADOPTED_LISTED_MAX)
+                .map(|n| SetAsideView {
+                    key_id: n.key_id,
+                    ref_name: n.ref_name,
+                    message: n.message,
+                })
+                .collect(),
+            closed_branch_set_aside_total: v.closed_branch_set_aside.len() as u64,
+            closed_branch_set_aside_branches: v.closed_branch_set_aside_branches() as u64,
         }
     }
 

@@ -16,6 +16,12 @@
 <ul>
 {% for r in received %}<li><code>{{ r.id }}</code> {{ r.message }}</li>{% endfor %}
 </ul>
+{% endif %}{% if !set_aside.is_empty() %}
+<h2>{{ set_aside_heading }}</h2>
+<p>{{ set_aside_note }}</p>
+<ul>
+{% for r in set_aside %}<li><code>{{ r.id }}</code> {{ r.message }}</li>{% endfor %}
+</ul>
 {% endif %}
 <table>
 <caption class="visually-hidden">{{ t.get(Key::VerifyHeading) }}</caption>

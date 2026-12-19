@@ -196,6 +196,15 @@ pub const CATALOG: &[Entry] = &[
         "This history is kept apart from the repository's branches and is not verified. prikk reported {count} item; its own words follow, in English.",
         "This history is kept apart from the repository's branches and is not verified. prikk reported {count} items; its own words follow, in English.",
     ),
+    msg(
+        "verify.set_aside.heading",
+        "History of a removed key, reached only through closed branches",
+    ),
+    plural_msg(
+        "verify.set_aside.note",
+        "History signed by a key that was removed is reached only through {count} closed branch. A trusted key closed it, so prikk set it aside and the verification passed. Its own words follow, in English.",
+        "History signed by a key that was removed is reached only through {count} closed branches. A trusted key closed them, so prikk set them aside and the verification passed. Their own words follow, in English.",
+    ),
     msg("verify.status.evaluated", "completed"),
     msg("verify.status.failed", "problem found"),
     msg(

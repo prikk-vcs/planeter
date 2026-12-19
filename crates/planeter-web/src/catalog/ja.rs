@@ -215,6 +215,14 @@ pub const CATALOG: &[Entry] = &[
         "verify.received_unadopted.note",
         "この履歴はリポジトリのブランチとは別に置かれており、検証されていません。prikk が報告した項目は {count} 件です。以下は prikk 自身の文言（英語）です。",
     ),
+    msg(
+        "verify.set_aside.heading",
+        "削除された鍵の履歴（閉じられたブランチからのみたどれるもの）",
+    ),
+    msg(
+        "verify.set_aside.note",
+        "削除された鍵が署名した履歴は、閉じられたブランチ {count} 件からのみたどれます。信頼された鍵が閉じたため、prikk はそれらを検証の対象から外し、検証は通りました。以下は prikk 自身の文言（英語）です。",
+    ),
     msg("verify.status.evaluated", "完了"),
     msg("verify.status.failed", "問題あり"),
     msg("verify.status.not_evaluated", "未実行（{check} が原因）"),

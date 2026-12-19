@@ -1,0 +1,54 @@
+{
+  "schema_version": "verify-report-v1",
+  "verdict": {
+    "ok": true,
+    "failed_conditions": []
+  },
+  "active_sessions": {"count": 1, "verified_count": 1},
+  "stages": [
+    {"stage": "objects", "status": "evaluated"},
+    {"stage": "refs", "status": "evaluated"},
+    {"stage": "ref-update-schema-trust", "status": "evaluated"},
+    {"stage": "wal-replay", "status": "evaluated"},
+    {"stage": "wal-persistence", "status": "evaluated"},
+    {"stage": "rollback-drafts", "status": "evaluated"},
+    {"stage": "wal-record-schema", "status": "evaluated"},
+    {"stage": "active-wal-metadata", "status": "evaluated"},
+    {"stage": "commit-witness", "status": "evaluated"},
+    {"stage": "publication-reclassification", "status": "evaluated"},
+    {"stage": "commit-index", "status": "evaluated"},
+    {"stage": "lifecycle-cache", "status": "evaluated"},
+    {"stage": "wal-ordering", "status": "evaluated"},
+    {"stage": "received-refs", "status": "evaluated"},
+    {"stage": "local-tag-trust", "status": "evaluated"},
+    {"stage": "object-connectivity", "status": "evaluated"},
+    {"stage": "appended-file-tails", "status": "evaluated"}
+  ],
+  "unreached_objects": [],
+  "non_ascii_paths_in_old_format": [],
+  "sealed_path_collisions": [],
+  "object_items": {"scanned": 15, "failed": 0},
+  "failed_objects": [],
+  "unverifiable_author_signatures": 0,
+  "block_seals": [
+    {"block_id": "81e4e9be81921a843b5c3f3fa8e0ad41a8bce696ee813c4af2b098ace0e1c4d0", "sealed_by": ["ed25519-084bb8ff3f349c2d"], "trusted_by": "ed25519-084bb8ff3f349c2d", "sealed_by_signatures": [{"key_id": "ed25519-084bb8ff3f349c2d", "outcome": "sound"}]},
+    {"block_id": "920a15eb313137edaa98b7eb43fc5e93476644d4099bae6d079f8d692227c1b2", "sealed_by": ["ed25519-2d52b5d286bc1374"], "trusted_by": null, "sealed_by_signatures": [{"key_id": "ed25519-2d52b5d286bc1374", "outcome": "unverifiable"}]},
+    {"block_id": "fde7798337b5afeab2480e50ca9001f1822b9238e89caa11a491c33104293c1b", "sealed_by": ["ed25519-2d52b5d286bc1374"], "trusted_by": null, "sealed_by_signatures": [{"key_id": "ed25519-2d52b5d286bc1374", "outcome": "unverifiable"}]}
+  ],
+  "publication_trust_issues": [],
+  "ref_publication_issues": [],
+  "ways_out": [],
+  "warning_counts": {"block_state_unreached": 0, "object_temp_files": 0, "stale_temp_files": 0, "unjudgeable_temp_files": 0, "unreferenced_remnants": 0, "non_ascii_paths_in_old_format": 0, "sealed_path_collisions": 0, "unreached_objects": 0, "interrupted_appends": 0, "wal_trailing_partial": 0, "object_index_trailing_partial": 0, "object_index_interior_damage": 0, "pointer_index_trailing_partial": 0, "appended_file_tails": 0, "object_container_tails": 0, "generation_log_deductions": 0, "retired_slot_tails": 0, "current_branch_unresolved": 0, "signature_envelope": 0, "anchor_not_read": 0, "commit_index_stale_entries": 0, "commit_witness_unreadable": 0},
+  "temp_files": {"stale": [], "unjudgeable": []},
+  "trailing_partial_bytes": [],
+  "unreached_withheld": false,
+  "received_unadopted": [],
+  "closed_branch_set_aside": [
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "block", "object_id": "920a15eb313137edaa98b7eb43fc5e93476644d4099bae6d079f8d692227c1b2", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "block 920a15eb313137edaa98b7eb43fc5e93476644d4099bae6d079f8d692227c1b2, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"},
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "block", "object_id": "fde7798337b5afeab2480e50ca9001f1822b9238e89caa11a491c33104293c1b", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "block fde7798337b5afeab2480e50ca9001f1822b9238e89caa11a491c33104293c1b, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"},
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "ref-state", "object_id": "41041d3a7ae5a72a0797eecf8fc351bc77ac44f1b3e1718bbc01c95c6d29ad7b", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "ref-state 41041d3a7ae5a72a0797eecf8fc351bc77ac44f1b3e1718bbc01c95c6d29ad7b, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"},
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "ref-state", "object_id": "70077246f51b7207af5dd36826df846f7ac1ced02e67f1f6c7526427b61f0733", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "ref-state 70077246f51b7207af5dd36826df846f7ac1ced02e67f1f6c7526427b61f0733, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"},
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "ref-update", "object_id": "71ad378501e995610301cc09ffe75cbe67d05e1b1959c825929cef6a28ad579d", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "ref-update 71ad378501e995610301cc09ffe75cbe67d05e1b1959c825929cef6a28ad579d, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"},
+    {"code": "PRIKK-TRUST-CLOSED-BRANCH-SET-ASIDE", "object_type": "ref-update", "object_id": "dc4fa2be185b6b1718726de1f208fe01c480733f140ccb40bb2fcc195ba716e7", "key_id": "ed25519-2d52b5d286bc1374", "ref_name": "heads/old", "message": "ref-update dc4fa2be185b6b1718726de1f208fe01c480733f140ccb40bb2fcc195ba716e7, signed by ed25519-2d52b5d286bc1374, which does not count here, is reached only by closed branches (heads/old): set aside, still readable (`prikk extract --ref heads/old <dir>`); writers refuse to build on it"}
+  ]
+}

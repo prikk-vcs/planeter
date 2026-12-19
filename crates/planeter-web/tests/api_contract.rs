@@ -434,6 +434,10 @@ async fn the_document_describes_parameters_responses_security_and_the_error_sche
             ("ImportStage", "received_unadopted_total"),
             ("VerifyView", "received_unadopted"),
             ("VerifyView", "received_unadopted_total"),
+            // Omitted when there is none (prikk 0.66.0's `closed_branch_set_aside[]`): the document is then as it was.
+            ("VerifyView", "closed_branch_set_aside"),
+            ("VerifyView", "closed_branch_set_aside_total"),
+            ("VerifyView", "closed_branch_set_aside_branches"),
         ];
         props.retain(|p| !additive.contains(&(name.as_str(), *p)));
         props.sort_unstable();
@@ -614,6 +618,9 @@ async fn every_view_serializes_to_exactly_the_declared_fields() {
                 ],
                 received_unadopted: Vec::new(),
                 received_unadopted_total: 0,
+                closed_branch_set_aside: Vec::new(),
+                closed_branch_set_aside_total: 0,
+                closed_branch_set_aside_branches: 0,
             })
             .unwrap(),
         ),
@@ -629,6 +636,28 @@ async fn every_view_serializes_to_exactly_the_declared_fields() {
                     message: "received history signed by a key this repository has not adopted is not verified".into(),
                 }],
                 received_unadopted_total: 1,
+                closed_branch_set_aside: Vec::new(),
+                closed_branch_set_aside_total: 0,
+                closed_branch_set_aside_branches: 0,
+            })
+            .unwrap(),
+        ),
+        (
+            // prikk 0.66.0: nothing failed, and history of a removed key reached only through a closed branch is listed apart
+            "VerifyView",
+            serde_json::to_value(VerifyView {
+                ok: true,
+                failed_conditions: Vec::new(),
+                stages: Vec::new(),
+                received_unadopted: Vec::new(),
+                received_unadopted_total: 0,
+                closed_branch_set_aside: vec![planeter_core::read::SetAsideView {
+                    key_id: "ed25519-0123456789abcdef".into(),
+                    ref_name: "heads/old".into(),
+                    message: "block 00, signed by ed25519-0123456789abcdef, which does not count here, is reached only by closed branches (heads/old): set aside".into(),
+                }],
+                closed_branch_set_aside_total: 1,
+                closed_branch_set_aside_branches: 1,
             })
             .unwrap(),
         ),

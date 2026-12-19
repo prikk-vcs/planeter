@@ -135,6 +135,27 @@ fn string_prop() -> Value {
     json!({"type": "string"})
 }
 
+/// The schemas of the verification status (their own function: the one `json!` of all the schemas is at the macro's recursion limit).
+fn verify_schemas() -> Value {
+    json!({
+        "SetAside": obj(&["key_id", "ref_name", "message"], json!({
+            "key_id": string_prop(),
+            "ref_name": {"type": "string", "description": "The closed branch the object is reached through."},
+            "message": {"type": "string", "description": "prikk's own sentence, as it came (English): which object, signed by which key, reached only by closed branches, set aside and still readable."}
+        })),
+        "VerifyView": obj(&["ok", "failed_conditions", "stages"], json!({
+            "ok": {"type": "boolean"},
+            "failed_conditions": array_of("FailedCondition"),
+            "stages": array_of("Stage"),
+            "received_unadopted": {"type": "array", "items": {"$ref": "#/components/schemas/ReceivedUnadopted"}, "description": "Only with prikk 0.60.0 or later, and only when there is something: history received under a key this repository has not adopted. **It is not verified**, though `ok` is prikk's and stays true (prikk says the verification passed). The first 20 items. Absent otherwise (always absent with prikk 0.58.0 and 0.59.0, which fail `ok` instead)."},
+            "received_unadopted_total": {"type": "integer", "description": "How many items prikk reported (more than `received_unadopted` lists when there are many). Absent with `received_unadopted`."},
+            "closed_branch_set_aside": {"type": "array", "items": {"$ref": "#/components/schemas/SetAside"}, "description": "Only with prikk 0.66.0 or later, and only when there is something: history signed by a key that was removed, reached only through branches a trusted key closed. prikk set it aside and the verification passed: `ok` is prikk's and stays true, and the badge does not change. One item per object (a block, a ref-state or a ref-update). The first 20 items. Absent otherwise."},
+            "closed_branch_set_aside_total": {"type": "integer", "description": "How many items prikk reported (more than `closed_branch_set_aside` lists when there are many). Absent with `closed_branch_set_aside`."},
+            "closed_branch_set_aside_branches": {"type": "integer", "description": "How many closed branches the items belong to. Absent with `closed_branch_set_aside`."}
+        })),
+    })
+}
+
 fn obj(required: &[&str], props: Value) -> Value {
     json!({"type": "object", "required": required, "properties": props})
 }
@@ -293,14 +314,10 @@ fn schemas() -> Value {
             "key_id": string_prop(),
             "message": {"type": "string", "description": "prikk's own sentence, as it came (English): the history is not verified, and what to do about it."}
         })),
-        "VerifyView": obj(&["ok", "failed_conditions", "stages"], json!({
-            "ok": {"type": "boolean"},
-            "failed_conditions": array_of("FailedCondition"),
-            "stages": array_of("Stage"),
-            "received_unadopted": {"type": "array", "items": {"$ref": "#/components/schemas/ReceivedUnadopted"}, "description": "Only with prikk 0.60.0 or later, and only when there is something: history received under a key this repository has not adopted. **It is not verified**, though `ok` is prikk's and stays true (prikk says the verification passed). The first 20 items. Absent otherwise (always absent with prikk 0.58.0 and 0.59.0, which fail `ok` instead)."},
-            "received_unadopted_total": {"type": "integer", "description": "How many items prikk reported (more than `received_unadopted` lists when there are many). Absent with `received_unadopted`."}
-        })),
     });
+    if let (Some(all), Some(more)) = (all.as_object_mut(), verify_schemas().as_object()) {
+        all.extend(more.clone());
+    }
     if let (Some(all), Some(more)) = (all.as_object_mut(), recovery_schemas().as_object()) {
         all.extend(more.clone());
     }

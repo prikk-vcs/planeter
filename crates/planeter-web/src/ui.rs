@@ -946,6 +946,10 @@ struct VerifyTpl {
     received_heading: String,
     received_note: String,
     received: Vec<FindingRow>,
+    /// prikk 0.66.0: history of a removed key reached only through closed branches (empty, and nothing is drawn, when there is none).
+    set_aside_heading: String,
+    set_aside_note: String,
+    set_aside: Vec<FindingRow>,
     stages: Vec<StageRow>,
 }
 
@@ -2135,6 +2139,26 @@ async fn verify_page(
             },
             received: v
                 .received_unadopted
+                .iter()
+                .map(|r| FindingRow {
+                    id: r.key_id.clone(),
+                    message: r.message.clone(),
+                })
+                .collect(),
+            set_aside_heading: if v.closed_branch_set_aside.is_empty() {
+                String::new()
+            } else {
+                c.t.get(Key::VerifySetAsideHeading)
+            },
+            set_aside_note: if v.closed_branch_set_aside.is_empty() {
+                String::new()
+            } else {
+                c.t.msg(Key::VerifySetAsideNote)
+                    .n(v.closed_branch_set_aside_branches)
+                    .text()
+            },
+            set_aside: v
+                .closed_branch_set_aside
                 .iter()
                 .map(|r| FindingRow {
                     id: r.key_id.clone(),

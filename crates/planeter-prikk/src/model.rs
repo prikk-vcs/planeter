@@ -165,6 +165,24 @@ pub struct VerifyReport {
     /// two fields a page may show. **Never an item of `publication_trust_issues`**, which keeps its meaning (every item blocks).
     #[serde(default)]
     pub received_unadopted: Vec<serde_json::Value>,
+    /// prikk 0.66.0 (PK-110, IS-115): **history signed by a key that was removed, reached only through branches a trusted key closed**. prikk
+    /// sets it aside (it stays readable, writers refuse to build on it) and the verification **passes**: `verify` exits 0 and `verdict.ok` is
+    /// true. The array is always present from 0.66.0 on (empty when there is none), so on the floor (0.68.0) it always is; `default` stays
+    /// (cheap, and the model is tolerant): absent reads as empty. Each item is `{code, key_id, message, object_id, object_type, ref_name}`
+    /// and is **one object** (a block, a ref-state or a ref-update) of **one** closed branch (`ref_name`), so a branch with six objects has six
+    /// items; the items are kept as they came, and [`VerifyReport::closed_branch_set_aside_notes`] reads what a page may show.
+    /// **Never an item of `publication_trust_issues`** (that is empty on this alone).
+    #[serde(default)]
+    pub closed_branch_set_aside: Vec<serde_json::Value>,
+}
+
+/// What a page may show of one `closed_branch_set_aside` item: the key id, the closed branch and prikk's own sentence. All three are prikk's
+/// text, kept as it came; an item without a string field gets an empty one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAsideNote {
+    pub key_id: String,
+    pub ref_name: String,
+    pub message: String,
 }
 
 /// What a page may show of one `received_unadopted` item: the key id and prikk's own sentence (it says the history is not verified and what to
@@ -207,6 +225,34 @@ impl VerifyReport {
                 message: text(v, "message"),
             })
             .collect()
+    }
+
+    /// The `closed_branch_set_aside` items, reduced to what a page may show (see [`SetAsideNote`]).
+    pub fn closed_branch_set_aside_notes(&self) -> Vec<SetAsideNote> {
+        let text = |v: &serde_json::Value, k: &str| {
+            v.get(k)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        self.closed_branch_set_aside
+            .iter()
+            .map(|v| SetAsideNote {
+                key_id: text(v, "key_id"),
+                ref_name: text(v, "ref_name"),
+                message: text(v, "message"),
+            })
+            .collect()
+    }
+
+    /// **How many closed branches** the set-aside items belong to (the distinct `ref_name`s): the number the page's sentence counts. The items are
+    /// one per object, so their number is [`VerifyReport::closed_branch_set_aside`]`.len()`, not this.
+    pub fn closed_branch_set_aside_branches(&self) -> usize {
+        self.closed_branch_set_aside
+            .iter()
+            .filter_map(|v| v.get("ref_name").and_then(serde_json::Value::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
     }
 
     /// **Whether repository creation may call this repository verified**: prikk's verdict is `ok` **and** nothing is received under an unadopted

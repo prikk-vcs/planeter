@@ -429,6 +429,8 @@ keys! {
     VerifyFindings => "verify.findings",
     VerifyReceivedUnadoptedHeading => "verify.received_unadopted.heading",
     VerifyReceivedUnadoptedNote => "verify.received_unadopted.note",
+    VerifySetAsideHeading => "verify.set_aside.heading",
+    VerifySetAsideNote => "verify.set_aside.note",
     VerifyStatusEvaluated => "verify.status.evaluated",
     VerifyStatusFailed => "verify.status.failed",
     VerifyStatusNotEvaluated => "verify.status.not_evaluated",
