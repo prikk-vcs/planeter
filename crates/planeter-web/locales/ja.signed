@@ -103,6 +103,8 @@ verify.intro	829971c311cd2c1a
 verify.findings	f63220bc960e041f
 verify.received_unadopted.heading	08a4dd88e42160ba
 verify.received_unadopted.note	04dcc56273dd65b4
+verify.set_aside.heading	13874d6a4e075352
+verify.set_aside.note	2e723bb18754e964
 verify.status.evaluated	a71e02167098a278
 verify.status.failed	4037f9122a6d68a1
 verify.status.not_evaluated	3e67f398ca5aa087
@@ -620,6 +622,10 @@ stage.ref.published	8e560e025d13f591
 stage.ref.kept	0367cb8744fe5929
 stage.ref.received	c0fe743d39d231ef
 stage.ref.more	8001c29323a3bf26
+stage.refs.heading_with_tags	0fe54762b766d9f3
+stage.tag.published	f7e4baaa816531d1
+stage.tag.kept	c5ef83084bec9a85
+stage.ref.more_mixed	cebbd1b4aaa96ca5
 stage.verifies.yes	d777e98e5e48a9f3
 stage.verifies.no	ee3fd616be53d68d
 stage.verifies.received	88b119a6cd3cc45c
@@ -639,6 +645,7 @@ stage.refused.heading	eddcfb135c8de963
 title.created	da5d0b867d09e0f8
 created.heading	319e27bf1ec7cdca
 created.branch.published	e7f8e18697842f6a
+created.tag.published	7f0676daef715c3e
 created.branch.kept	3cacd0044fcf05f3
 created.branch.kept_plain	f1a49fc672938aac
 created.verified	c1e07ae917f11cb1
