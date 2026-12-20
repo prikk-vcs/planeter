@@ -1,0 +1,8 @@
+{
+  "schema_version": "branch-list-v1",
+  "branches": [
+    {"ref_name": "heads/main", "ref_state_id": "9baabc5e7f3fbf5097bd6646d5e28fd4d1670c781d6ad4e4896072581939b56a", "closed": false, "current": true}
+  ],
+  "received": [],
+  "unpublished_current_branch": null
+}

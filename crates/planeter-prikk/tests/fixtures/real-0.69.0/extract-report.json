@@ -3,7 +3,7 @@
   "extract_repository": "/srv/r/w2/.prikk",
   "point": "heads/main",
   "point_kind": "ref",
-  "target_block_id": "10585543314d741ec45177d80a52cf4ad73f0d81332a8042915d833b118b7a8a",
+  "target_block_id": "0c4922366b82cad9d2a7909c1f4a1fc67a33692c89d42a4e9ad9e81401a4a5fd",
   "claim_parent_block_id": null,
   "chain": [],
   "chain_signature": null,

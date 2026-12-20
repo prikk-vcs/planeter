@@ -1,17 +1,20 @@
-//! **The documents of the floor, made again** (prikk 0.68.0, release 0.14.0; the handoff `prikk-0-68-0-floor-handoff-v1`, section 1). The nineteen
-//! documents of `tests/fixtures/real-0.58.0/` are produced again by the released prikk 0.68.0 with the same commands (`tests/unknown_fields.rs` lists
+//! **The documents of the floor, made again** (prikk 0.69.0, release 0.14.0; the handoffs `prikk-0-68-0-floor-handoff-v1`, section 1, and `prikk-0-69-0-floor-fix-handoff-v1`, T1). The nineteen
+//! documents of `tests/fixtures/real-0.58.0/` are produced again by the released prikk 0.69.0 with the same commands (`tests/unknown_fields.rs` lists
 //! them), on a small throwaway repository, with the absolute paths rewritten to `/srv/r` and nothing else edited; they sit **next to the old ones**, which
 //! stay (`unknown_fields.rs` still reads them, and the fixtures of 0.54.1 to 0.62.0 are what each test says they are).
 //!
-//! One difference of the *recipe*, not of prikk: the tag is made after the archive was exported, because an archive that carries a tag is refused by
-//! `archive import --adopt` from 0.66.0 on (the hosted-repository note of the review request, "the tag case").
+//! The recipe is the 0.58.0 one again: **the tag is made before the archive is exported** (`archive import --adopt` of such an archive was refused from 0.66.0 to
+//! 0.68.0 and is taken again from 0.69.0), so `archive-import.json` has **two landings**, `heads/main` and `tags/v1`, the second with `class: "no-local-history"`
+//! and `adopted: true`, the same fields as a branch's. The model reads a tag's landing as it reads a branch's (`Landing` has no field that tells them apart, and
+//! its `ref_name` is what a caller may look at); the test below says so.
 //!
-//! The differences from the 0.58.0 documents were read one by one (the script `shape_diff.py` in `scripts/` of the review request): **new
-//! fields only** (`recognized_by`, `truncated`, `author`, `chain`, `trust_tip`, `for_a_statement`, `also_adopted_as`, `defect`, `defect_message`,
-//! `temp_files`, `warning_counts`, `ways_out`, `unreached_withheld`, `ref_publication_issues`, `trailing_partial_bytes`, `closed_branch_set_aside`,
-//! `details`, `temporary_files`), no field lost, no type changed except one: `landings[].remote_reason` is `null` where the 0.58.0 document (made with a
-//! received ref) had a sentence. (`archive-verify.json`'s key `status` is `carried, not adopted` here and `adopted` in the old one: the recipe verifies before adopting.) None of them is read by the model except `closed_branch_set_aside`; the others are ignored, as the rule
-//! says, and the test below shows that every document still reads and means what the old one did.
+//! The differences from the 0.58.0 documents were read one by one (the script `shape_diff.py` in `scripts/` of the review request), and from the 0.68.0
+//! documents (the same shapes: **no field, no type, no value new**): **new fields only** (`recognized_by`, `truncated`, `author`, `chain`, `trust_tip`,
+//! `for_a_statement`, `also_adopted_as`, `defect`, `defect_message`, `temp_files`, `warning_counts`, `ways_out`, `unreached_withheld`, `ref_publication_issues`,
+//! `trailing_partial_bytes`, `closed_branch_set_aside`, `details`, `temporary_files`), no field lost, no type changed except one: `landings[].remote_reason` is
+//! `null` where the 0.58.0 document (made with a received ref) had a sentence. (`archive-verify.json`'s key `status` is `carried, not adopted` here and `adopted` in
+//! the old one: the recipe verifies before adopting.) None of them is read by the model except `closed_branch_set_aside`; the others are ignored, as the
+//! model says, and the test below shows that every document still reads and means what the old one did.
 
 use std::path::Path;
 
@@ -24,7 +27,7 @@ use serde::de::DeserializeOwned;
 fn text(name: &str) -> String {
     std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/real-0.68.0")
+            .join("tests/fixtures/real-0.69.0")
             .join(name),
     )
     .unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -35,7 +38,7 @@ fn read<T: DeserializeOwned>(name: &str) -> T {
 }
 
 #[test]
-fn every_document_of_prikk_0_68_0_reads_and_means_what_the_old_one_did() {
+fn every_document_of_prikk_0_69_0_reads_and_means_what_the_old_one_did() {
     let verify: VerifyReport = read("verify.json");
     assert!(verify.verdict.ok && verify.verdict.failed_conditions.is_empty());
     assert!(
@@ -67,6 +70,24 @@ fn every_document_of_prikk_0_68_0_reads_and_means_what_the_old_one_did() {
     let _: ArchiveVerifyReport = read("archive-verify.json");
     let imp: ArchiveImportReport = read("archive-import.json");
     assert!(imp.object_count() > 0);
+    // 0.69.0: the tag is a landing like a branch (0.66.0 to 0.68.0 refused the archive instead)
+    let names: Vec<(&str, &str, bool)> = imp
+        .landings
+        .iter()
+        .map(|l| (l.ref_name.as_str(), l.landed_as.as_str(), l.adopted))
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("heads/main", "heads/main", true),
+            ("tags/v1", "tags/v1", true)
+        ]
+    );
+    assert!(
+        imp.landings
+            .iter()
+            .all(|l| l.publication_trusted && l.remote_reason.is_none())
+    );
 
     // the readers that go through their public functions
     assert!(parse_report(&text("extract-report.json")).is_ok());

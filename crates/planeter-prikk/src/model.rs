@@ -167,7 +167,7 @@ pub struct VerifyReport {
     pub received_unadopted: Vec<serde_json::Value>,
     /// prikk 0.66.0 (PK-110, IS-115): **history signed by a key that was removed, reached only through branches a trusted key closed**. prikk
     /// sets it aside (it stays readable, writers refuse to build on it) and the verification **passes**: `verify` exits 0 and `verdict.ok` is
-    /// true. The array is always present from 0.66.0 on (empty when there is none), so on the floor (0.68.0) it always is; `default` stays
+    /// true. The array is always present from 0.66.0 on (empty when there is none), so on the floor (0.69.0) it always is; `default` stays
     /// (cheap, and the model is tolerant): absent reads as empty. Each item is `{code, key_id, message, object_id, object_type, ref_name}`
     /// and is **one object** (a block, a ref-state or a ref-update) of **one** closed branch (`ref_name`), so a branch with six objects has six
     /// items; the items are kept as they came, and [`VerifyReport::closed_branch_set_aside_notes`] reads what a page may show.

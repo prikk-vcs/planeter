@@ -7,8 +7,8 @@
     "blob": 3,
     "block": 2,
     "attestation": 0,
-    "ref-state": 2,
-    "tag": 0,
+    "ref-state": 3,
+    "tag": 1,
     "recognition-claim": 0
   },
   "merged_objects": {
@@ -22,7 +22,7 @@
   },
   "dropped_signatures": [],
   "recorded_author_key_count": 1,
-  "landings": [{ "ref_name": "heads/main", "landed_as": "heads/main", "adopted": true, "remote_reason": null, "landed": true, "collision_target": null, "publication_trusted": true, "class": "no-local-history", "ref_state_chain": null, "completed_by_interrupted_run": false }],
+  "landings": [{ "ref_name": "heads/main", "landed_as": "heads/main", "adopted": true, "remote_reason": null, "landed": true, "collision_target": null, "publication_trusted": true, "class": "no-local-history", "ref_state_chain": null, "completed_by_interrupted_run": false }, { "ref_name": "tags/v1", "landed_as": "tags/v1", "adopted": true, "remote_reason": null, "landed": true, "collision_target": null, "publication_trusted": true, "class": "no-local-history", "ref_state_chain": null, "completed_by_interrupted_run": false }],
   "note": null,
   "already_imported": false,
   "materialized_into_worktree": true,

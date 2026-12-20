@@ -51,21 +51,23 @@ use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 /// Raised to 0.63.0 (2026-12-04, the 0.12.0 package `prikk-0-63-0-floor`, ledger PK-100 and PK-101; RFC 013 addendum 3): 0.63.0 adds **format 10**, a
 /// second witness of the trust chain outside `.prikk/trust/` (`.prikk/anchor/`); it is what planeter now names for a new repository, and what
 /// `prikk format upgrade` moves a repository to, so planeter must read, make a stage in and refuse around it. 0.62.0 is no longer supported.
-/// Raised to 0.68.0 (2026-12-19, release 0.14.0, the package `prikk-0-68-0-floor`, ledger PK-106 to PK-112; IS-108, IS-115, IS-122): a **received signature's time is written as 0**
+/// Raised to 0.69.0 (2026-12-20, release 0.14.0, the packages `prikk-0-68-0-floor` and `prikk-0-69-0-floor-fix`, ledger PK-106 to PK-113; IS-108, IS-115, IS-122): a **received signature's time is written as 0**
 /// (0.67.0 refused any other value at `sync accept`, which wedged a delivery's re-accept of a proposal that carried one; 0.68.0 retires that refusal, so a proposer
 /// can no longer plant a value that stops a later delivery); `archive import` ties its writes to the section it checked, holds the limit of four signatures on a ref log's
 /// records and refuses one public key under two key ids; `verify` and `doctor` no longer call a sound chain damaged while a trust change lands (0.67.0), report a
 /// removed key's history that only closed branches reach apart from a failure (0.66.0, `closed_branch_set_aside`), and fail a partly restored repository
 /// (`PRIKK-TRUST-CHAIN-BROKEN`, 0.64.0); `cat` and `tree` hold one file at a time (0.66.0); `archive import --adopt` lands history holding a record no adopted key
-/// signed under `remotes/` (0.66.0). 0.63.0 to 0.67.0 are no longer supported.
-pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 68, 0);
+/// signed under `remotes/` (0.66.0). **0.69.0, not 0.68.0**: from 0.66.0 to 0.68.0 `archive import --adopt` refused any archive whose repository held a tag (so a creation
+/// from such an archive stopped at the stage and a delivery from a repository with a tag was refused); 0.69.0 lands the tag as a local tag, as 0.63.0 to 0.65.0 did.
+/// 0.63.0 to 0.68.0 are no longer supported.
+pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 69, 0);
 
 /// What the start-up probe of the prikk binary found ([`probe_binary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProbe {
     /// This version, at or above [`MIN_PRIKK_VERSION`].
     Supported(String),
-    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.68.0`).
+    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.69.0`).
     Unsupported(String),
     /// There is no such program. Reported as it always was: when a repository is first opened.
     Missing,
@@ -893,9 +895,9 @@ mod tests {
 
     #[test]
     fn version_ordering_meets_the_floor() {
-        assert!((0, 68, 0) >= MIN_PRIKK_VERSION);
-        assert!((0, 68, 1) >= MIN_PRIKK_VERSION);
-        assert!((0, 67, 9) < MIN_PRIKK_VERSION);
+        assert!((0, 69, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 69, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 68, 9) < MIN_PRIKK_VERSION);
         assert!((0, 67, 0) < MIN_PRIKK_VERSION);
         assert!((0, 63, 0) < MIN_PRIKK_VERSION);
         assert!((0, 62, 9) < MIN_PRIKK_VERSION);
