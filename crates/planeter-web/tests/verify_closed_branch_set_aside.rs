@@ -28,7 +28,7 @@ use planeter_web::budget::MIB;
 use planeter_web::{AppState, BlockingGate, ContentOrigin, PrikkGate, TrustedProxies, router};
 
 const HEADING_EN: &str = "History of a removed key, reached only through closed branches";
-const HEADING_JA: &str = "削除された鍵の履歴（閉じられたブランチからのみたどれるもの）";
+const HEADING_JA: &str = "取り除かれた鍵の履歴（閉じられたブランチからのみたどれるもの）";
 const RECEIVED_HEADING_EN: &str = "History received under a key this repository has not trusted";
 
 fn have(tool: &str) -> bool {
@@ -162,7 +162,7 @@ async fn a_real_repository_with_a_set_aside_branch_lists_it_apart_in_both_langua
     assert_eq!(s, StatusCode::OK, "{ja}");
     assert!(ja.contains(&format!("<h2>{HEADING_JA}</h2>")), "{ja}");
     assert!(
-        ja.contains("削除された鍵が署名した履歴は、閉じられたブランチ 1 件からのみたどれます。信頼された鍵が閉じたため、prikk はそれらを検証の対象から外し、検証は通りました。以下は prikk 自身の文言（英語）です。"),
+        ja.contains("取り除かれた鍵が署名した履歴は、閉じられたブランチ 1 件からのみたどれます。信頼された鍵が閉じたため、prikk はそれらを検証の対象から外し、検証は通りました。以下は prikk 自身の文言（英語）です。"),
         "{ja}"
     );
     assert!(

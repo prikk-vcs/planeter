@@ -101,3 +101,10 @@ tls.expired	a trust or safety sentence
 tls.other	a trust or safety sentence
 tls.unknown_issuer	a trust or safety sentence
 tls.wrong_name	a trust or safety sentence
+created.tag.published	One line on the created repository's page for a tag of the archive that landed as a tag of the repository (a ref the archive called tags/…). {ref} is the tag's name. Plain: it is a tag of the repository now. タグ = tag (never ブランチ).
+stage.ref.more_mixed	The line after the cut list of the archive's refs when the archive holds at least one tag: {count} more refs are not listed, and they are branches or tags (the page does not say which). Japanese has one plural form. ブランチ = branch, タグ = tag.
+stage.refs.heading_with_tags	Heading above the list of the archive's refs when the archive holds at least one tag (the same place as stage.refs.heading, which says branches only). ブランチ = branch, タグ = tag.
+stage.tag.kept	One line for a tag of the archive that will NOT become a tag of the new repository but is kept as a received copy (the reason is given in {reason}, in prikk's words or ours). A trust sentence: 信頼 = trust. 受信したコピー = a received copy, not verified. {ref} is the tag's name.
+stage.tag.published	One line for a tag of the archive that becomes a tag of the new repository only if the person trusts the key that signed it. {ref} is the tag's name. 信頼 = trust (a key is trusted or not); タグ = tag (never ブランチ).
+verify.set_aside.heading	Heading above prikk's own sentences about the history of a REMOVED key that is reached only through branches a trusted key closed: prikk set it aside and the verification passed. A trust sentence. 取り除く = remove a key (as the key pages say 鍵を取り除く, never 削除); 閉じる = close a branch.
+verify.set_aside.note	One plain sentence under that heading: history signed by a removed key is reached only through {count} closed branches; a trusted key closed them, so prikk set them aside and the verification passed; what follows is prikk's own English text. 取り除く = remove a key; 信頼 = trust; 閉じる = close a branch.
