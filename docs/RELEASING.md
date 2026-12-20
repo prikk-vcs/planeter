@@ -428,7 +428,7 @@ A prikk repository has a **format** (a number). prikk 0.61.0 made **9** the form
   unavailable`, one log line naming the verb and the ceiling), not the host. Every refusal logs one
   line (verb, cost, budget; no path, no repository name). The repository page shows its `verify` badge
   from a separate admission: a repository whose `verify` does not fit still gets its page, with
-  "verify unavailable". The costs are measured on a prikk release (0.63.0, since the 0.12.0 floor move; 0.60.0 for release 0.11.0; first measured on 0.54.1) and are re-measured at every
+  "verify unavailable". The costs are measured on a prikk release (0.69.0, since the 0.14.0 floor move: the 77 read rows whole, and six of the 42 `extract` rows (three shapes, each plan only and whole), the other 36 carried from 0.68.0 and 0.63.0; 0.63.0 for 0.12.0 and 0.13.0; 0.60.0 for release 0.11.0; first measured on 0.54.1) and are re-measured at every
   floor change (`docs/UPSTREAM.md`).
 - **Two pools (RFC 011 refinement R-1):** the budget is split so that a cheap read is never queued behind
   a large one that waits for memory (one FIFO would park a `log` behind a waiting `verify`, and refuse it
