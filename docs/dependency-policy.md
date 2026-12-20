@@ -96,7 +96,6 @@ with is what the release carried on the day the values were written, not who bui
 | version | written | how | build attestation |
 |---|---|---|---|
 | 0.63.0 | 2026-12-05 | the four archives downloaded; `sha256sum`, the published `.sha256` and GitHub's asset digest equal for each | **none**: GitHub's attestation API answers 404 for each of the four digests. The release is not marked immutable, so its assets can be replaced |
-| 0.68.0 (not adopted: the floor moved on to 0.69.0 before release) | 2026-12-19 | the four archives downloaded; `sha256sum`, the published `.sha256` and GitHub's asset digest equal for each | **none**: GitHub's attestation API answers 404 for each of the four digests. The release is not marked immutable (`isImmutable: false`), so its assets can be replaced |
 | 0.69.0 | 2026-12-20 | the four archives downloaded; `sha256sum`, the published `.sha256` and GitHub's asset digest equal for each | **none**: GitHub's attestation API answers 404 for each of the four digests. The release is not marked immutable (`isImmutable: false`), so its assets can be replaced |
 
 ### The release chain trusts GitHub-owned actions only (RFC 010 D-11)
