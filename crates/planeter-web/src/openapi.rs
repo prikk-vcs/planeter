@@ -760,9 +760,9 @@ fn creation_schemas() -> Value {
             "public_key": string_prop()
         })),
         "StageRef": obj(&["ref_name", "publishable", "landed_as", "reason"], json!({
-            "ref_name": string_prop(),
-            "publishable": {"type": "boolean", "description": "With every carried key trusted it would be a published branch of the new repository."},
-            "landed_as": {"type": "string", "description": "The name it would land under (`remotes/…` when it would not be a branch)."},
+            "ref_name": {"type": "string", "description": "The ref's own name in the archive: `heads/…` is a branch, `tags/…` is a tag (the kind is the prefix; there is no other field for it)."},
+            "publishable": {"type": "boolean", "description": "With every carried key trusted it would land under its own name in the new repository (a branch for `heads/…`, a tag for `tags/…`)."},
+            "landed_as": {"type": "string", "description": "The name it would land under (`remotes/…` when it would not land under its own name)."},
             "reason": nullable_string()
         })),
         "ImportStage": obj(&["stage_id", "owner", "name", "visibility", "proposals", "archive_bytes", "archive_sha256", "created_at", "expires_at", "internally_consistent", "keys", "keys_max", "refs", "refs_total", "objects", "object_total", "verifies_with_all_keys", "verify_failures", "note", "message"], json!({
@@ -791,8 +791,8 @@ fn creation_schemas() -> Value {
             "no_adopt": {"type": "boolean", "description": "Trust none of them (every carried key is left out). Cannot be combined with `adopt` or `leave_out`."}
         }, "description": "Every carried key must be in `adopt` (matched) or in `leave_out`, or `no_adopt` must be true."}),
         "StageLanding": obj(&["ref_name", "landed_as", "published", "reason"], json!({
-            "ref_name": string_prop(), "landed_as": string_prop(),
-            "published": {"type": "boolean", "description": "A branch of the new repository; otherwise it is under `remotes/`."},
+            "ref_name": {"type": "string", "description": "The ref's own name in the archive: `heads/…` is a branch, `tags/…` is a tag (the kind is the prefix; there is no other field for it)."}, "landed_as": string_prop(),
+            "published": {"type": "boolean", "description": "It landed under its own name in the new repository (a branch for `heads/…`, a tag for `tags/…`); otherwise it is under `remotes/`."},
             "reason": nullable_string()
         })),
         "ConfirmedRepository": obj(&["owner", "name", "url", "verified", "adopted", "left_out", "landings", "landings_total", "objects", "note", "message"], json!({

@@ -99,6 +99,11 @@ The response is the **stage**: its id, a day's expiry, the archive's size and SH
 the **carried maintainer keys**, the branches and, for each, whether it would be published and prikk's reason if not, the object counts, and
 whether the repository made with every key trusted would pass prikk's checks.
 
+**A ref is a branch or a tag, and its kind is its name's prefix:** `heads/…` is a branch, `tags/…` is a tag (prikk 0.69.0 takes an archive that holds a tag; 0.66.0
+to 0.68.0 refused it). The API's `refs` (the stage) and `landings` (the result) list both, each by `ref_name`, and have no other field for the kind;
+`publishable` and `published` mean *lands under its own name* (a branch, or a tag), not *is a branch*. The pages say "Branches and tags in the archive" and
+"a tag of the repository" for a `tags/…` ref, and keep the words for branches exactly as they were when the archive holds no tag.
+
 > **The fingerprint.** prikk gives a maintainer key a short id (`ed25519-` and 16 hex characters) and the public key (64 hex characters,
 > what `prikk key public` prints on the maintainer's machine). The fingerprint this forge shows and asks for is **the whole public key**: it
 > is the one thing a maintainer can read off their own machine, which is the only way a creator can compare it through a channel the

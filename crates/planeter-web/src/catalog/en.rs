@@ -1747,6 +1747,24 @@ pub const CATALOG: &[Entry] = &[
         "and {count} more branch",
         "and {count} more branches",
     ),
+    // An archive that holds a tag (prikk 0.69.0 takes it again): the heading, a tag's two lines and the "more" line say so; an archive with no tag keeps the four messages above.
+    msg(
+        "stage.refs.heading_with_tags",
+        "Branches and tags in the archive",
+    ),
+    msg(
+        "stage.tag.published",
+        "{ref}: becomes a tag of the new repository if you trust the key that signed it",
+    ),
+    msg(
+        "stage.tag.kept",
+        "{ref}: would be kept as a received copy, not as a tag ({reason})",
+    ),
+    plural_msg(
+        "stage.ref.more_mixed",
+        "and {count} more branch or tag",
+        "and {count} more branches or tags",
+    ),
     msg(
         "stage.verifies.yes",
         "If you trust every key below, the new repository passes all of prikk's checks.",
@@ -1796,6 +1814,7 @@ pub const CATALOG: &[Entry] = &[
         "created.branch.published",
         "{ref}: a branch of the repository",
     ),
+    msg("created.tag.published", "{ref}: a tag of the repository"),
     msg(
         "created.branch.kept",
         "{ref}: kept as a received copy named {landed} ({reason})",

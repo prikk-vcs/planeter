@@ -322,3 +322,23 @@ pub fn closed_branch_set_aside_repo(base: &Path, name: &str) -> PathBuf {
     trust("remove");
     a.work.clone()
 }
+
+/// An archive with one maintainer key whose repository holds the given **tags**: each is made at `heads/main` (after as many extra sealed commits as it has
+/// places in the list, so the tags name different blocks). prikk 0.69.0 takes such an archive at `archive import --adopt`; 0.66.0 to 0.68.0 refused it.
+pub fn tagged_archive(base: &Path, name: &str, tags: &[&str]) -> (PathBuf, Vec<KeyInfo>) {
+    let m = Maintainer::new(base, name);
+    for (i, tag) in tags.iter().enumerate() {
+        run(
+            &m.work,
+            &m.keys,
+            &["tag", "create", tag, "--target", "heads/main"],
+        );
+        m.write(&format!("after-{i}.txt"), "more\n");
+        m.commit(&format!("after {tag}"));
+        m.seal(None);
+    }
+    let out = base.join(format!("{name}.archive"));
+    m.archive(&out);
+    let keys = m.carried(&out);
+    (out, keys)
+}

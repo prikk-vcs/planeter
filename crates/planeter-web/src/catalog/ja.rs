@@ -1750,6 +1750,22 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg("stage.ref.more", "ほか {count} 件のブランチ"),
     msg(
+        "stage.refs.heading_with_tags",
+        "アーカイブ内のブランチとタグ",
+    ),
+    msg(
+        "stage.tag.published",
+        "{ref}：署名した鍵を信頼すれば、新しいリポジトリのタグになります",
+    ),
+    msg(
+        "stage.tag.kept",
+        "{ref}：タグにはならず、受信したコピーとして保持されます（{reason}）",
+    ),
+    msg(
+        "stage.ref.more_mixed",
+        "ほか {count} 件のブランチまたはタグ",
+    ),
+    msg(
         "stage.verifies.yes",
         "下の鍵をすべて信頼すれば、新しいリポジトリは prikk のすべての検証に通ります。",
     ),
@@ -1801,6 +1817,7 @@ pub const CATALOG: &[Entry] = &[
         "created.branch.published",
         "{ref}：リポジトリのブランチです",
     ),
+    msg("created.tag.published", "{ref}：リポジトリのタグです"),
     msg(
         "created.branch.kept",
         "{ref}：{landed} という名前の受信したコピーとして保持されています（{reason}）",

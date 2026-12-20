@@ -36,7 +36,8 @@ use planeter_web::creation::{CreationRuntime, is_reserved, reserved_from, reserv
 use planeter_web::{AppState, ContentOrigin, RateLimiter, router};
 
 use archives::{
-    KeyInfo, prikk_available, simple_archive, tampered, two_key_archive, unverifiable_archive,
+    KeyInfo, prikk_available, simple_archive, tagged_archive, tampered, two_key_archive,
+    unverifiable_archive,
 };
 
 macro_rules! need_prikk {
@@ -1976,4 +1977,367 @@ async fn upload_errors_on_the_page_are_forms_again_and_a_tampered_archive_keeps_
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(w.stage_dirs(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// A tag is a tag (the 0.14.0 fix package, prikk 0.69.0): an archive that holds a tag creates a repository, and the pages say "tag" where it is one.
+
+async fn staged_location(w: &World, cookie: &str, name: &str, archive: &Path) -> String {
+    let bytes = std::fs::read(archive).unwrap();
+    let fields = [
+        ("csrf", "tok123"),
+        ("owner", "alice"),
+        ("name", name),
+        ("visibility", "private"),
+        ("proposals", "members"),
+    ];
+    let r = upload(w, Some(cookie), &fields, &bytes, "en").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text());
+    r.h("location").to_owned()
+}
+
+#[tokio::test]
+async fn an_archive_that_holds_tags_shows_them_as_tags_on_both_pages_in_both_languages_and_the_api_keeps_one_notion()
+ {
+    need_prikk!();
+    let _g = SERIAL.lock().await;
+    planeter_web::catalog::enable_preview_languages("ja").unwrap();
+    let w = world("page-tags", |_, rate| *rate = 10_000);
+    let (archive, keys) = tagged_archive(&w.base, "maint", &["tags/v1", "tags/v2"]);
+    let alice = w.session("alice");
+    // the API: both kinds in `refs`, told apart by the prefix only; no new field
+    let r = stage_archive(&w, "tok-alice", "alice", "viaapi", &archive).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let v = r.json();
+    let names: Vec<(&str, bool)> = v["refs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            (
+                x["ref_name"].as_str().unwrap(),
+                x["publishable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(v["refs_total"], 3);
+    for n in ["heads/main", "tags/v1", "tags/v2"] {
+        assert!(names.contains(&(n, true)), "{n}: {names:?}");
+    }
+    assert!(
+        v.get("tags_total").is_none(),
+        "the count of tags is internal: {v}"
+    );
+    assert_eq!(
+        v["refs"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["landed_as", "publishable", "reason", "ref_name"],
+        "a ref has the four fields it had"
+    );
+    for (lang, n) in [("en", "tagsen"), ("ja", "tagsja")] {
+        let location = staged_location(&w, &alice, n, &archive).await;
+        let html = page(&w, "GET", &location, Some(&alice), lang).await.text();
+        dump("stage-with-tags", lang, &html);
+        assert_eq!(violations(&html), Vec::<String>::new(), "{lang}");
+        let (heading, tag, branch, wrong_tag) = if lang == "en" {
+            (
+                "<h2>Branches and tags in the archive</h2>",
+                "tags/v1: becomes a tag of the new repository if you trust the key that signed it",
+                "heads/main: becomes a branch of the new repository if you trust the key that signed it",
+                "tags/v1: becomes a branch",
+            )
+        } else {
+            (
+                "<h2>アーカイブ内のブランチとタグ</h2>",
+                "tags/v1：署名した鍵を信頼すれば、新しいリポジトリのタグになります",
+                "heads/main：署名した鍵を信頼すれば、新しいリポジトリのブランチになります",
+                "tags/v1：署名した鍵を信頼すれば、新しいリポジトリのブランチ",
+            )
+        };
+        assert!(html.contains(heading), "{lang}: {html}");
+        assert!(html.contains(tag), "{lang}: {html}");
+        assert!(html.contains(&tag.replace("v1", "v2")), "{lang}");
+        assert!(html.contains(branch), "{lang}");
+        assert!(!html.contains(wrong_tag), "{lang}: a tag is never a branch");
+        // confirmed by the page's form: the created page says tag and branch
+        let r = form(
+            &w,
+            &location,
+            Some(&alice),
+            &format!("csrf=tok123&mode=typed&fp_0={}", keys[0].public_key),
+            lang,
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::OK, "{lang}: {}", r.text());
+        let html = r.text();
+        dump("created-with-tags", lang, &html);
+        assert_eq!(violations(&html), Vec::<String>::new(), "{lang}");
+        let (tag, branch, wrong) = if lang == "en" {
+            (
+                "tags/v1: a tag of the repository",
+                "heads/main: a branch of the repository",
+                "tags/v1: a branch",
+            )
+        } else {
+            (
+                "tags/v1：リポジトリのタグです",
+                "heads/main：リポジトリのブランチです",
+                "tags/v1：リポジトリのブランチ",
+            )
+        };
+        assert!(
+            html.contains(tag) && html.contains(branch),
+            "{lang}: {html}"
+        );
+        assert!(html.contains(&tag.replace("v1", "v2")), "{lang}");
+        assert!(!html.contains(wrong), "{lang}");
+    }
+    // the repository itself: the tags are tags
+    let refs = api_get(&w, "/api/v1/repos/alice/tagsen/refs", Some("tok-alice"))
+        .await
+        .json();
+    let tag_names: Vec<&str> = refs["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["ref_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tag_names, ["tags/v1", "tags/v2"]);
+    assert_eq!(refs["branches"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn one_tag_and_the_api_confirmation_say_published_for_what_landed_under_its_own_name() {
+    need_prikk!();
+    let _g = SERIAL.lock().await;
+    let w = world("api-one-tag", |_, rate| *rate = 10_000);
+    let (archive, keys) = tagged_archive(&w.base, "maint", &["tags/v1"]);
+    let r = stage_archive(&w, "tok-alice", "alice", "one", &archive).await;
+    let stage = r.json()["stage_id"].as_str().unwrap().to_owned();
+    let r = confirm_api(&w, "tok-alice", &stage, &confirm_body(&keys)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let v = r.json();
+    assert_eq!(v["verified"], true);
+    assert_eq!(v["landings_total"], 2);
+    assert!(v.get("tags_total").is_none(), "{v}");
+    let l = v["landings"].as_array().unwrap();
+    assert!(
+        l.iter().any(|x| x["ref_name"] == "tags/v1"
+            && x["landed_as"] == "tags/v1"
+            && x["published"] == true),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn a_tag_that_lands_as_a_received_copy_is_kept_as_one_and_the_page_says_so() {
+    need_prikk!();
+    let _g = SERIAL.lock().await;
+    let w = world("page-tag-received", |_, rate| *rate = 10_000);
+    let (archive, _keys) = tagged_archive(&w.base, "maint", &["tags/v1"]);
+    let alice = w.session("alice");
+    let location = staged_location(&w, &alice, "recv", &archive).await;
+    let r = form(&w, &location, Some(&alice), "csrf=tok123&mode=none", "en").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let html = r.text();
+    assert!(
+        html.contains("tags/v1: kept as a received copy named remotes/tags/v1")
+            && html.contains("heads/main: kept as a received copy named remotes/heads/main"),
+        "{html}"
+    );
+    assert!(
+        !html.contains("a tag of the repository") && !html.contains("a branch of the repository"),
+        "{html}"
+    );
+}
+
+#[tokio::test]
+async fn an_archive_with_no_tag_is_shown_exactly_as_before() {
+    need_prikk!();
+    let _g = SERIAL.lock().await;
+    planeter_web::catalog::enable_preview_languages("ja").unwrap();
+    let w = world("page-no-tag", |_, rate| *rate = 10_000);
+    let (archive, keys) = simple_archive(&w.base, "maint", 1, 0);
+    let alice = w.session("alice");
+    for (lang, n) in [("en", "plainen"), ("ja", "plainja")] {
+        let location = staged_location(&w, &alice, n, &archive).await;
+        let html = page(&w, "GET", &location, Some(&alice), lang).await.text();
+        let (heading, line) = if lang == "en" {
+            (
+                "<h2>Branches in the archive</h2>",
+                "<li>heads/main: becomes a branch of the new repository if you trust the key that signed it</li>",
+            )
+        } else {
+            (
+                "<h2>アーカイブ内のブランチ</h2>",
+                "<li>heads/main：署名した鍵を信頼すれば、新しいリポジトリのブランチになります</li>",
+            )
+        };
+        assert!(
+            html.contains(heading) && html.contains(line),
+            "{lang}: {html}"
+        );
+        assert!(
+            !html.contains("タグ") && !html.contains(" tag"),
+            "{lang}: no word of tags: {html}"
+        );
+        let r = form(
+            &w,
+            &location,
+            Some(&alice),
+            &format!("csrf=tok123&mode=typed&fp_0={}", keys[0].public_key),
+            lang,
+        )
+        .await;
+        let html = r.text();
+        let created = if lang == "en" {
+            "<li>heads/main: a branch of the repository</li>"
+        } else {
+            "<li>heads/main：リポジトリのブランチです</li>"
+        };
+        assert!(html.contains(created), "{lang}: {html}");
+    }
+    let v = stage_archive(&w, "tok-alice", "alice", "viaapi", &archive)
+        .await
+        .json();
+    assert!(v.get("tags_total").is_none(), "{v}");
+}
+
+/// A stage written straight into the store: the cases a real prikk does not make (a tag that would not be published; a list cut with a tag only in the
+/// hidden part; a stage kept before `tags_total` existed).
+#[tokio::test]
+async fn the_words_follow_all_the_refs_not_only_the_listed_ones() {
+    use planeter_store::{Owner, ProposalPolicy, StageLimits, StageRecord, StageState, Visibility};
+    let _g = SERIAL.lock().await;
+    planeter_web::catalog::enable_preview_languages("ja").unwrap();
+    let w = world("page-tags-crafted", |_, rate| *rate = 10_000);
+    let alice = w.session("alice");
+    let key = "ab".repeat(32);
+    let report = |refs: &str, total: u64, tags_total: Option<u64>| {
+        let tt = tags_total
+            .map(|n| format!("\"tags_total\":{n},"))
+            .unwrap_or_default();
+        format!(
+            "{{\"keys\":[{{\"key_id\":\"ed25519-abababababababab\",\"public_key\":\"{key}\"}}],\"refs\":[{refs}],\"refs_total\":{total},{tt}\"objects\":{{}},\"object_total\":3,\"verifies_with_all_keys\":true,\"verify_failures\":[],\"note\":null}}"
+        )
+    };
+    let r = |name: &str, publishable: bool, reason: &str| {
+        format!(
+            "{{\"ref_name\":\"{name}\",\"publishable\":{publishable},\"landed_as\":\"{name}\",\"reason\":{}}}",
+            if reason.is_empty() {
+                "null".to_owned()
+            } else {
+                format!("\"{reason}\"")
+            }
+        )
+    };
+    let put = |id: &str, body: String| {
+        w.stages
+            .put(
+                StageRecord {
+                    stage_id: id.to_owned(),
+                    principal: "alice".to_owned(),
+                    owner: Owner::User("alice".to_owned()),
+                    name: id.to_owned(),
+                    visibility: Visibility::Private,
+                    proposals: ProposalPolicy::Members,
+                    archive_digest: "0".repeat(64),
+                    archive_bytes: 100,
+                    created_at: now(),
+                    expires_at: now() + 3600,
+                    state: StageState::Staged,
+                    report: body,
+                },
+                StageLimits {
+                    per_principal: 100,
+                    total_bytes: 1 << 30,
+                },
+            )
+            .unwrap();
+        format!("/new/import/{id}")
+    };
+    // 1. a tag that would be kept as a received copy; a remotes/tags ref as before; two refs not listed, one of them a tag
+    let main = r("heads/main", true, "");
+    let kept = r(
+        "tags/v1",
+        false,
+        "signed by a key the archive does not carry",
+    );
+    let recv = r("remotes/tags/old", false, "");
+    let a = put(
+        "s-a00000000000000000000000",
+        report(&format!("{main},{kept},{recv}"), 5, Some(2)),
+    );
+    for (lang, heading, line, recv_line, more) in [
+        (
+            "en",
+            "<h2>Branches and tags in the archive</h2>",
+            "tags/v1: would be kept as a received copy, not as a tag (signed by a key the archive does not carry)",
+            "remotes/tags/old: a copy the maintainer received from somewhere else; it is always kept as a received copy",
+            "and 2 more branches or tags",
+        ),
+        (
+            "ja",
+            "<h2>アーカイブ内のブランチとタグ</h2>",
+            "tags/v1：タグにはならず、受信したコピーとして保持されます（signed by a key the archive does not carry）",
+            "remotes/tags/old：メンテナーが別の場所から受け取ったコピーで、常に受信したコピーとして保持されます",
+            "ほか 2 件のブランチまたはタグ",
+        ),
+    ] {
+        let pg = page(&w, "GET", &a, Some(&alice), lang).await;
+        let (st, html) = (pg.status, pg.text());
+        assert_eq!(st, StatusCode::OK, "{lang}: {html}");
+        for want in [heading, line, recv_line, more] {
+            assert!(html.contains(want), "{lang}: {want}: {html}");
+        }
+        assert!(
+            !html.contains("not as a branch") && !html.contains("ブランチにはならず"),
+            "{lang}"
+        );
+    }
+    // 2. the list cut with a tag only in the hidden part (tags_total says so): the heading and the "more" line say tags, the shown lines are branches'
+    let b = put("s-b00000000000000000000000", report(&main, 40, Some(1)));
+    let html = page(&w, "GET", &b, Some(&alice), "en").await.text();
+    assert!(
+        html.contains("<h2>Branches and tags in the archive</h2>")
+            && html.contains("and 39 more branches or tags"),
+        "{html}"
+    );
+    assert!(
+        html.contains("heads/main: becomes a branch of the new repository"),
+        "{html}"
+    );
+    let html = page(&w, "GET", &b, Some(&alice), "ja").await.text();
+    assert!(
+        html.contains("<h2>アーカイブ内のブランチとタグ</h2>")
+            && html.contains("ほか 39 件のブランチまたはタグ"),
+        "{html}"
+    );
+    // 3. the same cut with no tag anywhere: the words of before
+    let c = put("s-c00000000000000000000000", report(&main, 40, Some(0)));
+    let html = page(&w, "GET", &c, Some(&alice), "en").await.text();
+    assert!(
+        html.contains("<h2>Branches in the archive</h2>")
+            && html.contains("and 39 more branches")
+            && !html.contains("or tags"),
+        "{html}"
+    );
+    // 4. a stage kept before `tags_total` existed: the listed refs decide (a listed tag), and with none listed the words of before
+    let d = put(
+        "s-d00000000000000000000000",
+        report(&format!("{main},{}", r("tags/v1", true, "")), 2, None),
+    );
+    let html = page(&w, "GET", &d, Some(&alice), "en").await.text();
+    assert!(
+        html.contains("Branches and tags in the archive")
+            && html.contains("tags/v1: becomes a tag of the new repository"),
+        "{html}"
+    );
+    let e = put("s-e00000000000000000000000", report(&main, 1, None));
+    let html = page(&w, "GET", &e, Some(&alice), "en").await.text();
+    assert!(html.contains("<h2>Branches in the archive</h2>"), "{html}");
 }

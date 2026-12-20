@@ -526,6 +526,8 @@ pub struct Confirmed {
     pub landings: Vec<LandingOutcome>,
     /// How many refs the archive carries (more than `landings` when a great many).
     pub landings_total: u64,
+    /// How many of all the landings are tags (`tags/…`), the hidden ones too (internal, for the page's words; not in the API's view).
+    pub tags_total: u64,
     pub adopted: Vec<FoundKey>,
     pub left_out: Vec<FoundKey>,
     /// The repository passed `verify`. False only when keys were left out: the refs they sign are under `remotes/` and
@@ -899,6 +901,11 @@ impl CreationService {
         }
         let findings = ArchiveFindings {
             refs_total: imported.landings.len() as u64,
+            tags_total: imported
+                .landings
+                .iter()
+                .filter(|l| planeter_prikk::findings::is_tag_ref(&l.ref_name))
+                .count() as u64,
             refs: imported
                 .landings
                 .iter()
@@ -1163,6 +1170,11 @@ impl CreationService {
         Ok(Confirmed {
             record,
             landings_total: imported.landings.len() as u64,
+            tags_total: imported
+                .landings
+                .iter()
+                .filter(|l| planeter_prikk::findings::is_tag_ref(&l.ref_name))
+                .count() as u64,
             landings: imported
                 .landings
                 .iter()

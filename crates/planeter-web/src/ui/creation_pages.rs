@@ -73,6 +73,8 @@ struct StageTpl {
     digest_line: String,
     objects_line: String,
     expires_line: String,
+    /// "Branches in the archive", or "Branches and tags in the archive" when the archive holds a `tags/…` ref.
+    refs_heading: String,
     refs: Vec<String>,
     refs_more: Option<String>,
     verifies_line: String,
@@ -724,12 +726,30 @@ fn stage_page_with(
     let t = &c.t;
     let repo = format!("{}/{}", s.owner.handle(), s.name);
     let f = &s.findings;
+    // A tag is a tag, not a branch: prikk names the kinds (`heads/…`, `tags/…`). The words change only when the archive holds one, whatever its list shows
+    // (`tags_total` counts the hidden refs too; a stage kept before it existed reads 0 and the listed refs are looked at).
+    let has_tags = f.tags_total > 0
+        || f.refs
+            .iter()
+            .any(|r| planeter_transport::is_tag_ref(&r.ref_name));
     let refs: Vec<String> = f
         .refs
         .iter()
         .map(|r| {
             if r.ref_name.starts_with("remotes/") {
                 t.msg(Key::StageRefReceived).with("ref", &r.ref_name).text()
+            } else if planeter_transport::is_tag_ref(&r.ref_name) {
+                if r.publishable {
+                    t.msg(Key::StageTagPublished)
+                        .with("ref", &r.ref_name)
+                        .text()
+                } else {
+                    let reason = r.reason.clone().unwrap_or_default();
+                    t.msg(Key::StageTagKept)
+                        .with("ref", &r.ref_name)
+                        .with("reason", reason)
+                        .text()
+                }
             } else if r.publishable {
                 t.msg(Key::StageRefPublished)
                     .with("ref", &r.ref_name)
@@ -785,8 +805,21 @@ fn stage_page_with(
             .msg(Key::StageExpires)
             .with("when", timefmt::minute(s.expires_at))
             .text(),
+        refs_heading: t.get(if has_tags {
+            Key::StageRefsHeadingWithTags
+        } else {
+            Key::StageRefsHeading
+        }),
         refs,
-        refs_more: (more > 0).then(|| t.msg(Key::StageRefMore).n(more).text()),
+        refs_more: (more > 0).then(|| {
+            t.msg(if has_tags {
+                Key::StageRefMoreMixed
+            } else {
+                Key::StageRefMore
+            })
+            .n(more)
+            .text()
+        }),
         verifies_line: if f.verifies_with_all_keys {
             t.get(Key::StageVerifiesYes)
         } else {
@@ -980,7 +1013,11 @@ fn created_page(state: &AppState, c: &Ctx, done: &Confirmed) -> Response {
         .landings
         .iter()
         .map(|l| {
-            if l.published {
+            if l.published && planeter_transport::is_tag_ref(&l.ref_name) {
+                t.msg(Key::CreatedTagPublished)
+                    .with("ref", &l.ref_name)
+                    .text()
+            } else if l.published {
                 t.msg(Key::CreatedBranchPublished)
                     .with("ref", &l.ref_name)
                     .text()
@@ -1014,7 +1051,20 @@ fn created_page(state: &AppState, c: &Ctx, done: &Confirmed) -> Response {
             Key::CreatedUnverified
         }),
         landings,
-        landings_more: (more > 0).then(|| t.msg(Key::StageRefMore).n(more).text()),
+        landings_more: (more > 0).then(|| {
+            let has_tags = done.tags_total > 0
+                || done
+                    .landings
+                    .iter()
+                    .any(|l| planeter_transport::is_tag_ref(&l.ref_name));
+            t.msg(if has_tags {
+                Key::StageRefMoreMixed
+            } else {
+                Key::StageRefMore
+            })
+            .n(more)
+            .text()
+        }),
         trusted_line: if done.adopted.is_empty() {
             t.get(Key::CreatedNoneTrusted)
         } else {

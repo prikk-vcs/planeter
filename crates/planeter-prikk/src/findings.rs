@@ -11,6 +11,11 @@ pub const REFS_LISTED_MAX: usize = 200;
 /// The most maintainer keys an archive may carry for a stage to be kept: **the one bound on trusted keys** (RFC 013 D-6), defined in [`crate::keys`].
 pub use crate::keys::KEYS_MAX;
 
+/// Is this ref a tag? prikk names the kinds: `heads/…` is a branch, `tags/…` is a tag (a `remotes/…` copy is neither, and is shown as a received copy).
+pub fn is_tag_ref(ref_name: &str) -> bool {
+    ref_name.starts_with("tags/")
+}
+
 /// One carried maintainer key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoundKey {
@@ -43,6 +48,10 @@ pub struct ArchiveFindings {
     pub refs: Vec<FoundRef>,
     /// How many refs the archive carries (more than `refs` lists when it carries a great many).
     pub refs_total: u64,
+    /// How many of **all** the archive's refs are tags (`tags/…`), the hidden ones too: the page says "branches and tags" when there is one, whatever its
+    /// list shows. Internal: the stage's JSON view does not carry it. A stage kept before this field existed reads 0 and the page looks at the listed refs.
+    #[serde(default)]
+    pub tags_total: u64,
     /// Objects by kind (`patch`, `blob`, `block`, …), as the dry-run import wrote them.
     pub objects: std::collections::BTreeMap<String, u64>,
     pub object_total: u64,
