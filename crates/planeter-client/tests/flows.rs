@@ -176,6 +176,8 @@ type Propose = Arc<Mutex<Box<dyn FnMut(&Req) -> Reply + Send>>>;
 
 /// What a test turns while the stub is running: the tip's sequence and RefState id, and the bounds the advertisement states.
 struct Knobs {
+    /// The block the advertised tag `tags/v1` names (`kind: "tag"`, no number: a tag never has one); `None`: the server advertises no tag.
+    tag: Mutex<Option<String>>,
     seq: Mutex<Option<u64>>,
     ref_state: Mutex<String>,
     limits: Mutex<serde_json::Value>,
@@ -184,6 +186,7 @@ struct Knobs {
 impl Knobs {
     fn new() -> Arc<Knobs> {
         Arc::new(Knobs {
+            tag: Mutex::new(None),
             seq: Mutex::new(Some(1)),
             ref_state: Mutex::new("rs-1".to_owned()),
             limits: Mutex::new(serde_json::Value::Null),
@@ -236,9 +239,17 @@ fn stub_knobs(
                     if let Some(seq) = *knobs.seq.lock().unwrap() {
                         main["update_seq"] = serde_json::json!(seq);
                     }
+                    let mut refs = vec![main];
+                    if let Some(block) = knobs.tag.lock().unwrap().clone() {
+                        refs.push(serde_json::json!({
+                            "name": "tags/v1", "state": "published", "kind": "tag", "closed": null,
+                            "tip_block": block, "ref_state_id": null, "update_seq": null,
+                            "fetch": [{"kind": "bundle", "ref": "tags/v1", "size": null, "etag": "\"t\""}]
+                        }));
+                    }
                     let adv = serde_json::json!({
                         "fingerprint": "00112233445566778899aabbccddeeff",
-                        "refs": [main],
+                        "refs": refs,
                         "archive": {"kind": "archive", "ref": null, "size": null, "etag": et},
                         "limits": knobs.limits.lock().unwrap().clone(),
                     });
@@ -490,12 +501,27 @@ struct Fetching {
 }
 
 fn fetching(name: &str, seq: Option<u64>) -> Fetching {
+    fetching_with(name, seq, false)
+}
+
+/// As [`fetching`]; with `tag` the maintainer's repository holds `tags/v1` (made before the archive is exported) and the stub advertises it as a tag.
+fn fetching_with(name: &str, seq: Option<u64>, tag: bool) -> Fetching {
     let w = world(name);
+    if tag {
+        prikk(
+            &w.maintainer,
+            &w.keys,
+            &["tag", "create", "tags/v1", "--target", "heads/main"],
+        );
+    }
     let archive = Arc::new(Mutex::new(w.export(&w.maintainer, &w.keys, "v1.archive")));
     let etag = Arc::new(Mutex::new("\"a1\"".to_owned()));
     let tip = Arc::new(Mutex::new(w.tip(&w.maintainer, &w.keys)));
     let knobs = Knobs::new();
     *knobs.seq.lock().unwrap() = seq;
+    if tag {
+        *knobs.tag.lock().unwrap() = Some(w.tip(&w.maintainer, &w.keys));
+    }
     let server = stub_knobs(
         &w,
         archive.clone(),
@@ -550,7 +576,7 @@ impl Fetching {
     }
     /// The maintainer's history grows by `n` patches and the server shows it (a new archive, tip, ETag).
     fn move_on(&self, n: usize, etag: &str) {
-        self.w.commit(n, "next");
+        self.w.commit(n, &format!("next-{}", etag.replace('"', "")));
         *self.archive.lock().unwrap() =
             self.w
                 .export(&self.w.maintainer, &self.w.keys, "next.archive");
@@ -709,6 +735,64 @@ fn an_advertisement_without_numbers_falls_back_to_continuation_and_says_so() {
     let r = f.fetch();
     assert_eq!(r.code, 1, "{}{}", r.out, r.err);
     assert!(r.err.contains("does not continue"), "{}", r.err);
+}
+
+#[test]
+fn a_tag_has_no_number_and_that_is_not_said_about_the_server_but_a_branch_without_one_still_is() {
+    if !have_prikk() {
+        eprintln!("skipping: needs prikk on PATH");
+        return;
+    }
+    // The server numbers its branch and advertises a tag (no number, by nature): nothing about numbers is said, nothing changed or the server moved on.
+    let f = fetching_with("fetch-tag", Some(1), true);
+    let r = f.fetch();
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("Nothing changed on the server"), "{}", r.out);
+    assert!(!r.out.contains("how many updates"), "{}", r.out);
+    f.move_on(1, "\"a2\"");
+    *f.knobs.seq.lock().unwrap() = Some(2);
+    *f.knobs.ref_state.lock().unwrap() = "rs-2".into();
+    let r = f.fetch();
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("came as received copies"), "{}", r.out);
+    assert!(!r.out.contains("how many updates"), "{}", r.out);
+    // The tag is still judged by its block: a record whose tag tip the landed history does not hold is the split view the check exists for.
+    let file = std::fs::read_dir(&f.state)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            std::fs::read_to_string(p)
+                .map(|t| t.contains("\"tags/v1\""))
+                .unwrap_or(false)
+        })
+        .expect("the clone's record names the tag");
+    let mut rec: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(rec["refs"]["tags/v1"]["tip_block"].is_string());
+    rec["refs"]["tags/v1"]["tip_block"] = serde_json::json!("0".repeat(64));
+    std::fs::write(&file, rec.to_string()).unwrap();
+    f.move_on(1, "\"a3\"");
+    *f.knobs.seq.lock().unwrap() = Some(3);
+    *f.knobs.ref_state.lock().unwrap() = "rs-3".into();
+    let r = f.fetch();
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(
+        r.err.contains("tags/v1") && r.err.contains("does not continue"),
+        "{}",
+        r.err
+    );
+    // A server that omits the number of its branch is still said to: a tag beside it changes nothing.
+    let g = fetching_with("fetch-tag-no-number", None, true);
+    g.move_on(1, "\"a2\"");
+    let r = g.fetch();
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(
+        r.out
+            .contains("did not say how many updates a branch has had"),
+        "{}",
+        r.out
+    );
 }
 
 #[test]

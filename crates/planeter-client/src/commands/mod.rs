@@ -290,7 +290,11 @@ pub fn judge_freshness(record: &crate::state::Record, advert: &Advert) -> Freshn
             }
             (_, Some(_)) => out.continuation.push(name.clone()),
             (_, None) => {
-                out.without_number = true;
+                // A tag has no number by nature (it cannot move: prikk refuses to make one twice), so the server's omitting it says nothing about
+                // the server. The tag is still compared by its block, as a branch without a number is; only the sentence about a missing number is not said.
+                if shown.kind != "tag" {
+                    out.without_number = true;
+                }
                 out.continuation.push(name.clone());
             }
         }
