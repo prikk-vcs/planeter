@@ -1,0 +1,16 @@
+# `ammonia` 4.2.5 → 4.2.7 (RUSTSEC-2026-0716): do this first — Implementation Handoff (v1)
+
+| | |
+|---|---|
+| Document | **`main` is red on one job, from outside:** `supply-chain` (`cargo deny`) fails on **RUSTSEC-2026-0716** against `ammonia` 4.2.5 (appeared after 0.13.0 was tagged; CI run `51583104604` on `2aef4d5`; every other job is green, **including the whole workspace's tests on the 0.69.0 floor**). The advisory: with the `href` attribute enabled on the `set` tag **and** the `set` and `math` tags enabled, a `javascript:` link is let through; fixed in **4.2.7** (and 4.1.11). **Reading: we are not exposed**, because the only call is `ammonia::clean(html)` with the default configuration (`crates/planeter-web/src/sanitize.rs:18`), which allows neither `math` nor `set`; the advisory says an application that does not allow them is not vulnerable. **We fix it anyway, by the upgrade, not by an ignore entry**: a tree that fails its own gate is not clean. |
+| Status | Written 2026-12-24 (SCHEDULE D-231). **Do it before the 0.70.0 floor package's T1** (`prikk-0-70-0-floor-handoff-v1.md`) and **as its own commit**, because the lock moves here and nowhere else. |
+| Audience | Dev team. Heat rules as before (the runner, one heavy job at a time, one core for the tests). **You push nothing; I push after I read it.** |
+
+## The work
+1. `cargo update -p ammonia --precise 4.2.7` (the manifest's `ammonia = "4"` allows it). **`git diff Cargo.lock` is the evidence: list every line.** I expect `ammonia` only (and its checksum). **If any other third-party package moves, or any package is added or removed, name each and say why; if more than ammonia's own direct dependencies move, stop and tell me.** No `Cargo.toml` change.
+2. Read ammonia's changes from 4.2.5 to 4.2.7 (its CHANGELOG or the two releases on GitHub/crates.io; **say what changed beyond the fix**: a changed default tag or attribute set would change what a comment or a rendered page keeps). **The default configuration's allowed tags and attributes must be the same for what we render**; show it with our existing sanitizer and markdown tests, and **add one test that holds the claim** that `clean` of `<math><set href="javascript:alert(1)">x</set></math>` has no `javascript:` in its output (on 4.2.7 and by default; a test that would also hold on a configuration change is what I want).
+3. Gates for the commit, one at a time through the runner: `cargo deny check` (the pinned 0.20.2) and `cargo audit` (the pinned 0.23.0) against a **fresh** advisory database: both clean, **and say how many advisories the database held**; `cargo +1.89.0 check -p planeter-web --locked` (the declared minimum compiler: 4.2.7 must not raise it; if it does, **stop and tell me**); fmt, clippy `-D warnings` for `planeter-web`, `cargo test -p planeter-web` (the sanitizer, markdown, comment, reviews and every page test).
+4. **No other change.** The commit message names the advisory and the two versions.
+
+## Report
+One short section **at the top of your review request for the 0.70.0 package** (no separate package): the commit hash, the lock diff in full, ammonia's changes, the gates' results with the database count. **Final reply of the package as before: the review-request path only.**
