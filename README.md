@@ -4,7 +4,7 @@
 service that hosts prikk repositories and the collaboration around them: repositories, review, issues,
 CI, and packages.
 
-> **Status: v0 — 0.13.0 (released 2026-12-16) builds on 0.5.0, the first release in which a person can propose work, have it reviewed, and create a
+> **Status: v0 — 0.14.0 (a release candidate until it is tagged) builds on 0.5.0, the first release in which a person can propose work, have it reviewed, and create a
 > repository; the forge still holds no key.** planeter hosts and serves prikk repositories (multi-repository
 > hosting, a browse UI and a read API, sign-in with local passwords or SSO, scoped tokens, per-repository
 > authorization), and lets a signed-in person **propose** a change (held for review; no branch moves),
@@ -26,6 +26,8 @@ CI, and packages.
 > 0.11.0 is **a compatibility release, kept small on purpose**: the prikk floor moves to **0.60.0** (the container image carries it; an older prikk makes the server refuse to start, naming the floor), and planeter reads what prikk 0.60.0
 > reports for history a repository has received under a key it has not adopted: the Verification page lists it apart, and a repository created with a key left out is again reported *not verified* (**0.10.0 had that wrong on 0.60.0**, and its notes over-promised).
 > It **requires prikk 0.60.0 or later**. There is no new feature. The 3 Japanese messages new in this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-12-02, one of them reworded, and none is flagged; English is complete.
+> 0.14.0 is **a compatibility release, kept small on purpose**: **the prikk it needs moves from 0.63.0 to 0.70.0** (an older prikk makes the server and `planeter-client` refuse to start, naming 0.70.0; the container image carries it), because prikk 0.61.0 to 0.69.0 can store a maintainer signature forged under a retired key's id from an altered archive, and planeter takes archives from people. Around it: **a tag in an archive is shown as a tag** on the creation pages, **the Verification page lists the history prikk set aside**, `planeter-client fetch` no longer blames the server for a tag's missing update number, and the read-cost table is measured again on 0.70.0. **The database has no schema change** (0.13.0 opens a database 0.14.0 has used); **do not move a hosted repository to format 11**. It **requires prikk 0.70.0 or later**; read the [changelog](CHANGELOG.md)'s "Before you upgrade".
+>
 > 0.13.0 is **groundwork, not a feature release**: nothing a person sees changes (the same requests answered byte for byte as by 0.12.2), the database file is untouched, and 0.12.2 opens a database 0.13.0 has used. The server's storage is now one interface of whole operations in a new crate, `planeter-store-sqlite`, with a conformance suite that races callers; a few answers differ only when two requests meet (see the [changelog](CHANGELOG.md)). **Every `planeter-*` library crate has breaking changes.** Upgrade at your convenience.
 >
 > 0.12.2 is a patch that **everyone should take**: it fixes a fault that could destroy the kept or only copy of a repository after a delivery, and one that let a sign-in survive a password change or a disable. No feature, no change of the database. Read the [changelog](CHANGELOG.md)'s "After you upgrade".
