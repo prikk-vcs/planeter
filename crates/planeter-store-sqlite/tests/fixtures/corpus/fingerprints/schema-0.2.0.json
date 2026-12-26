@@ -1,0 +1,604 @@
+{
+  "indexes": {
+    "autoindex(accounts:user)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        }
+      ],
+      "table": "accounts",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(deploy_keys:fingerprint)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "fingerprint"
+        }
+      ],
+      "table": "deploy_keys",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(oidc_links:issuer,subject)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "issuer"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject"
+        }
+      ],
+      "table": "oidc_links",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(org_roles:user,org)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "org"
+        }
+      ],
+      "table": "org_roles",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_grants:subject_kind,subject,repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject_kind"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repo_grants",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repositories:owner_kind,owner,name)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "owner_kind"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "owner"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "name"
+        }
+      ],
+      "table": "repositories",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repositories:repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repositories",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(sessions:id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "id"
+        }
+      ],
+      "table": "sessions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(ssh_keys:fingerprint)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "fingerprint"
+        }
+      ],
+      "table": "ssh_keys",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(team_members:user,team)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "team"
+        }
+      ],
+      "table": "team_members",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(teams:team)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "team"
+        }
+      ],
+      "table": "teams",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(tokens:hash)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "hash"
+        }
+      ],
+      "table": "tokens",
+      "unique": 1,
+      "where": null
+    }
+  },
+  "tables": {
+    "accounts": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "display_name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "email",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "password_hash",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "deploy_keys": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "fingerprint",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "registrant",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "write",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "oidc_links": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "issuer",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "org_roles": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "org",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "role",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repo_grants": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "role",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject_kind",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repositories": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner_kind",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "path",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "prikk_format_version",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "visibility",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "sessions": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "ssh_keys": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "access",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "fingerprint",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repos",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "team_members": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "team",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "teams": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "org",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "team",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "tokens": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "access",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "hash",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repos",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    }
+  },
+  "triggers": {}
+}

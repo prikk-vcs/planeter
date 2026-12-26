@@ -1,0 +1,2336 @@
+{
+  "indexes": {
+    "autoindex(accounts:user)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        }
+      ],
+      "table": "accounts",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(changes:change_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        }
+      ],
+      "table": "changes",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(comments:comment_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "comment_id"
+        }
+      ],
+      "table": "comments",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(decisions:change_id,revision_seq,reviewer)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "revision_seq"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "reviewer"
+        }
+      ],
+      "table": "decisions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(deliveries:delivery_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "delivery_id"
+        }
+      ],
+      "table": "deliveries",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(deploy_keys:fingerprint)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "fingerprint"
+        }
+      ],
+      "table": "deploy_keys",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(intents:intent_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "intent_id"
+        }
+      ],
+      "table": "intents",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(lease_holders:holder_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "holder_id"
+        }
+      ],
+      "table": "lease_holders",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(oidc_links:issuer,subject)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "issuer"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject"
+        }
+      ],
+      "table": "oidc_links",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(org_roles:user,org)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "org"
+        }
+      ],
+      "table": "org_roles",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(recoveries:recovery_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "recovery_id"
+        }
+      ],
+      "table": "recoveries",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(recovery_steps:recovery_id,seq)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "recovery_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "seq"
+        }
+      ],
+      "table": "recovery_steps",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_flags:repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repo_flags",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_grants:subject_kind,subject,repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject_kind"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "subject"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repo_grants",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_key_events:repo_id,public_key)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "public_key"
+        }
+      ],
+      "table": "repo_key_events",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_revisions:repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repo_revisions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repo_stages:stage_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "stage_id"
+        }
+      ],
+      "table": "repo_stages",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repositories:owner_kind,owner,name)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "owner_kind"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "owner"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "name"
+        }
+      ],
+      "table": "repositories",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(repositories:repo_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "repositories",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(revisions:change_id,seq)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "seq"
+        }
+      ],
+      "table": "revisions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(revisions:repo_id,artifact_digest)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "artifact_digest"
+        }
+      ],
+      "table": "revisions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(revisions:revision_id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "revision_id"
+        }
+      ],
+      "table": "revisions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(sessions:id)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "id"
+        }
+      ],
+      "table": "sessions",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(ssh_keys:fingerprint)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "fingerprint"
+        }
+      ],
+      "table": "ssh_keys",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(team_members:user,team)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "user"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "team"
+        }
+      ],
+      "table": "team_members",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(teams:team)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "team"
+        }
+      ],
+      "table": "teams",
+      "unique": 1,
+      "where": null
+    },
+    "autoindex(tokens:hash)": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "hash"
+        }
+      ],
+      "table": "tokens",
+      "unique": 1,
+      "where": null
+    },
+    "changes_by_repo_state": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "state"
+        }
+      ],
+      "table": "changes",
+      "unique": 0,
+      "where": null
+    },
+    "changes_open_by_principal": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "opened_by"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "state"
+        }
+      ],
+      "table": "changes",
+      "unique": 0,
+      "where": null
+    },
+    "comments_by_author": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "author"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "created_at"
+        }
+      ],
+      "table": "comments",
+      "unique": 0,
+      "where": null
+    },
+    "comments_by_change": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "created_at"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "comment_id"
+        }
+      ],
+      "table": "comments",
+      "unique": 0,
+      "where": null
+    },
+    "comments_by_parent": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "parent_id"
+        }
+      ],
+      "table": "comments",
+      "unique": 0,
+      "where": null
+    },
+    "decision_history_by_reviewer": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "reviewer"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "created_at"
+        }
+      ],
+      "table": "decision_history",
+      "unique": 0,
+      "where": null
+    },
+    "decisions_by_reviewer": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "change_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "reviewer"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "created_at"
+        }
+      ],
+      "table": "decisions",
+      "unique": 0,
+      "where": null
+    },
+    "deliveries_by_repo": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "finished_at"
+        }
+      ],
+      "table": "deliveries",
+      "unique": 0,
+      "where": null
+    },
+    "deliveries_one_in_flight": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        }
+      ],
+      "table": "deliveries",
+      "unique": 1,
+      "where": "state NOT IN ('done', 'failed', 'abandoned', 'expired')"
+    },
+    "intents_one_open_per_artifact": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "artifact_digest"
+        }
+      ],
+      "table": "intents",
+      "unique": 1,
+      "where": "state = 'open'"
+    },
+    "recoveries_by_repo": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "started_at"
+        }
+      ],
+      "table": "recoveries",
+      "unique": 0,
+      "where": null
+    },
+    "repo_stages_by_principal": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "principal"
+        }
+      ],
+      "table": "repo_stages",
+      "unique": 0,
+      "where": null
+    },
+    "revisions_by_submitter": {
+      "columns": [
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "repo_id"
+        },
+        {
+          "collation": "BINARY",
+          "desc": 0,
+          "name": "submitter"
+        }
+      ],
+      "table": "revisions",
+      "unique": 0,
+      "where": null
+    }
+  },
+  "tables": {
+    "accounts": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "display_name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "email",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "password_hash",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "changes": {
+      "checks": [
+        "state IN ('open', 'landed', 'closed')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "change_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "closed_reason",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "description",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "opened_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "opened_by",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "retain_until",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "state",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "target_ref",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "title",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "updated_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "comment_moderation": {
+      "checks": [
+        "(action = 'hide') = (reason IS NOT NULL)",
+        "action IN ('hide', 'unhide')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "action",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "by_user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "comment_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "reason",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "comment_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "comments",
+          "to": "comment_id"
+        }
+      ]
+    },
+    "comments": {
+      "checks": [
+        "(hidden_by IS NULL AND hidden_reason IS NULL AND hidden_at IS NULL) OR (hidden_by IS NOT NULL AND hidden_reason IS NOT NULL AND hidden_at IS NOT NULL AND length(trim(hidden_reason, ' ' || char(9, 10, 13))) >= 1)",
+        "(line_from IS NULL) = (line_to IS NULL)",
+        "length(author) >= 1",
+        "length(trim(body, ' ' || char(9, 10, 13))) >= 1 AND length(CAST(body AS BLOB)) <= 16384",
+        "line_from IS NULL OR line_from <= line_to",
+        "line_from IS NULL OR line_from >= 1",
+        "line_from IS NULL OR path IS NOT NULL",
+        "line_to IS NULL OR line_to >= 1",
+        "patch_id IS NULL OR length(patch_id) = 64",
+        "path IS NULL OR (length(path) >= 1 AND length(path) <= 1024)",
+        "revision_seq >= 1"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "author",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "body",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "change_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "comment_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "hidden_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "hidden_by",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "hidden_reason",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "line_from",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "line_to",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "parent_id",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "patch_id",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "path",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision_seq",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "change_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "changes",
+          "to": "change_id"
+        },
+        {
+          "from": "parent_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "comments",
+          "to": "comment_id"
+        }
+      ]
+    },
+    "decision_history": {
+      "checks": [
+        "revision_seq >= 1",
+        "verdict IN ('approve', 'request-changes')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "change_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "note",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "reviewer",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision_seq",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "superseded_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "verdict",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "change_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "changes",
+          "to": "change_id"
+        }
+      ]
+    },
+    "decisions": {
+      "checks": [
+        "length(reviewer) >= 1",
+        "note IS NULL OR length(CAST(note AS BLOB)) <= 2048",
+        "revision_seq >= 1",
+        "verdict IN ('approve', 'request-changes')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "change_id",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "note",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "reviewer",
+          "notnull": 1,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision_seq",
+          "notnull": 1,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "verdict",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "change_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "changes",
+          "to": "change_id"
+        }
+      ]
+    },
+    "deliveries": {
+      "checks": [
+        "archive_bytes >= 0",
+        "state IN ('staged','reported','confirmed','exchanged','reaccepting','done','failed','abandoned','expired')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "archive_bytes",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "archive_digest",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "delivery_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "finished_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "new_tip",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "old_tip",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "principal",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "reason",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "report_json",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "stage_dir",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "state",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "updated_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "deploy_keys": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "fingerprint",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "registrant",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "write",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "intents": {
+      "checks": [
+        "attempts >= 1",
+        "state IN ('open', 'complete', 'abandoned')"
+      ],
+      "columns": [
+        {
+          "default": "0",
+          "hidden": 0,
+          "name": "artifact_bytes",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "artifact_digest",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "attempts",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "completed_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "intent_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "pending_before",
+          "notnull": 1,
+          "pk": 0,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "principal",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision_id",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "started_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "state",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "revision_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "revisions",
+          "to": "revision_id"
+        }
+      ]
+    },
+    "lease_holders": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "boot_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "class",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "holder_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "operation",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "since_unix",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "oidc_links": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "issuer",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "org_roles": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "org",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "role",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "recoveries": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "actor",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "ended_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "outcome",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "recovery_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "started_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "recovery_steps": {
+      "checks": [
+        "seq >= 1"
+      ],
+      "columns": [
+        {
+          "default": "''",
+          "hidden": 0,
+          "name": "detail",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "ended_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "outcome",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "recovery_id",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "seq",
+          "notnull": 1,
+          "pk": 2,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "started_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "recovery_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "recoveries",
+          "to": "recovery_id"
+        }
+      ]
+    },
+    "repo_flags": {
+      "checks": [
+        "needs_recovery IN (0, 1)"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "needs_recovery",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "reason",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "since",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repo_grants": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 3,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "role",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "subject_kind",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repo_key_events": {
+      "checks": [
+        "backfilled IN (0, 1)",
+        "source IN ('creation','delivery','operator')"
+      ],
+      "columns": [
+        {
+          "default": "0",
+          "hidden": 0,
+          "name": "backfilled",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "delivery_id",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": "''",
+          "hidden": 0,
+          "name": "detail",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "key_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "public_key",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "recorded_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "source",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repo_revisions": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repo_stages": {
+      "checks": [
+        "archive_bytes >= 0",
+        "owner_kind IN ('user', 'org')",
+        "proposals IN ('members', 'any-authenticated')",
+        "state IN ('staged', 'confirming')",
+        "visibility IN ('public', 'internal', 'private')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "archive_bytes",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "archive_digest",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner_kind",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "principal",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "proposals",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "report",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "stage_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "state",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "visibility",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "repositories": {
+      "checks": [
+        "state IN ('creating', 'ready')"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "name",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "owner_kind",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "path",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "prikk_format_version",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": "'members'",
+          "hidden": 0,
+          "name": "proposals",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": "'ready'",
+          "hidden": 0,
+          "name": "state",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "visibility",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "revisions": {
+      "checks": [
+        "artifact_bytes >= 0",
+        "seq >= 1"
+      ],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "added_patch_ids",
+          "notnull": 1,
+          "pk": 0,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "artifact_bytes",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "artifact_digest",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "author_key_ids",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "change_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "claim_ids",
+          "notnull": 1,
+          "pk": 0,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "claim_outcomes",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "declared_base",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "declared_patch_ids",
+          "notnull": 0,
+          "pk": 0,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repo_id",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "revision_id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "seq",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "submitter",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "change_id",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "table": "changes",
+          "to": "change_id"
+        }
+      ]
+    },
+    "sessions": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "created_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 1,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "id",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "ssh_keys": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "access",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "fingerprint",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repos",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "team_members": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "team",
+          "notnull": 1,
+          "pk": 2,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "teams": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "org",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "team",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "tokens": {
+      "checks": [],
+      "columns": [
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "access",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "expires_at",
+          "notnull": 0,
+          "pk": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "hash",
+          "notnull": 0,
+          "pk": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "repos",
+          "notnull": 0,
+          "pk": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "hidden": 0,
+          "name": "user",
+          "notnull": 1,
+          "pk": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": []
+    }
+  },
+  "triggers": {
+    "comment_moderation_append_only_d": {
+      "sql": "CREATE TRIGGER comment_moderation_append_only_d BEFORE DELETE ON comment_moderation BEGIN SELECT RAISE(ABORT, 'the moderation log is append-only'); END",
+      "table": "comment_moderation"
+    },
+    "comment_moderation_append_only_u": {
+      "sql": "CREATE TRIGGER comment_moderation_append_only_u BEFORE UPDATE ON comment_moderation BEGIN SELECT RAISE(ABORT, 'the moderation log is append-only'); END",
+      "table": "comment_moderation"
+    },
+    "comments_immutable": {
+      "sql": "CREATE TRIGGER comments_immutable BEFORE UPDATE OF comment_id, change_id, revision_seq, patch_id, path, line_from, line_to, parent_id, author, body, created_at ON comments BEGIN SELECT RAISE(ABORT, 'comments are immutable'); END",
+      "table": "comments"
+    },
+    "comments_never_deleted": {
+      "sql": "CREATE TRIGGER comments_never_deleted BEFORE DELETE ON comments BEGIN SELECT RAISE(ABORT, 'comments are never deleted'); END",
+      "table": "comments"
+    },
+    "comments_thread_depth": {
+      "sql": "CREATE TRIGGER comments_thread_depth BEFORE INSERT ON comments WHEN NEW.parent_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'a thread is one level deep within one proposal') WHERE NOT EXISTS (SELECT 1 FROM comments p WHERE p.comment_id = NEW.parent_id AND p.parent_id IS NULL AND p.change_id = NEW.change_id); END",
+      "table": "comments"
+    },
+    "comments_written_visible": {
+      "sql": "CREATE TRIGGER comments_written_visible BEFORE INSERT ON comments WHEN NEW.hidden_by IS NOT NULL BEGIN SELECT RAISE(ABORT, 'a comment is written visible; hiding is a separate act'); END",
+      "table": "comments"
+    },
+    "decision_history_append_only_d": {
+      "sql": "CREATE TRIGGER decision_history_append_only_d BEFORE DELETE ON decision_history BEGIN SELECT RAISE(ABORT, 'the decision history is append-only'); END",
+      "table": "decision_history"
+    },
+    "decision_history_append_only_u": {
+      "sql": "CREATE TRIGGER decision_history_append_only_u BEFORE UPDATE ON decision_history BEGIN SELECT RAISE(ABORT, 'the decision history is append-only'); END",
+      "table": "decision_history"
+    }
+  }
+}

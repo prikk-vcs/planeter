@@ -1,0 +1,21 @@
+# The fingerprint of each dump as the release made it (before any open), by tools/schema-corpus/fingerprint.py.
+# Columns: sha256 of the canonical JSON, the dump, the golden file that holds it (one file per distinct schema).
+# Package C's Rust fingerprint is held to these bytes. The row `fresh-0.14.0.sql` is the reference every adopted file must come out equal to.
+4cd820d6a2d1e1e8e96a9a42292cb08f0e17a3434b0e7552d8500e3dfbc3a11e  0.1.0.sql  fingerprints/schema-0.1.0.json
+8ae4150d677b386d3abedb873dffbcdb1144b206e411db3259f2d01be272b10d  0.1.1.sql  fingerprints/schema-0.1.1.json
+95c34ca45658ccabe4df1b5357636ccde8bf50b93fa2ef447a4c2d4be32fd4cf  0.2.0.sql  fingerprints/schema-0.2.0.json
+95c34ca45658ccabe4df1b5357636ccde8bf50b93fa2ef447a4c2d4be32fd4cf  0.3.0.sql  fingerprints/schema-0.2.0.json
+95c34ca45658ccabe4df1b5357636ccde8bf50b93fa2ef447a4c2d4be32fd4cf  0.4.0.sql  fingerprints/schema-0.2.0.json
+e99c6033e765cfdbc6b47ba1ba492aedc7514778a1e22dc278d21b0f711e158c  0.5.0.sql  fingerprints/schema-0.5.0.json
+e99c6033e765cfdbc6b47ba1ba492aedc7514778a1e22dc278d21b0f711e158c  0.6.0.sql  fingerprints/schema-0.5.0.json
+e99c6033e765cfdbc6b47ba1ba492aedc7514778a1e22dc278d21b0f711e158c  0.7.0.sql  fingerprints/schema-0.5.0.json
+71780d299ca8be63f53f175879be2674be1660507f887ede7116bd86b7f908fb  0.8.0.sql  fingerprints/schema-0.8.0.json
+4a11151ffefff5c98201fc7ddeb9f9612fdd39ffb5dc60a003d72adfca12b4dd  0.9.0.sql  fingerprints/schema-0.9.0.json
+68e45952ffce01efbb874a25f4cca4499913dcd97576bd4c95ab67b0dc469611  0.10.0.sql  fingerprints/schema-0.10.0.json
+68e45952ffce01efbb874a25f4cca4499913dcd97576bd4c95ab67b0dc469611  0.11.0.sql  fingerprints/schema-0.10.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  0.12.0.sql  fingerprints/schema-0.12.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  0.12.1.sql  fingerprints/schema-0.12.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  0.12.2.sql  fingerprints/schema-0.12.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  0.13.0.sql  fingerprints/schema-0.12.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  0.14.0.sql  fingerprints/schema-0.12.0.json
+3933ee3fa155671c930eee83099e93223c7508ba94b96d91abe115a2331f811d  fresh-0.14.0.sql  fingerprints/schema-0.12.0.json

@@ -1,0 +1,285 @@
+-- planeter corpus dump: the database of one release, made by that release's own binary (a text dump, never a binary file)
+-- release: 0.8.0 (published 2026-11-21T13:37:11Z)
+-- planeter asset: planeter-x86_64-unknown-linux-gnu.tar.gz, sha256 d14ea2ca928a7a7384390d8920119e6276ef3e9e5f7affa802e7786ba3a28a85 (equal to the published .sha256)
+-- build commit: 0dd187abb8ed6f643c69bb977c3c1ff284b93e03
+-- prikk: 0.58.0 (the prikk this release needs; its asset was checked against its published .sha256)
+-- made: 2026-12-26; the server was stopped with SIGTERM (exit status 0) and the file was read after the stop
+-- the file as it was: PRAGMA user_version = 0; journal_mode = wal
+-- seeded by tools/schema-corpus/seed.py (the upgrade look's seeding, as far as the release can):
+--   started the release's own binary on a fresh data directory, its prikk first on PATH
+--   no account, token or session: before 0.10.0 no command makes an account and a sign-in needs a provider at a public https address (not possible here); the release was started and stopped, and what it made at the start is its database
+--   stopped the server with SIGTERM: exit status 0
+--   what the server printed (21 lines): planeter: artifact store at <run>/data/artifacts (0 orphaned partial file(s) removed) | planeter: export spool at <run>/data/spool (budget 64 MiB, 0 orphaned partial file(s) removed) | planeter: start-up sweep: 0 unfinished creation(s) and 0 stray director(ies) removed, 0 stage(s) removed | planeter: repositories can be created from an archive: up to 100 MiB, 600 s deadline, 1024 MiB of staged arc
+-- passwords, tokens and sign-in cookies are throw-away (made for this run, kept nowhere else); no row was added by SQL;
+-- the one thing written over is the run's directory in `repositories.path`, which reads /corpus here (no path of a machine is kept)
+-- load it:  sqlite3 FILE < this-file   (or Python's executescript); the file's own pages (free pages, the log) are not in a dump
+BEGIN TRANSACTION;
+CREATE TABLE accounts (
+    user          TEXT PRIMARY KEY,
+    display_name  TEXT NOT NULL,
+    email         TEXT,
+    password_hash TEXT
+);
+CREATE TABLE changes (
+    change_id     TEXT PRIMARY KEY,
+    repo_id       TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    target_ref    TEXT,
+    state         TEXT NOT NULL CHECK (state IN ('open', 'landed', 'closed')),
+    closed_reason TEXT,
+    opened_by     TEXT NOT NULL,
+    opened_at     INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    retain_until  INTEGER
+);
+CREATE TABLE comment_moderation (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    comment_id TEXT NOT NULL REFERENCES comments (comment_id),
+    action     TEXT NOT NULL CHECK (action IN ('hide', 'unhide')),
+    by_user    TEXT NOT NULL,
+    reason     TEXT,
+    at         INTEGER NOT NULL,
+    CHECK ((action = 'hide') = (reason IS NOT NULL))
+);
+CREATE TABLE comments (
+    comment_id    TEXT PRIMARY KEY,
+    change_id     TEXT NOT NULL REFERENCES changes (change_id),
+    revision_seq  INTEGER NOT NULL CHECK (revision_seq >= 1),
+    patch_id      TEXT CHECK (patch_id IS NULL OR length(patch_id) = 64),
+    path          TEXT CHECK (path IS NULL OR (length(path) >= 1 AND length(path) <= 1024)),
+    line_from     INTEGER CHECK (line_from IS NULL OR line_from >= 1),
+    line_to       INTEGER CHECK (line_to IS NULL OR line_to >= 1),
+    parent_id     TEXT REFERENCES comments (comment_id),
+    author        TEXT NOT NULL CHECK (length(author) >= 1),
+    body          TEXT NOT NULL CHECK (length(trim(body, ' ' || char(9, 10, 13))) >= 1 AND length(CAST(body AS BLOB)) <= 16384),
+    created_at    INTEGER NOT NULL,
+    hidden_by     TEXT,
+    hidden_reason TEXT,
+    hidden_at     INTEGER,
+    CHECK ((line_from IS NULL) = (line_to IS NULL)),
+    CHECK (line_from IS NULL OR line_from <= line_to),
+    CHECK (line_from IS NULL OR path IS NOT NULL),
+    CHECK ((hidden_by IS NULL AND hidden_reason IS NULL AND hidden_at IS NULL)
+        OR (hidden_by IS NOT NULL AND hidden_reason IS NOT NULL AND hidden_at IS NOT NULL
+            AND length(trim(hidden_reason, ' ' || char(9, 10, 13))) >= 1))
+);
+CREATE TABLE decision_history (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_id    TEXT NOT NULL REFERENCES changes (change_id),
+    revision_seq INTEGER NOT NULL CHECK (revision_seq >= 1),
+    reviewer     TEXT NOT NULL,
+    verdict      TEXT NOT NULL CHECK (verdict IN ('approve', 'request-changes')),
+    note         TEXT,
+    created_at   INTEGER NOT NULL,
+    superseded_at INTEGER NOT NULL
+);
+CREATE TABLE decisions (
+    change_id    TEXT NOT NULL REFERENCES changes (change_id),
+    revision_seq INTEGER NOT NULL CHECK (revision_seq >= 1),
+    reviewer     TEXT NOT NULL CHECK (length(reviewer) >= 1),
+    verdict      TEXT NOT NULL CHECK (verdict IN ('approve', 'request-changes')),
+    note         TEXT CHECK (note IS NULL OR length(CAST(note AS BLOB)) <= 2048),
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (change_id, revision_seq, reviewer)
+);
+CREATE TABLE deliveries (
+    delivery_id    TEXT PRIMARY KEY,
+    repo_id        TEXT NOT NULL,
+    principal      TEXT NOT NULL,
+    state          TEXT NOT NULL CHECK (state IN ('staged','reported','confirmed','exchanged','reaccepting','done','failed','abandoned','expired')),
+    archive_digest TEXT NOT NULL,
+    archive_bytes  INTEGER NOT NULL CHECK (archive_bytes >= 0),
+    stage_dir      TEXT NOT NULL,
+    old_tip        TEXT,
+    new_tip        TEXT,
+    report_json    TEXT,
+    reason         TEXT,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL,
+    finished_at    INTEGER
+);
+CREATE TABLE deploy_keys (
+    fingerprint TEXT PRIMARY KEY,
+    registrant  TEXT NOT NULL,
+    repo_id     TEXT NOT NULL,
+    write       INTEGER NOT NULL
+);
+CREATE TABLE intents (
+    intent_id       TEXT PRIMARY KEY,
+    repo_id         TEXT NOT NULL,
+    artifact_digest TEXT NOT NULL,
+    pending_before  BLOB NOT NULL,         -- 32 raw bytes per id; written once, by the first attempt
+    principal       TEXT NOT NULL,
+    started_at      INTEGER NOT NULL,
+    attempts        INTEGER NOT NULL CHECK (attempts >= 1),
+    state           TEXT NOT NULL CHECK (state IN ('open', 'complete', 'abandoned')),
+    completed_at    INTEGER,
+    revision_id     TEXT REFERENCES revisions (revision_id),
+    artifact_bytes  INTEGER NOT NULL DEFAULT 0   -- owed while the intent is open (IS-50); 0 for rows made before
+);
+CREATE TABLE lease_holders (
+    holder_id  TEXT PRIMARY KEY,
+    repo_id    TEXT NOT NULL,
+    class      TEXT NOT NULL,        -- 'X' | 'W'
+    operation  TEXT NOT NULL,
+    boot_id    TEXT NOT NULL,
+    since_unix INTEGER NOT NULL
+);
+CREATE TABLE oidc_links (
+    issuer  TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user    TEXT NOT NULL,
+    PRIMARY KEY (issuer, subject)
+);
+CREATE TABLE org_roles (
+    user TEXT NOT NULL,
+    org  TEXT NOT NULL,
+    role TEXT NOT NULL,                      -- 'member' | 'admin'
+    PRIMARY KEY (user, org)
+);
+CREATE TABLE recoveries (
+    recovery_id TEXT PRIMARY KEY,
+    repo_id     TEXT NOT NULL,
+    actor       TEXT NOT NULL,
+    started_at  INTEGER NOT NULL,
+    ended_at    INTEGER,
+    outcome     TEXT
+);
+CREATE TABLE recovery_steps (
+    recovery_id TEXT NOT NULL REFERENCES recoveries (recovery_id),
+    seq         INTEGER NOT NULL CHECK (seq >= 1),
+    name        TEXT NOT NULL,
+    started_at  INTEGER NOT NULL,
+    ended_at    INTEGER,
+    outcome     TEXT,
+    detail      TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (recovery_id, seq)
+);
+CREATE TABLE repo_flags (
+    repo_id        TEXT PRIMARY KEY,
+    needs_recovery INTEGER NOT NULL CHECK (needs_recovery IN (0, 1)),
+    reason         TEXT,
+    since          INTEGER
+);
+CREATE TABLE repo_grants (
+    subject_kind TEXT NOT NULL,              -- 'user' | 'team'
+    subject      TEXT NOT NULL,
+    repo_id      TEXT NOT NULL,
+    role         TEXT NOT NULL,              -- 'read' | 'write' | 'maintain' | 'admin'
+    PRIMARY KEY (subject_kind, subject, repo_id)
+);
+CREATE TABLE repo_revisions (
+    repo_id  TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL
+);
+CREATE TABLE repo_stages (
+    stage_id       TEXT PRIMARY KEY,
+    principal      TEXT NOT NULL,
+    owner_kind     TEXT NOT NULL CHECK (owner_kind IN ('user', 'org')),
+    owner          TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    visibility     TEXT NOT NULL CHECK (visibility IN ('public', 'internal', 'private')),
+    proposals      TEXT NOT NULL CHECK (proposals IN ('members', 'any-authenticated')),
+    archive_digest TEXT NOT NULL,
+    archive_bytes  INTEGER NOT NULL CHECK (archive_bytes >= 0),
+    created_at     INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    state          TEXT NOT NULL CHECK (state IN ('staged', 'confirming')),
+    report         TEXT NOT NULL
+);
+CREATE TABLE repositories (
+    repo_id              TEXT PRIMARY KEY,
+    owner_kind           TEXT NOT NULL,      -- 'user' | 'org'
+    owner                TEXT NOT NULL,
+    name                 TEXT NOT NULL,
+    visibility           TEXT NOT NULL,      -- 'public' | 'internal' | 'private'
+    created_at           INTEGER NOT NULL,
+    prikk_format_version TEXT,
+    path                 TEXT NOT NULL,
+    proposals            TEXT NOT NULL DEFAULT 'members', state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN ('creating', 'ready')),   -- 'members' | 'any-authenticated' (RFC 005 D-9)
+    UNIQUE (owner_kind, owner, name)
+);
+CREATE TABLE revisions (
+    revision_id        TEXT PRIMARY KEY,
+    change_id          TEXT NOT NULL REFERENCES changes (change_id),
+    repo_id            TEXT NOT NULL,
+    seq                INTEGER NOT NULL CHECK (seq >= 1),
+    artifact_digest    TEXT NOT NULL,
+    artifact_bytes     INTEGER NOT NULL CHECK (artifact_bytes >= 0),
+    declared_base      TEXT,
+    claim_ids          BLOB NOT NULL,      -- 32 raw bytes per id
+    added_patch_ids    BLOB NOT NULL,      -- 32 raw bytes per id
+    declared_patch_ids BLOB,               -- NULL: no declaration (a push by plain prikk)
+    claim_outcomes     TEXT NOT NULL,      -- JSON
+    submitter          TEXT NOT NULL,
+    author_key_ids     TEXT NOT NULL,      -- JSON
+    created_at         INTEGER NOT NULL,
+    UNIQUE (change_id, seq),
+    UNIQUE (repo_id, artifact_digest)
+);
+CREATE TABLE sessions (
+    id         TEXT PRIMARY KEY,
+    user       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE ssh_keys (
+    fingerprint TEXT PRIMARY KEY,
+    user        TEXT NOT NULL,
+    access      TEXT NOT NULL,
+    repos       TEXT,
+    expires_at  INTEGER
+);
+CREATE TABLE team_members (
+    user TEXT NOT NULL,
+    team TEXT NOT NULL,
+    PRIMARY KEY (user, team)
+);
+CREATE TABLE teams (
+    team TEXT PRIMARY KEY,
+    org  TEXT NOT NULL
+);
+CREATE TABLE tokens (
+    hash       TEXT PRIMARY KEY,
+    user       TEXT NOT NULL,
+    access     TEXT NOT NULL,          -- 'read-only' | 'write' | 'full'
+    repos      TEXT,                   -- NULL = all; else newline-joined repo ids
+    expires_at INTEGER
+);
+CREATE INDEX repo_stages_by_principal ON repo_stages (principal);
+CREATE INDEX changes_by_repo_state ON changes (repo_id, state);
+CREATE INDEX changes_open_by_principal ON changes (repo_id, opened_by, state);
+CREATE INDEX revisions_by_submitter ON revisions (repo_id, submitter);
+CREATE UNIQUE INDEX intents_one_open_per_artifact ON intents (repo_id, artifact_digest) WHERE state = 'open';
+CREATE INDEX recoveries_by_repo ON recoveries (repo_id, started_at);
+CREATE INDEX comments_by_change ON comments (change_id, created_at, comment_id);
+CREATE INDEX comments_by_author ON comments (change_id, author, created_at);
+CREATE INDEX comments_by_parent ON comments (parent_id);
+CREATE TRIGGER comments_never_deleted BEFORE DELETE ON comments
+BEGIN SELECT RAISE(ABORT, 'comments are never deleted'); END;
+CREATE TRIGGER comments_immutable
+BEFORE UPDATE OF comment_id, change_id, revision_seq, patch_id, path, line_from, line_to, parent_id, author, body, created_at ON comments
+BEGIN SELECT RAISE(ABORT, 'comments are immutable'); END;
+CREATE TRIGGER comments_thread_depth BEFORE INSERT ON comments WHEN NEW.parent_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'a thread is one level deep within one proposal')
+    WHERE NOT EXISTS (SELECT 1 FROM comments p WHERE p.comment_id = NEW.parent_id AND p.parent_id IS NULL AND p.change_id = NEW.change_id);
+END;
+CREATE TRIGGER comments_written_visible BEFORE INSERT ON comments WHEN NEW.hidden_by IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'a comment is written visible; hiding is a separate act'); END;
+CREATE TRIGGER comment_moderation_append_only_u BEFORE UPDATE ON comment_moderation
+BEGIN SELECT RAISE(ABORT, 'the moderation log is append-only'); END;
+CREATE TRIGGER comment_moderation_append_only_d BEFORE DELETE ON comment_moderation
+BEGIN SELECT RAISE(ABORT, 'the moderation log is append-only'); END;
+CREATE INDEX decisions_by_reviewer ON decisions (change_id, reviewer, created_at);
+CREATE INDEX decision_history_by_reviewer ON decision_history (change_id, reviewer, created_at);
+CREATE TRIGGER decision_history_append_only_u BEFORE UPDATE ON decision_history
+BEGIN SELECT RAISE(ABORT, 'the decision history is append-only'); END;
+CREATE TRIGGER decision_history_append_only_d BEFORE DELETE ON decision_history
+BEGIN SELECT RAISE(ABORT, 'the decision history is append-only'); END;
+CREATE UNIQUE INDEX deliveries_one_in_flight ON deliveries (repo_id)
+    WHERE state NOT IN ('done', 'failed', 'abandoned', 'expired');
+CREATE INDEX deliveries_by_repo ON deliveries (repo_id, finished_at);
+DELETE FROM "sqlite_sequence";
+COMMIT;
