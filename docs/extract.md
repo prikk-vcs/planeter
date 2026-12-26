@@ -3,7 +3,7 @@
 What this is: the part of planeter that asks prikk for **the files of one point of history** (a ref, a block, or a pending
 claim) and gets them as a directory. It is a driver only. No page, no API route and no job uses it yet: the review UI (RFC 005
 part 6) and the checkpoint-refresh job (RFC 006) are built on it. Code: `planeter-prikk::extract`; cost: `planeter-core::admission`.
-prikk ≥ 0.70.0 (`MIN_PRIKK_VERSION`, since the 0.14.0 floor move; was 0.69.0 for a while in this history, 0.63.0 from 0.12.0 and 0.60.0 for release 0.11.0, 0.58.0, 0.57.0 before the 0.58 re-baseline and 0.54.0 before the 0.56/0.57 one); measured on 0.69.0 (the cost rule was first measured on 0.54.1 and re-validated on 0.55.0, 0.57.0, 0.58.0, 0.60.0, 0.62.0, 0.63.0 and 0.69.0; on 0.69.0 only six of its 42 rows were run again (three shapes, each plan only and whole), `deepedit4x63`, `tree1000x10k` and the `p5k` variant of `tree1000x10k`, and the other 36 of its 42 rows are carried from 0.68.0 and 0.63.0); the refusal ids re-checked on 0.55.0.
+prikk ≥ 0.70.0 (`MIN_PRIKK_VERSION`, since the 0.14.0 floor move; was 0.69.0 for a while in this history, 0.63.0 from 0.12.0 and 0.60.0 for release 0.11.0, 0.58.0, 0.57.0 before the 0.58 re-baseline and 0.54.0 before the 0.56/0.57 one); measured on 0.70.0 (the cost rule was first measured on 0.54.1 and re-validated on 0.55.0, 0.57.0, 0.58.0, 0.60.0, 0.62.0, 0.63.0, 0.69.0 and 0.70.0; on 0.69.0 and on 0.70.0 only six of its 42 rows were run again (three shapes, each plan only and whole), `deepedit4x63`, `tree1000x10k` and the `p5k` variant of `tree1000x10k`, and the other 36 of its 42 rows are carried from 0.68.0 and 0.63.0); the refusal ids re-checked on 0.55.0.
 
 ## The destination is ours to make safe
 
