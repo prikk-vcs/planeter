@@ -8,6 +8,7 @@ kept as **text dumps** in `crates/planeter-store-sqlite/tests/fixtures/corpus/<r
 | file | what |
 |---|---|
 | `fingerprint.py` | the schema fingerprint (the form is in its docstring and in `rfcs/handoffs/016-storage/schema-corpus-handoff-v1.md` §2); `--diff A B`; `--self-test` |
+| `variants.py` | makes the two hand-made variants (`corpus/variants/`, package A2): a real dump plus rows added by SQL, labelled so in the header first; the second is opened by the released 0.14.0 so its flags are the program's own; `--self-test` |
 | `seed.py` | seeds one release with its own binary and writes the dump with its provenance header; `--self-test` |
 | `seed-all.sh`, `releases.tsv` | the loop over the releases, each through `tools/run-capped.sh` (the prikk each release needs, and its date) |
 | `inventory.py` | `open` (what 0.14.0 does with each dump: three opens, the fingerprint, the rows, the log's growth), `operators` (what each operator command does to a current file and to the oldest file), `statements` (which statement of the account step writes), `large` (the start on a file of N accounts); `--self-test` |

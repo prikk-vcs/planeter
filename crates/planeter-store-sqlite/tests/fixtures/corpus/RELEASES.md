@@ -40,3 +40,14 @@ value is in each dump's header for planeter, and `L/fetch.log` of the review req
 - *The schema it made* names the first release whose schema is the same, by the fingerprint (`GOLDENS.txt`; `fingerprints/schema-<release>.json`). There are
   **eight distinct schemas**: 0.1.0, 0.1.1, 0.2.0 (= 0.3.0, 0.4.0), 0.5.0 (= 0.6.0, 0.7.0), 0.8.0, 0.9.0, 0.10.0 (= 0.11.0), 0.12.0 (= 0.13.0, 0.14.0, and the fresh file).
 - `fresh-0.14.0.sql` is a database made by the 0.14.0 binary and **never used**: the reference every other file is held to.
+
+## The two hand-made variants (`variants/`) — NOT a release's files
+
+Added by package A2 so that the data steps of today's account step have rows to work on (no release can make them: see "Reading it" above). Each header says first *"hand-made: a real dump with rows
+added by SQL; no release made this file"* and gives the real dump it starts from (checksum of the dump file, the asset's checksum, the build commit) and the SQL that was added.
+Made by `tools/schema-corpus/variants.py build`.
+
+| file | starts from | what was added | what the released 0.14.0 does with it |
+|---|---|---|---|
+| `0.9.0-accounts-without-keys.sql` | `0.9.0.sql` | four accounts (`Alice`, `Bob`, `bob`, `Zed`) with no `handle_key` (the column does not exist yet) and two tokens with no id and no name, by SQL | opens; gives keys, ids and names; `Bob` and `bob` flagged as colliding and kept; fingerprint equal to fresh |
+| `0.14.0-collision-flagged.sql` | `0.14.0.sql` | one pair `Carol` / `carol`, keyless, put in by SQL (the index `accounts_handle_key` dropped first), then **opened by the released 0.14.0 and dumped**, so that the keys and the flags are the program's own | the state a baseline must leave alone: opens, changes no row, second open changes nothing |

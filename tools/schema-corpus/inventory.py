@@ -611,4 +611,5 @@ def main():
     {"open": cmd_open, "operators": cmd_operators, "large": cmd_large, "statements": cmd_statements}[a.what](a)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -565,6 +565,7 @@
   },
   "tables": {
     "accounts": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -600,9 +601,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "changes": {
+      "autoincrement": 0,
       "checks": [
         "state IN ('open', 'landed', 'closed')"
       ],
@@ -696,9 +700,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "comment_moderation": {
+      "autoincrement": 1,
       "checks": [
         "(action = 'hide') = (reason IS NOT NULL)",
         "action IN ('hide', 'unhide')"
@@ -761,9 +768,12 @@
           "table": "comments",
           "to": "comment_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "comments": {
+      "autoincrement": 0,
       "checks": [
         "(hidden_by IS NULL AND hidden_reason IS NULL AND hidden_at IS NULL) OR (hidden_by IS NOT NULL AND hidden_reason IS NOT NULL AND hidden_at IS NOT NULL AND length(trim(hidden_reason, ' ' || char(9, 10, 13))) >= 1)",
         "(line_from IS NULL) = (line_to IS NULL)",
@@ -906,9 +916,12 @@
           "table": "comments",
           "to": "comment_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "decision_history": {
+      "autoincrement": 1,
       "checks": [
         "revision_seq >= 1",
         "verdict IN ('approve', 'request-changes')"
@@ -987,9 +1000,12 @@
           "table": "changes",
           "to": "change_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "decisions": {
+      "autoincrement": 0,
       "checks": [
         "length(reviewer) >= 1",
         "note IS NULL OR length(CAST(note AS BLOB)) <= 2048",
@@ -1054,9 +1070,12 @@
           "table": "changes",
           "to": "change_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "deploy_keys": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1092,9 +1111,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "intents": {
+      "autoincrement": 0,
       "checks": [
         "attempts >= 1",
         "state IN ('open', 'complete', 'abandoned')"
@@ -1197,9 +1219,12 @@
           "table": "revisions",
           "to": "revision_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "lease_holders": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1251,9 +1276,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "oidc_links": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1281,9 +1309,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "org_roles": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1311,9 +1342,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "recoveries": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1365,9 +1399,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "recovery_steps": {
+      "autoincrement": 0,
       "checks": [
         "seq >= 1"
       ],
@@ -1437,9 +1474,12 @@
           "table": "recoveries",
           "to": "recovery_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repo_flags": {
+      "autoincrement": 0,
       "checks": [
         "needs_recovery IN (0, 1)"
       ],
@@ -1477,9 +1517,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repo_grants": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1515,9 +1558,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repo_revisions": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1537,9 +1583,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repo_stages": {
+      "autoincrement": 0,
       "checks": [
         "archive_bytes >= 0",
         "owner_kind IN ('user', 'org')",
@@ -1653,9 +1702,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repositories": {
+      "autoincrement": 0,
       "checks": [
         "state IN ('creating', 'ready')"
       ],
@@ -1741,9 +1793,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "revisions": {
+      "autoincrement": 0,
       "checks": [
         "artifact_bytes >= 0",
         "seq >= 1"
@@ -1870,9 +1925,12 @@
           "table": "changes",
           "to": "change_id"
         }
-      ]
+      ],
+      "strict": 0,
+      "without_rowid": 0
     },
     "sessions": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1908,9 +1966,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "ssh_keys": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1954,9 +2015,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "team_members": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1976,9 +2040,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "teams": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -1998,9 +2065,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "tokens": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -2044,7 +2114,9 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     }
   },
   "triggers": {

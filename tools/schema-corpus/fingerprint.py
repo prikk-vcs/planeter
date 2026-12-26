@@ -12,7 +12,7 @@ that knows strings, quoted names and comments.
 
 THE FORM (the key order of every object is sorted; the file is indented by two spaces and ends with a newline):
 
-  {"tables":   {NAME: {"columns": [...], "foreign_keys": [...], "checks": [...]}},
+  {"tables":   {NAME: {"autoincrement", "checks": [...], "columns": [...], "foreign_keys": [...], "strict", "without_rowid"}},
    "indexes":  {NAME: {"table", "unique", "columns": [{"name", "collation", "desc"}], "where"}},
    "triggers": {NAME: {"table", "sql"}}}
 
@@ -21,6 +21,9 @@ THE FORM (the key order of every object is sorted; the file is indented by two s
             for none), hidden} from `PRAGMA table_xinfo`.
   foreign_keys   sorted: {from, table, to, on_update, on_delete} from `PRAGMA foreign_key_list` (`to` is null when the key names the parent's
             primary key without columns).
+  autoincrement, strict, without_rowid   0/1 (as every flag of this form): the first from the table's SQL (the word `AUTOINCREMENT` outside strings,
+            quoted names and comments, found with the same scanner: no pragma answers it), the other two from `PRAGMA table_list`. Added by package A2
+            (`schema-corpus-2-handoff-v1.md`): package A showed two databases that differ in one of them and had one fingerprint.
   checks    every `CHECK ( ... )` of the table's SQL (a column's or the table's), found by a balanced-parenthesis scan: **the text between the outer
             parentheses**, trimmed, whitespace collapsed to one space, case kept, sorted. Comments are not part of the text. Whitespace inside a
             string literal or a quoted name is **kept** (it is data), the rest is collapsed.
@@ -28,6 +31,10 @@ THE FORM (the key order of every object is sorted; the file is indented by two s
             names are replaced by `autoindex(TABLE:COL,COL)`**; `unique` 0/1; `columns` in key order (an expression is refused: none exists today);
             `where` is a partial index's WHERE text (collapsed as above) or null.
   triggers  by name: {table, sql}: the stored `CREATE TRIGGER` text, comments removed, whitespace collapsed as above.
+
+A foreign key's `DEFERRABLE` / `INITIALLY` is **not a key of the form: no table of the schema uses it** (the only `DEFERRABLE` in the source is inside a
+test of `auth.rs`). A table whose SQL says `DEFERRABLE` is therefore **refused** (an error, like an expression index), so that the day one is used the form
+must be extended, not silently blind.
 
 NOT IN IT: row counts, the free-page count, `user_version`, `sqlite_sequence`, the order of columns, the text of `sqlite_master.sql` itself, the
 journal mode. A view, or any object of a type other than table, index and trigger, is refused (there is none): a silent hole is worse than a stop.
@@ -133,6 +140,11 @@ def checks_of(sql):
     return sorted(found)
 
 
+def has_word(sql, word):
+    """Is `word` (case-insensitive) a bare word of the SQL text, outside strings, quoted names and comments?"""
+    return any(kind == "word" and text.upper() == word for kind, text in tokens(sql))
+
+
 def where_of(sql):
     """The WHERE text of a partial index (`CREATE [UNIQUE] INDEX n ON t (cols) WHERE ...`): what follows the column list's closing parenthesis."""
     toks = [t for t in tokens(sql) if t[0] != "comment"]
@@ -175,6 +187,7 @@ def fingerprint(db):
             raise ValueError(f"a {kind} ({name}) has no place in the fingerprint")
     tables, indexes, triggers = {}, {}, {}
     sql_of = {name: sql for kind, name, _, sql in master}
+    flags = {r[1]: (r[4], r[5]) for r in db.execute("PRAGMA table_list") if r[0] == "main"}  # name -> (wr, strict)
     for kind, name, tbl, sql in master:
         if kind == "table" and not name.startswith("sqlite_"):
             q = '"' + name.replace('"', '""') + '"'
@@ -188,7 +201,17 @@ def fingerprint(db):
                 ),
                 key=lambda f: json.dumps(f, sort_keys=True),
             )
-            tables[name] = {"columns": sorted(cols, key=lambda c: c["name"]), "foreign_keys": fks, "checks": checks_of(sql or "")}
+            if has_word(sql or "", "DEFERRABLE"):
+                raise ValueError(f"table {name} has a DEFERRABLE foreign key: not in this form (no table of the schema has one)")
+            wr, strict = flags.get(name, (0, 0))
+            tables[name] = {
+                "autoincrement": int(has_word(sql or "", "AUTOINCREMENT")),
+                "checks": checks_of(sql or ""),
+                "columns": sorted(cols, key=lambda c: c["name"]),
+                "foreign_keys": fks,
+                "strict": strict,
+                "without_rowid": wr,
+            }
             for _seq, iname, unique, _origin, _partial in db.execute(f"PRAGMA index_list({q})"):
                 iq = '"' + iname.replace('"', '""') + '"'
                 columns = []
@@ -338,6 +361,30 @@ def self_test():
             d = changed("ON DELETE CASCADE", "ON DELETE SET NULL")
             self.assertEqual(len(d), 1)
             self.assertTrue(d[0][0].startswith("/tables/t/foreign_keys"))
+
+        def test_autoincrement_is_a_difference(self):
+            d = changed("id INTEGER PRIMARY KEY AUTOINCREMENT", "id INTEGER PRIMARY KEY")
+            self.assertEqual([p for p, _, _ in d], ["/tables/t/autoincrement"])
+            self.assertEqual(fp(BASE)["tables"]["t"]["autoincrement"], 1)
+            self.assertEqual(fp(BASE)["tables"]["parent"]["autoincrement"], 0)
+
+        def test_the_word_autoincrement_in_a_string_or_a_comment_is_not_it(self):
+            f = fp("CREATE TABLE t (a TEXT DEFAULT 'AUTOINCREMENT', b INTEGER); -- AUTOINCREMENT\nCREATE TABLE u (\"AUTOINCREMENT\" INTEGER);")
+            self.assertEqual((f["tables"]["t"]["autoincrement"], f["tables"]["u"]["autoincrement"]), (0, 0))
+
+        def test_strict_is_a_difference(self):
+            d = changed("UNIQUE (a, b)\n        )", "UNIQUE (a, b)\n        ) STRICT")
+            self.assertEqual([p for p, _, _ in d], ["/tables/t/strict"])
+
+        def test_without_rowid_is_a_difference(self):
+            a = fp("CREATE TABLE w (k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;")
+            b = fp("CREATE TABLE w (k TEXT PRIMARY KEY, v TEXT);")
+            # SQLite also reports the primary key of a WITHOUT ROWID table as NOT NULL: a second, real, difference
+            self.assertEqual([p for p, _, _ in differences(a, b)], ["/tables/w/columns/k/notnull", "/tables/w/without_rowid"])
+
+        def test_a_deferrable_foreign_key_is_refused(self):
+            with self.assertRaises(ValueError):
+                fp("CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (p INTEGER REFERENCES p (id) DEFERRABLE INITIALLY DEFERRED);")
 
         def test_the_generated_name_of_an_autoindex_is_replaced(self):
             f = fp(BASE)

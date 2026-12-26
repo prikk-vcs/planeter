@@ -165,6 +165,7 @@
   },
   "tables": {
     "accounts": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -200,9 +201,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "deploy_keys": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -238,9 +242,12 @@
           "type": "INTEGER"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "org_roles": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -268,9 +275,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repo_grants": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -306,9 +316,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "repositories": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -376,9 +389,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "sessions": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -414,9 +430,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "ssh_keys": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -460,9 +479,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "team_members": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -482,9 +504,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "teams": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -504,9 +529,12 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     },
     "tokens": {
+      "autoincrement": 0,
       "checks": [],
       "columns": [
         {
@@ -550,7 +578,9 @@
           "type": "TEXT"
         }
       ],
-      "foreign_keys": []
+      "foreign_keys": [],
+      "strict": 0,
+      "without_rowid": 0
     }
   },
   "triggers": {}
