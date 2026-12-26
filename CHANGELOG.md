@@ -3,7 +3,7 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.14.0] — unreleased until tagged — the prikk floor is 0.70.0
+## [0.14.0] — 2026-12-26 — the prikk floor is 0.70.0
 
 0.14.0 is **a compatibility release, kept small on purpose**, and it is **not a feature release**. **The prikk it needs moves from 0.63.0 to 0.70.0**: the server and `planeter-client` refuse to start with an older one and say which version they need; the container image carries it. The reason is prikk's: **0.61.0 to 0.69.0 can store a maintainer signature forged under a retired key's id, from an altered archive or bundle** (prikk's advisory GHSA-mpvf-89j5-w9rv; 0.70.0 refuses it before anything is written), and planeter takes archives from people: a repository's creation, a delivery, a person's `clone`. Around the move: **a tag in an archive is shown as a tag**; **the Verification page shows what prikk set aside**; **`planeter-client fetch` no longer says the server skipped updates when only a tag is new**; and **the read-cost table is measured again on 0.70.0**. **The database has no schema change** (that is the next release), and there is no second connection and no PostgreSQL.
 
