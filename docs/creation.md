@@ -104,6 +104,8 @@ to 0.68.0 refused it). The API's `refs` (the stage) and `landings` (the result) 
 `publishable` and `published` mean *lands under its own name* (a branch, or a tag), not *is a branch*. The pages say "Branches and tags in the archive" and
 "a tag of the repository" for a `tags/…` ref, and keep the words for branches exactly as they were when the archive holds no tag.
 
+**An archive carries every stored object, including the content of a commit taken back with `prikk uncommit` and of history dropped with `prikk received remove`** (a bundle of a branch carries neither; measured on prikk 0.70.0): a repository created here from such an archive holds that content, and the pages and the stage do not say so, until the floor is prikk 0.71.0 or later.
+
 > **The fingerprint.** prikk gives a maintainer key a short id (`ed25519-` and 16 hex characters) and the public key (64 hex characters,
 > what `prikk key public` prints on the maintainer's machine). The fingerprint this forge shows and asks for is **the whole public key**: it
 > is the one thing a maintainer can read off their own machine, which is the only way a creator can compare it through a channel the
