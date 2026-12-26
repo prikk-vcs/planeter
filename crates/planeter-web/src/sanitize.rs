@@ -106,6 +106,26 @@ mod tests {
         assert!(!clean.contains("javascript:"));
     }
 
+    /// RUSTSEC-2026-0716 (`ammonia` < 4.2.7): a `javascript:` link on a MathML `<set href>` was let through when
+    /// the `set` and `math` tags and `set`'s `href` were allowed. Our configuration allows none of them, so the
+    /// payload must be neutral by default; and it must stay neutral if someone ever widens the allowlist to the
+    /// vulnerable one, because the fixed library sanitizes that `href` as a URL.
+    #[test]
+    fn mathml_set_href_javascript_is_neutralized_by_default_and_when_the_tags_are_allowed() {
+        let dirty = r#"<math><set href="javascript:alert(1)">x</set></math>"#;
+
+        let by_default = sanitize_html(dirty);
+        assert!(!by_default.contains("javascript:"), "{by_default}");
+        assert!(!by_default.contains("<set"), "{by_default}");
+
+        let widened = ammonia::Builder::default()
+            .add_tags(["math", "set"])
+            .add_tag_attributes("set", ["href"])
+            .clean(dirty)
+            .to_string();
+        assert!(!widened.contains("javascript:"), "{widened}");
+    }
+
     #[test]
     fn data_script_urls_are_neutralized() {
         let dirty = r#"<a href="data:text/html,<script>alert(1)</script>">x</a>"#;
