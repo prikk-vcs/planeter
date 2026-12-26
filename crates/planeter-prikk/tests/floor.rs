@@ -1,5 +1,5 @@
-//! The version pin at the 0.69 floor (release 0.14.0, the packages `prikk-0-68-0-floor` and `prikk-0-69-0-floor-fix`; was 0.63 before it, 0.62 and 0.60 before that (0.11.0), 0.58 from the 0.58 re-baseline, 0.57 before it and 0.54 since RFC 005 T1): a prikk below 0.69.0 is refused with a sentence that says
-//! what was found and what is required; 0.69.0 and later are accepted. The binary is a stand-in that answers `--version`.
+//! The version pin at the 0.70 floor (release 0.14.0, the packages `prikk-0-68-0-floor`, `prikk-0-69-0-floor-fix` and `prikk-0-70-0-floor`; was 0.69 for a while in this history, 0.63 before it, 0.62 and 0.60 before that (0.11.0), 0.58 from the 0.58 re-baseline, 0.57 before it and 0.54 since RFC 005 T1): a prikk below 0.69.0 is refused with a sentence that says
+//! what was found and what is required; 0.70.0 and later are accepted. The binary is a stand-in that answers `--version`.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -33,17 +33,17 @@ fn checked(name: &str, version: &str) -> Result<CliPrikkRepo, PrikkError> {
 }
 
 #[test]
-fn the_floor_is_0_69_0() {
-    assert_eq!(MIN_PRIKK_VERSION, (0, 69, 0));
+fn the_floor_is_0_70_0() {
+    assert_eq!(MIN_PRIKK_VERSION, (0, 70, 0));
 }
 
 #[test]
-fn prikk_0_68_x_and_older_are_refused_with_a_sentence_that_says_what_was_found_and_what_is_required()
+fn prikk_0_69_x_and_older_are_refused_with_a_sentence_that_says_what_was_found_and_what_is_required()
  {
     for found in [
-        "0.68.9", "0.68.0", "0.67.9", "0.67.0", "0.66.0", "0.65.0", "0.64.0", "0.63.9", "0.63.0",
-        "0.62.9", "0.62.0", "0.61.9", "0.61.0", "0.60.1", "0.60.0", "0.59.9", "0.59.0", "0.58.1",
-        "0.58.0", "0.57.1", "0.57.0", "0.56.0", "0.55.0", "0.54.0", "0.46.0",
+        "0.69.9", "0.69.0", "0.68.9", "0.68.0", "0.67.9", "0.67.0", "0.66.0", "0.65.0", "0.64.0",
+        "0.63.9", "0.63.0", "0.62.9", "0.62.0", "0.61.9", "0.61.0", "0.60.1", "0.60.0", "0.59.9",
+        "0.59.0", "0.58.1", "0.58.0", "0.57.1", "0.57.0", "0.56.0", "0.55.0", "0.54.0", "0.46.0",
     ] {
         let err = checked(&format!("old-{found}"), found).unwrap_err();
         assert!(
@@ -52,14 +52,14 @@ fn prikk_0_68_x_and_older_are_refused_with_a_sentence_that_says_what_was_found_a
         );
         assert_eq!(
             err.to_string(),
-            format!("unsupported prikk version {found}; planeter requires >= 0.69.0")
+            format!("unsupported prikk version {found}; planeter requires >= 0.70.0")
         );
     }
 }
 
 #[test]
-fn prikk_0_69_0_and_0_69_1_and_later_are_accepted() {
-    for ok in ["0.69.0", "0.69.1", "0.70.0", "1.0.0"] {
+fn prikk_0_70_0_and_0_70_1_and_later_are_accepted() {
+    for ok in ["0.70.0", "0.70.1", "0.71.0", "1.0.0"] {
         checked(&format!("ok-{ok}"), ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
     }
 }

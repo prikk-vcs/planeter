@@ -31,8 +31,8 @@
   "failed_objects": [],
   "unverifiable_author_signatures": 0,
   "block_seals": [
-    {"block_id": "3471eca34968c5a00726ae07849c4f6c43b66d6a6ffb7355c864dab9cc32d4e2", "sealed_by": ["ed25519-dc8975ef124a8a06"], "trusted_by": "ed25519-dc8975ef124a8a06", "sealed_by_signatures": [{"key_id": "ed25519-dc8975ef124a8a06", "outcome": "sound"}]},
-    {"block_id": "0c4922366b82cad9d2a7909c1f4a1fc67a33692c89d42a4e9ad9e81401a4a5fd", "sealed_by": ["ed25519-dc8975ef124a8a06"], "trusted_by": "ed25519-dc8975ef124a8a06", "sealed_by_signatures": [{"key_id": "ed25519-dc8975ef124a8a06", "outcome": "sound"}]}
+    {"block_id": "1f880fb87cd80ef22b3be5615c9de3867acd29d33fdc960d01c7e76376f95774", "sealed_by": ["ed25519-35f5de8dd1a2a3c4"], "trusted_by": "ed25519-35f5de8dd1a2a3c4", "sealed_by_signatures": [{"key_id": "ed25519-35f5de8dd1a2a3c4", "outcome": "sound"}]},
+    {"block_id": "a06800350dd9886bb3820fb1e23468ab8e4783fc8cf341db1e8774aaa4a7ea2c", "sealed_by": ["ed25519-35f5de8dd1a2a3c4"], "trusted_by": "ed25519-35f5de8dd1a2a3c4", "sealed_by_signatures": [{"key_id": "ed25519-35f5de8dd1a2a3c4", "outcome": "sound"}]}
   ],
   "publication_trust_issues": [],
   "ref_publication_issues": [],

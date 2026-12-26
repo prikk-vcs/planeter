@@ -1,8 +1,8 @@
 # The expected SHA-256 of every prikk release archive this repository downloads (IS-102). The Dockerfile (and with it release.yml) and ci.yml
 # check each download against this file, never against the `.sha256` published beside the archive. `planeter-pin-check` holds that, and that
 # these values are for the PRIKK_VERSION in use. Moved in the same change as PRIKK_VERSION: docs/dependency-policy.md says how they are obtained.
-# prikk 0.69.0
-38fe8a3cbfe9c77384b4ae4878c0a87ab3b28a65073cfa9ae79a232dd56a5f5a  prikk-x86_64-unknown-linux-gnu.tar.gz
-ca182e86c3c6eec760bd6d28c74dc6c10c67bd238e4608f4b0364649e0f3af73  prikk-aarch64-unknown-linux-gnu.tar.gz
-4226d632243ba275d3bcbf4a72c4c6b60c95ac0c5e3fe56a63aa802cc3192552  prikk-aarch64-apple-darwin.tar.gz
-16dd06ef28e0a922f701b4895e980ed7cb0745827d2e348d3edfaee685c71581  prikk-x86_64-pc-windows-msvc.zip
+# prikk 0.70.0
+bb7b2b7d326514aca81c17bc7df62f5c14f689c097733d102e0cffee4a513fbb  prikk-x86_64-unknown-linux-gnu.tar.gz
+f607a79f8028d88d2c39a6af3a32a23721a6c9213c786e174174fd5dd123f480  prikk-aarch64-unknown-linux-gnu.tar.gz
+e279b4ba63442c7b6bb432428655e2074a2dbb6fcf995b9ca4123c704b00013a  prikk-aarch64-apple-darwin.tar.gz
+b19f7d54cd8afd60e551df959e15cc74f22ff617e15c732f8dd1598ab8973971  prikk-x86_64-pc-windows-msvc.zip

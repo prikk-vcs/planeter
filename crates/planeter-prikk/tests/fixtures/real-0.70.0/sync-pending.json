@@ -1,0 +1,8 @@
+{
+  "schema_version": "sync-pending-v1",
+  "patches": [
+    {"patch_id": "27a407d7e90b53c2f498d4d44e10c1206f7d1fa87860ce9893d5a62556887349", "author": {"outcome": "sound", "key_id": "ed25519-c8cd2e8714887643", "public_key": "c8cd2e87148876437f7121db05da95abb77ce39fa7f3211a31291ad14246ab6f"}, "claims": [
+      {"claim_id": "7e1c5a97ea773b8ed41419a792b28f299e64377a0ebff942753f00fdc637d952", "target_block_id": "e44c06c493db541ab4489df69ae9d1ab4f47fcc79a6b1767615b558b62c221d9", "parent_block_ids": ["a06800350dd9886bb3820fb1e23468ab8e4783fc8cf341db1e8774aaa4a7ea2c"], "signature": {"outcome": "sound", "key_id": "ed25519-35f5de8dd1a2a3c4"}}
+    ]}
+  ]
+}

@@ -7,9 +7,9 @@
       "path": "/srv/r/k/prikk/author.seed",
       "usable": true,
       "reason": null,
-      "key_id": "ed25519-1c33e402d190ba83",
+      "key_id": "ed25519-c8cd2e8714887643",
       "key_id_source": "key-file",
-      "public_key": "1c33e402d190ba8363c331c652c0165c9626f36264956fb5875b79ce09662771",
+      "public_key": "c8cd2e87148876437f7121db05da95abb77ce39fa7f3211a31291ad14246ab6f",
       "binding": "matches",
       "temporary_files": []
     },
@@ -19,9 +19,9 @@
       "path": "/srv/r/k/prikk/maintainer.seed",
       "usable": true,
       "reason": null,
-      "key_id": "ed25519-dc8975ef124a8a06",
+      "key_id": "ed25519-35f5de8dd1a2a3c4",
       "key_id_source": "key-file",
-      "public_key": "dc8975ef124a8a06e3e4f516957775aaaae7d0ef161ec4ed2ffb196d0354fabe",
+      "public_key": "35f5de8dd1a2a3c4ecd8c8ecd41802fe90ab586276d81a7ac8fbef2eb65af086",
       "binding": "matches",
       "temporary_files": []
     }

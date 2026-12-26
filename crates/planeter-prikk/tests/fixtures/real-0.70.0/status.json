@@ -3,7 +3,7 @@
   "repository": "/srv/r/w/.prikk",
   "active_wal_records": 0,
   "trailing_partial_wal_bytes": 0,
-  "heads_main_ref_state": "1df11f38e40366b986271d43fb223102c8587d5537634318676f50904b9da9e1",
+  "heads_main_ref_state": "8d6dfda444b8951346baf3e86ddf8fd0b561b776a496862ea4a0d47673fbc9de",
   "current_branch": "heads/main",
   "provisional_worktree": null,
   "interrupted_materialization": null,

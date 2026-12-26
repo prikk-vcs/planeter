@@ -4,7 +4,7 @@
 //! prikk's and do not change**. With nothing set aside the page and the document are what they were.
 //!
 //! A real repository (`archives::closed_branch_set_aside_repo`): A makes `heads/main`, B signs two changes on `heads/old`, A closes `heads/old` and
-//! removes B's key. The floor is prikk 0.69.0, so there is no version guard: the tests self-skip only where there is no `prikk` or `prlimit` on `PATH`.
+//! removes B's key. The floor is prikk 0.70.0, so there is no version guard: the tests self-skip only where there is no `prikk` or `prlimit` on `PATH`.
 
 #[path = "../../planeter-transport/tests/support/archives.rs"]
 mod archives;
@@ -199,7 +199,7 @@ async fn with_nothing_set_aside_the_page_and_the_document_are_what_they_were() {
         eprintln!("skipping: needs prikk and prlimit on PATH");
         return;
     }
-    // (prikk 0.69.0, the floor, prints the array present and empty here; a prikk that omitted an empty array reads the same: `serde(default)`)
+    // (prikk 0.70.0, the floor, prints the array present and empty here; a prikk that omitted an empty array reads the same: `serde(default)`)
     let r = world("nothing");
     for lang in ["en", "ja"] {
         let (s, page) = get(&r, "/alice/good/verify", lang).await;

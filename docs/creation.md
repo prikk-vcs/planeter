@@ -99,7 +99,7 @@ The response is the **stage**: its id, a day's expiry, the archive's size and SH
 the **carried maintainer keys**, the branches and, for each, whether it would be published and prikk's reason if not, the object counts, and
 whether the repository made with every key trusted would pass prikk's checks.
 
-**A ref is a branch or a tag, and its kind is its name's prefix:** `heads/…` is a branch, `tags/…` is a tag (prikk 0.69.0 takes an archive that holds a tag; 0.66.0
+**A ref is a branch or a tag, and its kind is its name's prefix:** `heads/…` is a branch, `tags/…` is a tag (prikk 0.69.0 and later take an archive that holds a tag; 0.66.0
 to 0.68.0 refused it). The API's `refs` (the stage) and `landings` (the result) list both, each by `ref_name`, and have no other field for the kind;
 `publishable` and `published` mean *lands under its own name* (a branch, or a tag), not *is a branch*. The pages say "Branches and tags in the archive" and
 "a tag of the repository" for a `tags/…` ref, and keep the words for branches exactly as they were when the archive holds no tag.

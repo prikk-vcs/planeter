@@ -1,9 +1,0 @@
-{
-  "schema_version": "show-report-v1",
-  "patches": [
-    {"patch_id": "6ff7e3f1e822ca2b84f7ace68979383b918f93d6165992129027c67f023b0c59", "queued": false, "state": "sealed", "resolved_through_claim_id": null, "author": {"outcome": "sound", "key_id": "ed25519-1c33e402d190ba83"}, "operations": [
-      {"kind": "edit-text", "paths": [{"unresolved_node_id": "e6a8216d47d30261e5768b4bca12355d0385d1c8e59bb65e09efa8db583fe0bf", "reason": "`show` does not search for the block that sealed a patch shown by its own id; `prikk log` or `prikk tree` finds it"}], "content": {"kind": "edit-text", "old_span_text": "", "replacement_text": "more\n"}}
-    ]}
-  ],
-  "recognized_by": []
-}

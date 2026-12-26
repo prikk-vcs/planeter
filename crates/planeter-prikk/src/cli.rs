@@ -59,15 +59,19 @@ use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 /// (`PRIKK-TRUST-CHAIN-BROKEN`, 0.64.0); `cat` and `tree` hold one file at a time (0.66.0); `archive import --adopt` lands history holding a record no adopted key
 /// signed under `remotes/` (0.66.0). **0.69.0, not 0.68.0**: from 0.66.0 to 0.68.0 `archive import --adopt` refused any archive whose repository held a tag (so a creation
 /// from such an archive stopped at the stage and a delivery from a repository with a tag was refused); 0.69.0 lands the tag as a local tag, as 0.63.0 to 0.65.0 did.
-/// 0.63.0 to 0.68.0 are no longer supported.
-pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 69, 0);
+/// Raised to 0.70.0 (2026-12-26, release 0.14.0, the package `prikk-0-70-0-floor`, ledger PK-114, PK-115; prikk's advisory GHSA-mpvf-89j5-w9rv): 0.61.0 to 0.69.0 **stored a maintainer
+/// signature forged under a retired key's id**, from an altered archive or bundle, and `verify` failed afterwards; 0.70.0 refuses it before anything is written, and planeter accepts
+/// archives from people (a creation from an archive, a delivery's archive, the client's `clone` and `fetch`). It also adds `already_here` to every `landings[]` item (a tag or branch
+/// already held lands as itself and writes no `remotes/…` pointer) and one empty file more to a fresh `init` (`.prikk/import/journal`: 40 files where 0.69.0 makes 39).
+/// 0.63.0 to 0.69.0 are no longer supported.
+pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 70, 0);
 
 /// What the start-up probe of the prikk binary found ([`probe_binary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProbe {
     /// This version, at or above [`MIN_PRIKK_VERSION`].
     Supported(String),
-    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.69.0`).
+    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.70.0`).
     Unsupported(String),
     /// There is no such program. Reported as it always was: when a repository is first opened.
     Missing,
@@ -895,8 +899,10 @@ mod tests {
 
     #[test]
     fn version_ordering_meets_the_floor() {
-        assert!((0, 69, 0) >= MIN_PRIKK_VERSION);
-        assert!((0, 69, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 70, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 70, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 69, 9) < MIN_PRIKK_VERSION);
+        assert!((0, 69, 0) < MIN_PRIKK_VERSION);
         assert!((0, 68, 9) < MIN_PRIKK_VERSION);
         assert!((0, 67, 0) < MIN_PRIKK_VERSION);
         assert!((0, 63, 0) < MIN_PRIKK_VERSION);

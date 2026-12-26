@@ -13,5 +13,6 @@
   "changes": [
     {"path": "a.txt", "kind": "modified", "detail": "tracked file bytes differ from the baseline", "authoring": "authored", "refusal": null}
   ],
+  "skipped": [],
   "declarations": []
 }

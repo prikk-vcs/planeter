@@ -1,7 +1,7 @@
 //! prikk 0.66.0 (PK-110, IS-115): history signed by a key that was **removed**, reached **only through branches a trusted key closed**, is
 //! reported by `verify` as **`closed_branch_set_aside[]`** and `verify` **exits 0** (0.65.0 failed the same repository with exit 1). It is set aside:
 //! still readable, and writers refuse to build on it. The array is always present from 0.66.0 on (empty when there is none), so it always is on the
-//! floor (0.69.0); `default` reads an absent one as empty.
+//! floor (0.70.0); `default` reads an absent one as empty.
 //!
 //! The fixture is a **real document**: `verify --format json` of one repository, made by the released prikk 0.68.0 (A made `heads/main`; B, whose key A
 //! trusted, signed two changes on `heads/old`; A closed `heads/old` and removed B's key). It carries **six items for the one branch**: a block, a
