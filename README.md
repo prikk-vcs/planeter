@@ -4,40 +4,13 @@
 service that hosts prikk repositories and the collaboration around them: repositories, review, issues,
 CI, and packages.
 
-> **Status: v0 — 0.14.0 (released 2026-12-26) builds on 0.5.0, the first release in which a person can propose work, have it reviewed, and create a
-> repository; the forge still holds no key.** planeter hosts and serves prikk repositories (multi-repository
-> hosting, a browse UI and a read API, sign-in with local passwords or SSO, scoped tokens, per-repository
-> authorization), and lets a signed-in person **propose** a change (held for review; no branch moves),
-> **review** it (comments and decisions), and **create** a repository (empty, or from a maintainer's archive, trusting
-> only the keys the person types). `planeter-client` is the separate program for a person's own computer.
-> 0.8.0 adds **landing by delivery** (RFC 008): a maintainer seals work with their own key and runs `planeter-client deliver`; the server checks the repository
-> against a written rule, says what would change, and — only when the maintainer confirms — makes it the project's branch (`heads/main`). The forge signs nothing.
-> Proposals whose work is in that branch show as **landed**, and their changes can be looked at. It **requires prikk 0.58.0** (a breaking prerequisite; the 0.7.0 file-by-file view
-> is unchanged).
-> 0.9.0 adds **maintainer keys you can see and, as the person who runs the server, add** (RFC 013): every repository page lists the keys the repository trusts and how each came,
-> `planeter operator key add` adds one with the server stopped, and the creation page says how many of the 64 key slots it leaves. **No key can be removed, retired or revoked yet,
-> and a delivery cannot add one.** It still **requires prikk 0.58.0**. The 37 Japanese messages of this release were read and accepted by the owner on 2026-11-25, and none is flagged.
-> 0.10.0 adds **accounts the person who runs the server can make and read** (RFC 014, step 1): `planeter operator account …` and `planeter operator token …` run **beside the
-> running server**, every act is written to the account's own log in sentences its holder is meant to read, disabling an account refuses its sign-ins and tokens at the next request and
-> deletes nothing, and the sign-in provider (OpenID Connect) has the settings a deployment needs: a provider on a private address, how long a sign-in lasts, and **turning password
-> sign-in off**. It also fixes two availability faults in the running service (IS-74, IS-75). **There are no pages yet where a person makes their own token or changes their own password**
-> (step 2). planeter's sign-in code was **tested with sui-id 0.92.0 on 2026-11-27**, in process, not through a running planeter server: the limits are in [`docs/accounts.md`](docs/accounts.md).
-> It still **requires prikk 0.58.0**. The 160 new Japanese messages of this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-11-28, 35 corrected and 3 signed ones corrected for one word, and none is flagged; English is complete.
-> 0.11.0 is **a compatibility release, kept small on purpose**: the prikk floor moves to **0.60.0** (the container image carries it; an older prikk makes the server refuse to start, naming the floor), and planeter reads what prikk 0.60.0
-> reports for history a repository has received under a key it has not adopted: the Verification page lists it apart, and a repository created with a key left out is again reported *not verified* (**0.10.0 had that wrong on 0.60.0**, and its notes over-promised).
-> It **requires prikk 0.60.0 or later**. There is no new feature. The 3 Japanese messages new in this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-12-02, one of them reworded, and none is flagged; English is complete.
-> 0.14.0 is **a compatibility release, kept small on purpose**: **the prikk it needs moves from 0.63.0 to 0.70.0** (an older prikk makes the server and `planeter-client` refuse to start, naming 0.70.0; the container image carries it), because prikk 0.61.0 to 0.69.0 can store a maintainer signature forged under a retired key's id from an altered archive, and planeter takes archives from people. Around it: **a tag in an archive is shown as a tag** on the creation pages, **the Verification page lists the history prikk set aside**, `planeter-client fetch` no longer blames the server for a tag's missing update number, and the read-cost table is measured again on 0.70.0. **The database has no schema change** (0.13.0 opens a database 0.14.0 has used); **do not move a hosted repository to format 11**. It **requires prikk 0.70.0 or later**; read the [changelog](CHANGELOG.md)'s "Before you upgrade".
->
-> 0.13.0 is **groundwork, not a feature release**: nothing a person sees changes (the same requests answered byte for byte as by 0.12.2), the database file is untouched, and 0.12.2 opens a database 0.13.0 has used. The server's storage is now one interface of whole operations in a new crate, `planeter-store-sqlite`, with a conformance suite that races callers; a few answers differ only when two requests meet (see the [changelog](CHANGELOG.md)). **Every `planeter-*` library crate has breaking changes.** Upgrade at your convenience.
->
-> 0.12.2 is a patch that **everyone should take**: it fixes a fault that could destroy the kept or only copy of a repository after a delivery, and one that let a sign-in survive a password change or a disable. No feature, no change of the database. Read the [changelog](CHANGELOG.md)'s "After you upgrade".
->
-> 0.12.1 is a patch on 0.12.0: a link from another site arrives signed in (measured in Chromium), the first start of an upgrade from 0.11.0 or earlier checks the disk before it rewrites the database, and two security advisories on `serde_json` are fixed.
->
-> 0.12.0 lets **a person look after their own access**: under **Your account**, their tokens, password, sign-ins and log. Sign-ins are kept as hashes, so **everybody signs in once more** after the upgrade. It **requires prikk 0.63.0 or later**, makes new repositories in format 10,
-> and fixes two faults of long standing: **planeter did not work on Debian- or Ubuntu-based x86_64 systems, the published image included (0.1.0 to 0.11.0)**, and with a sign-in provider on another site the first sign-in in a browser could be refused (0.2.0 to 0.11.0). Read the [changelog](CHANGELOG.md)'s "Before you upgrade". The 131 Japanese messages new or changed in this release were read by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-12-06, 5 corrected, and none is flagged; English is complete.
-> **1.0 is an explicit owner gate.**
-> Releases: [`CHANGELOG.md`](CHANGELOG.md) · plan: [`ROADMAP.md`](ROADMAP.md).
+<!-- At each release, in this order, the date last: edit the version and date in the status line below, and add one row (the newest first) to "Releases" under "What works today". Nothing else of the release goes in this block: the changelog is the record. -->
+> **Status: v0 — 0.14.0 (released 2026-12-26).** planeter hosts and serves prikk repositories (many repositories, a browse UI and a read API, sign-in with
+> local passwords or SSO, scoped tokens, per-repository authorization), lets a signed-in person **propose** a change (held for review; no branch moves),
+> **review** it and **create** a repository, and lets a maintainer **land** work by delivery with their own key. **The forge holds no key.** `planeter-client` is the
+> separate program for a person's own computer. It **requires prikk 0.70.0 or later**. Before you upgrade, read the [changelog](CHANGELOG.md)'s
+> "Before you upgrade" for the release you are going to. **1.0 is an explicit owner gate.**
+> Releases: [what each one was](#releases) · [`CHANGELOG.md`](CHANGELOG.md) · plan: [`ROADMAP.md`](ROADMAP.md).
 
 ## Overview
 
@@ -139,6 +112,25 @@ for one, the login throttles are kept in each process). None of PostgreSQL, Mari
 - **Not yet:** PostgreSQL or MariaDB instead of SQLite, several server instances (see *Storage* above), removing, retiring or revoking a maintainer key, adding one by a delivery, tokens limited to chosen repositories, provisioning and a collaborators page (RFC 014 step 3), a statement of verification on the file, folder and branch views, the content API and raw files ([`docs/keys.md`](docs/keys.md)), a provider asked for the password again when planeter asks for a recent sign-in, a second factor (the provider's job) or email recovery (never in planeter), a private certificate authority setting of planeter's own (one added to the system's store is honoured), a periodic check that a person still exists at the provider, required approvals, several followed branches, a delta delivery (the whole history is sent each time, up to
   `PLANETER_IMPORT_MAX_MB`), a web form for delivering (a browser cannot sign), issues, checks and CI, packages. SSH is not planned: transport is https behind your
   reverse proxy. The [roadmap](ROADMAP.md) has the order and the reasons.
+
+### Releases
+
+One line each; the [changelog](CHANGELOG.md) is the record, and its "Before you upgrade" is what to read first. *prikk* is the floor the release needs.
+
+| Release | Date | What it is | prikk |
+|---|---|---|---|
+| 0.14.0 | 2026-12-26 | A compatibility release: the prikk floor moves to 0.70.0 (archives could carry a maintainer signature forged under a retired key's id); a tag in an archive is shown as a tag; the Verification page lists the history prikk set aside. **Do not move a hosted repository to format 11.** | 0.70.0 |
+| 0.13.0 | 2026-12-16 | Groundwork, no feature: storage behind one interface in a new crate, `planeter-store-sqlite`. Every `planeter-*` library crate has breaking changes. | 0.63.0 |
+| 0.12.2 | 2026-12-12 | A patch **everyone should take**: a fault that could destroy the kept or only copy of a repository after a delivery, and a sign-in that survived a password change or a disable. | 0.63.0 |
+| 0.12.1 | 2026-12-08 | A link from another site arrives signed in; the first start of an upgrade checks the disk before it rewrites the database; two advisories on `serde_json`. | 0.63.0 |
+| 0.12.0 | 2026-12-07 | A person looks after their own access (tokens, password, sign-ins, log under **Your account**); **everybody signs in once more**; works on Debian- and Ubuntu-based x86_64 (0.1.0 to 0.11.0 did not). | 0.63.0 |
+| 0.11.0 | 2026-12-02 | A compatibility release: prikk 0.60.0; history received under a key the repository has not adopted is listed apart on the Verification page. | 0.60.0 |
+| 0.10.0 | 2026-11-28 | Accounts the operator can make and read (`planeter operator account`, `token`); a sign-in provider can be the only way in; two availability faults fixed. | 0.58.0 |
+| 0.9.0 | 2026-11-25 | Maintainer keys you can see and, as the operator, add. | 0.58.0 |
+| 0.8.0 | 2026-11-21 | Landing by delivery: a maintainer seals work with their own key and `planeter-client deliver`s it. | 0.58.0 |
+| 0.7.0 | 2026-11-18 | The file-by-file view of a proposal. | 0.57.0 |
+| 0.6.0 | 2026-11-14 | prikk 0.57.0; Japanese signed off; two advisories closed. | 0.57.0 |
+| 0.5.0 | 2026-10-31 | The first release in which a person can propose work, have it reviewed, and create a repository. | 0.54.0 |
 
 ## Following the design
 
