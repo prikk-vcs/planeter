@@ -278,11 +278,13 @@ Every program that opens the database file **brings it to the version it knows, 
 | key (a name; the handoff fixes it) | when | English |
 |---|---|---|
 | migrated | a program migrated a file that had tables | *The database was brought up to date, to schema version {to}, in {seconds} s.* |
-| too_new | a newer file is refused (exit 1) | *This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before. Nothing was changed.* |
+| too_new | a newer file is refused (exit 1) | *This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before this database was used with it. Nothing was changed.* |
 | no_room | M-5 (exit 1) | *Bringing the database up to date needs {needed} of free room in {place}; {found} is free. Free some room and try again. Nothing was changed.* |
 | busy | M-2, the waiter that gave up | *Another program is bringing this database up to date. Try again in a moment. Nothing was changed.* |
 
 The operator commands print the refusals and the migrated line in the same words, through the catalog as their other refusals are. *(verified, D-243: the first draft said "from schema version {from}", which for every file of 0.14.0 or earlier reads "from schema version 0", a number that means "before versions existed" and would confuse; the sentence now says where the file is, which is all a person needs.)*
+
+*(Reading of 2026-12-27, D-247: "a backup taken before" did not say before what; the sentence now says "before this database was used with it". The Japanese follows.)*
 
 ### 7. What this changes, and the way back
 - **For a person:** nothing on a page or in the API. **For an operator:** the four sentences; **a server with many accounts starts in a second, not in minutes** (IS-139); a command that used to write at its open writes nothing.
