@@ -41,8 +41,8 @@ pub struct SqliteRecoveries {
 }
 
 impl SqliteRecoveries {
+    /// Open over `db` (the open made the tables).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(RECOVERY_SCHEMA)?;
         Ok(Self { db })
     }
 

@@ -39,7 +39,8 @@ fn exit_releasing_lock(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// Say why the stores could not be opened, in one line, and exit 1 (the words the server has always used for each).
+/// Say why the stores could not be opened, in one line, and exit 1 (the words the server has always used for each; **0.15.0 package C: the
+/// refusals of the schema version are said by the engine's own plain English here, and package D replaces them with the catalog's four sentences**).
 fn open_failed(db_path: &str, e: &OpenError, t: &planeter_web::catalog::T) -> ! {
     match e {
         OpenError::Database(e) => eprintln!("planeter: cannot open database {db_path}: {e}"),
@@ -51,8 +52,20 @@ fn open_failed(db_path: &str, e: &OpenError, t: &planeter_web::catalog::T) -> ! 
             "planeter: {}",
             provider_env::no_room_sentence(*needed, *found, place, t)
         ),
-        OpenError::Step { step, message } => {
-            eprintln!("planeter: cannot initialise {}: {message}", step.phrase());
+        // D: the catalog's `no_room`, `too_new`, `busy` (and the generic refusal for the other two) replace these.
+        OpenError::NoRoom {
+            needed,
+            free,
+            place,
+        } => eprintln!(
+            "planeter: {}",
+            provider_env::no_room_sentence(*needed, *free, place, t)
+        ),
+        e @ (OpenError::TooNew { .. }
+        | OpenError::Busy
+        | OpenError::Damaged
+        | OpenError::MigrationFailed { .. }) => {
+            eprintln!("planeter: cannot open database {db_path}: {e}");
         }
     }
     exit_releasing_lock(1)

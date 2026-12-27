@@ -17,7 +17,7 @@ use planeter_auth::{
 use planeter_core::{RepoScope, Scope};
 use planeter_store::{RepoId, UserId};
 
-use crate::auth::{handle_taken, immediate, insert_new_token, prepare};
+use crate::auth::{handle_taken, immediate, insert_new_token};
 use crate::events::{SqliteAccountEventStore, insert_event};
 use crate::ints::{col_opt_u64, sql_count_u32, sql_i64, sql_limit, sql_opt_u64, sql_usize};
 use crate::sqlite::SqliteDb;
@@ -29,9 +29,8 @@ pub struct SqliteAccountOps {
 }
 
 impl SqliteAccountOps {
-    /// Open over `db`: apply the account schema and migrate an older database (idempotent; the same step `AccountService::new` ran).
+    /// Open over `db` (the open made the tables and migrated the accounts).
     pub fn new(db: SqliteDb) -> Result<Self, planeter_auth::AccountError> {
-        prepare(&db, None)?;
         Ok(Self { db })
     }
 
@@ -880,7 +879,7 @@ impl AccountOps for SqliteAccountOps {
     }
 
     fn recent_events(&self, handle: &str) -> Result<Vec<AccountEvent>, AccountRefusal> {
-        SqliteAccountEventStore::new(self.db.clone())?
+        SqliteAccountEventStore::over(self.db.clone())
             .recent(handle, OWN_LOG_EVENTS)
             .map_err(AccountRefusal::from)
     }

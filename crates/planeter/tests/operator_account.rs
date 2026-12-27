@@ -1321,11 +1321,12 @@ fn list_is_bounded_and_list_check_reports_a_case_collision_and_every_command_sti
 #[test]
 fn every_command_works_on_a_database_as_0_9_0_left_it() {
     let w = world("old");
+    // (`DROP TABLE schema_migrations`: the file is made old after the open, so it must also lose its record of versions, as a real 0.9.0 file has none.)
     // The auth tables exactly as 0.9.0 created them (no new column, no events table), with an account, a token and a session in them.
     {
         let db = w.db();
         let c = db.connection();
-        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions;").unwrap();
+        c.execute_batch("DROP TABLE account_events; DROP TABLE accounts; DROP TABLE tokens; DROP TABLE login_sessions; DROP TABLE schema_migrations;").unwrap();
         c.execute_batch(
             "CREATE TABLE accounts (user TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT, password_hash TEXT);
              CREATE TABLE tokens (hash TEXT PRIMARY KEY, user TEXT NOT NULL, access TEXT NOT NULL, repos TEXT, expires_at INTEGER);

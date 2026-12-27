@@ -118,9 +118,8 @@ fn decode(row: Row) -> Result<DeliveryRecord> {
 }
 
 impl SqliteDeliveryStore {
-    /// Open the store on `db`, creating its table (idempotent).
+    /// Open the store on `db` (the open made the table).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(DELIVERY_SCHEMA)?;
         Ok(Self { db })
     }
 

@@ -1,6 +1,6 @@
 //! SQLite [`AccountStore`] and [`CredentialStore`] (M1 pre-tag item 2) over `planeter-store`'s shared
-//! [`SqliteDb`]. This crate applies its own tables to the shared database (idempotent), so the lower
-//! store never learns the auth schema. The traits are `planeter-auth`'s.
+//! [`SqliteDb`]. The auth tables are made by the one open (`baseline.rs`, RFC 016 Amendment 2), not by the stores
+//! built here, so the lower store never learns the auth schema. The traits are `planeter-auth`'s.
 //!
 //! Secrets are stored only as hashes/fingerprints (never a plaintext token or password); a [`Scope`] is
 //! stored as its access class, an optional newline-joined repository list (`NULL` = all), and an
@@ -24,11 +24,10 @@ use planeter_auth::session::{
     SessionStore, random_handle, random_token, tokens_match,
 };
 
-use crate::events::EVENTS_SCHEMA;
 use crate::ints::{sql_i64, sql_limit, sql_opt_i64, sql_opt_u64, sql_u64, sql_usize};
 use crate::sqlite::SqliteDb;
 
-const AUTH_SCHEMA: &str = "
+pub(crate) const AUTH_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
     user          TEXT PRIMARY KEY,
     display_name  TEXT NOT NULL,
@@ -113,31 +112,6 @@ pub(crate) fn immediate<T>(
     Ok(value)
 }
 
-/// Apply the auth schema and migrate an older database to it, **idempotently** (a second call does nothing and changes nothing):
-/// the new columns, the public id and name of every older token, the case-insensitive key of every handle and the unique indexes that
-/// hold both rules in the database. Nothing existing is renamed, removed or rewritten; a token's hash and secret are untouched.
-/// **The one exception is the old `sessions` table** (the cookies' own values in plain text): it is dropped, in this transaction, and the
-/// sessions are in `login_sessions` from now on. Everybody signs in once more; the count of rows removed is reported, never an id.
-///
-/// **The rewrite of the file belongs to one caller** (IS-111): `rewrite` is `Some` only for [`SqliteAccountStore::new_observing`], the
-/// server's own start. Every other constructor still drops `sessions` and writes the marker (in the transaction), and **does not rewrite**:
-/// a marker with no rewrite is normal for anything but the server (a test, an operator command), and the server's next start finishes it,
-/// once, announced. So one start of the server rewrites at most once, however many stores it opens.
-pub(crate) fn prepare(
-    db: &SqliteDb,
-    rewrite: Option<&mut dyn FnMut(RewriteEvent)>,
-) -> Result<AccountsMigration> {
-    // Before anything is written: is there a rewrite to do, and is there room for it? (IS-111: a short disk changes nothing.)
-    if rewrite.is_some() && rewrite_is_due(db)? {
-        check_room(db)?;
-    }
-    let (report, marker_stands) = prepare_in_one_transaction(db)?;
-    if marker_stands && let Some(observe) = rewrite {
-        erase_the_old_session_ids(db, observe)?;
-    }
-    Ok(report)
-}
-
 /// What the rewrite of the file tells whoever started it (the server says each as a line; sizes in bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RewriteEvent {
@@ -185,7 +159,7 @@ fn log_path(path: &std::path::Path) -> std::path::PathBuf {
 /// The directory SQLite puts a temporary file in on Unix: `SQLITE_TMPDIR`, `TMPDIR`, then the first of `/var/tmp`, `/usr/tmp`, `/tmp` that is a
 /// directory. `VACUUM` writes its whole copy of the database there (this build keeps temporary files on disk: `SQLITE_TEMP_STORE` is not set,
 /// so the default, a file, holds; `PRAGMA temp_store` is not changed).
-fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
     ["SQLITE_TMPDIR", "TMPDIR"]
         .iter()
         .filter_map(std::env::var_os)
@@ -194,45 +168,31 @@ fn sqlite_temp_dir() -> Option<std::path::PathBuf> {
         .find(|p| p.is_dir())
 }
 
-/// The room the rewrite needs, checked **before the drop** and before a retry. SQLite's own words: `VACUUM` "may require as much as twice
-/// the size of the original database file in free disk space", so the database's filesystem must have **twice (the file plus its log), and a
-/// sixteenth more** (measured: a little over twice the file); and
-/// where the temporary directory is another filesystem, that one must have the size of the database. A filesystem that cannot be asked is
-/// taken to have room (the rewrite then fails as it always could, and the marker makes the next start try again).
+/// The room the rewrite needs. SQLite's own words: `VACUUM` "may require as much as twice the size of the original database file in free disk space",
+/// so the database's filesystem must have **twice (the file plus its log), and a sixteenth more** (measured: a little over twice the file; a 200 MiB
+/// file took 404 MiB more, 2.02 times); and where the temporary directory is another filesystem, that one must have the size of the database.
+pub(crate) fn rewrite_need(db_bytes: u64, log_bytes: u64) -> crate::migrate::Need {
+    let base = db_bytes.saturating_add(log_bytes);
+    crate::migrate::Need {
+        here: base.saturating_mul(2).saturating_add(base / 16),
+        temp: db_bytes,
+    }
+}
+
+/// The room the rewrite needs, checked **before a retry** (the first start's check is the migration's own, before the drop: `baseline::needed`). A
+/// filesystem that cannot be asked is taken to have room (the rewrite then fails as it always could, and the marker makes the next start try again).
 fn check_room(db: &SqliteDb) -> Result<()> {
     let Some(path) = db.path() else {
         return Ok(());
     };
-    let database = file_len(path);
-    // What the look measured on the real server (a 200 MiB file took 404 MiB more, 2.02 times): twice the file **and its log**, and a
-    // sixteenth more, so that the first sentence of a refusal is true.
-    let base = database.saturating_add(file_len(&log_path(path)));
-    let needed = base.saturating_mul(2).saturating_add(base / 16);
-    let here = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => std::path::Path::new("."),
-    };
-    if let Ok(found) = planeter_store::space::free_bytes(here)
-        && found < needed
-    {
-        return Err(AuthError::NoRoomToRewrite {
+    let need = rewrite_need(file_len(path), file_len(&log_path(path)));
+    crate::migrate::verify_room(path, need, &crate::migrate::free_space).map_err(
+        |(needed, found, place)| AuthError::NoRoomToRewrite {
             needed,
             found,
-            place: here.display().to_string(),
-        });
-    }
-    if let Some(temp) = sqlite_temp_dir()
-        && !planeter_store::space::same_filesystem(here, &temp).unwrap_or(true)
-        && let Ok(found) = planeter_store::space::free_bytes(&temp)
-        && found < database
-    {
-        return Err(AuthError::NoRoomToRewrite {
-            needed: database,
-            found,
-            place: temp.display().to_string(),
-        });
-    }
-    Ok(())
+            place,
+        },
+    )
 }
 
 /// A named stop of the rewrite, for the looks that kill or fail the real server (a **debug build** reads `PLANETER_FAILPOINT=<point>=<file>`
@@ -312,102 +272,17 @@ fn erase_the_old_session_ids(db: &SqliteDb, observe: &mut dyn FnMut(RewriteEvent
     Ok(())
 }
 
-fn prepare_in_one_transaction(db: &SqliteDb) -> Result<(AccountsMigration, bool)> {
-    db.apply_schema(AUTH_SCHEMA).map_err(be)?;
-    db.apply_schema(EVENTS_SCHEMA).map_err(be)?;
-    for (table, column, declaration) in [
-        ("accounts", "created_at", "INTEGER"),
-        ("accounts", "disabled_at", "INTEGER"),
-        ("accounts", "disabled_reason", "TEXT"),
-        ("accounts", "password_changed_at", "INTEGER"),
-        ("accounts", "handle_key", "TEXT"),
-        ("accounts", "handle_collides", "INTEGER NOT NULL DEFAULT 0"),
-        ("tokens", "id", "TEXT"),
-        ("tokens", "name", "TEXT"),
-        ("tokens", "created_at", "INTEGER"),
-        ("tokens", "last_used_at", "INTEGER"),
-    ] {
-        db.ensure_column(table, column, declaration).map_err(be)?;
-    }
-    immediate(db, |conn| {
-        // Every account has a key: its handle in ASCII lowercase (SQLite's `lower` folds ASCII only, as `handle_key` does).
-        let handles_keyed = conn.execute(
-            "UPDATE accounts SET handle_key = lower(user) WHERE handle_key IS NULL",
-            [],
-        )?;
-        // Which accounts share a key with another. Recomputed every start from the data (it is state, and costs one pass).
-        conn.execute(
-            "UPDATE accounts SET handle_collides = \
-               CASE WHEN (SELECT COUNT(*) FROM accounts a2 WHERE a2.handle_key = accounts.handle_key) > 1 THEN 1 ELSE 0 END",
-            [],
-        )?;
-        let colliding_accounts = sql_usize(conn.query_row(
+/// How many accounts share their handle with another's when case is ignored: **the state** (read, never written), which the start-up line and
+/// `operator account list --check` report. It reads the column the migration set and the creation path keeps (Amendment 2 §2.2).
+pub(crate) fn colliding_accounts(conn: &rusqlite::Connection) -> Result<usize> {
+    let n: i64 = conn
+        .query_row(
             "SELECT COUNT(*) FROM accounts WHERE handle_collides = 1",
             [],
-            |r| r.get::<_, i64>(0),
-        )?)?;
-        // The database holds the rule: unique among every account that does not collide. A colliding pair is left out of the index (it
-        // could not be built with it), which is why the creation of a new account also asks the table, not only the index.
-        conn.execute_batch(
-            "CREATE UNIQUE INDEX IF NOT EXISTS accounts_handle_key ON accounts (handle_key) WHERE handle_collides = 0",
-        )?;
-        // Every token has a public id and a name, assigned once, in this transaction.
-        let missing: Vec<i64> = {
-            let mut stmt =
-                conn.prepare("SELECT rowid FROM tokens WHERE id IS NULL ORDER BY rowid")?;
-            stmt.query_map([], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?
-        };
-        for rowid in &missing {
-            conn.execute(
-                "UPDATE tokens SET id = ?1 WHERE rowid = ?2",
-                params![random_token_id(), rowid],
-            )?;
-        }
-        let tokens_identified = missing.len();
-        conn.execute(
-            "UPDATE tokens SET name = ?1 WHERE name IS NULL",
-            params![LEGACY_TOKEN_NAME],
-        )?;
-        conn.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS tokens_id ON tokens (id)")?;
-        // The clean cut of the sessions: the table that held plain ids goes, with its rows; a second start finds none.
-        let old_exists: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions'",
-            [],
             |r| r.get(0),
-        )?;
-        let old_table_existed = old_exists > 0;
-        let old_sign_ins_ended = if old_table_existed {
-            // The people who were signed in: the rows that were still valid (the old table never removed an expired one).
-            let now = sql_i64(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
-            )?;
-            let n: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM sessions WHERE expires_at > ?1",
-                params![now],
-                |r| r.get(0),
-            )?;
-            conn.execute_batch("DROP TABLE sessions")?;
-            // The marker, in the same transaction: the file still holds the old values until the rewrite has finished, and a start that finds
-            // the marker finishes it (a failed or killed rewrite is not forgotten).
-            conn.execute_batch("CREATE TABLE IF NOT EXISTS pending_rewrite (reason TEXT)")?;
-            sql_usize(n)?
-        } else {
-            0
-        };
-        Ok((
-            AccountsMigration {
-                handles_keyed,
-                tokens_identified,
-                colliding_accounts,
-                old_sign_ins_ended,
-            },
-            // a rewrite is due when this start dropped the table, or an earlier one left its marker
-            table_exists(conn, REWRITE_MARKER)?,
-        ))
-    })
+        )
+        .map_err(be)?;
+    sql_usize(n).map_err(be)
 }
 
 /// Whether a handle is taken, **compared case-insensitively** (RFC 014 D-2): by an account (colliding ones included), by an organization
@@ -519,11 +394,11 @@ pub struct SqliteAccountStore {
 }
 
 impl SqliteAccountStore {
-    /// Open over `db`: apply the schema and migrate an older database (idempotent; see [`AccountsMigration`]).
-    /// Does **not** rewrite the database file (see [`new_observing`](Self::new_observing)): where the old `sessions` table is dropped, the
-    /// marker of the rewrite is left for the server's next start.
+    /// Open over `db`, **whose open has brought the file to the version this program knows** (the stores apply no schema; see
+    /// [`AccountsMigration`] for what that open found and did). Does **not** rewrite the database file (see [`new_observing`](Self::new_observing)):
+    /// where the old `sessions` table was dropped, the marker of the rewrite is left for the server's next start.
     pub fn new(db: SqliteDb) -> Result<Self> {
-        let migration = prepare(&db, None)?;
+        let migration = db.accounts_migration();
         Ok(Self { db, migration })
     }
 
@@ -531,7 +406,12 @@ impl SqliteAccountStore {
     /// `sessions` table was dropped now or an earlier rewrite left its marker: the room is checked first (a short disk is
     /// [`AuthError::NoRoomToRewrite`], nothing changed), and `observe` is told when the rewrite begins and ends, so that the server can say it.
     pub fn new_observing(db: SqliteDb, observe: &mut dyn FnMut(RewriteEvent)) -> Result<Self> {
-        let migration = prepare(&db, Some(observe))?;
+        let migration = db.accounts_migration();
+        // Reads only when nothing is due (M-7): the marker, or the old table (which the migration has dropped already: it is the marker's reason).
+        if rewrite_is_due(&db)? {
+            check_room(&db)?;
+            erase_the_old_session_ids(&db, observe)?;
+        }
         Ok(Self { db, migration })
     }
 
@@ -708,7 +588,6 @@ pub struct SqliteCredentialStore {
 
 impl SqliteCredentialStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
-        prepare(&db, None)?;
         Ok(Self { db })
     }
 
@@ -1128,7 +1007,6 @@ pub struct SqliteSessionStore {
 
 impl SqliteSessionStore {
     pub fn new(db: SqliteDb) -> Result<Self> {
-        prepare(&db, None)?;
         Ok(Self { db, ttl: None })
     }
 
@@ -1522,14 +1400,14 @@ mod session_tests {
     #[test]
     fn the_old_table_is_dropped_once_with_its_live_sign_ins_counted_and_a_second_start_does_nothing()
      {
-        let db = SqliteDb::open_in_memory().unwrap();
-        db.lock()
-            .unwrap()
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
-                 INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 4000000000), ('plain-id-2', 'alice', 11, 4000000000), ('plain-id-3', 'bob', 12, 5);",
-            )
-            .unwrap();
+        // The file as 0.11.0 left it, and the one open (the migration is the open's, not a store's).
+        let old = rusqlite::Connection::open_in_memory().unwrap();
+        old.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
+             INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 4000000000), ('plain-id-2', 'alice', 11, 4000000000), ('plain-id-3', 'bob', 12, 5);",
+        )
+        .unwrap();
+        let db = SqliteDb::open_over(old).unwrap();
         let first = SqliteAccountStore::new(db.clone()).unwrap();
         // Three rows, two of them live: the line counts the people who were signed in, not the rows.
         assert_eq!(first.migration().old_sign_ins_ended, 2);
@@ -1548,14 +1426,7 @@ mod session_tests {
             1
         );
         assert_eq!(count(&db, "SELECT COUNT(*) FROM login_sessions"), 0);
-        // The same file opened again, by every store: nothing to do and nothing to say.
-        assert_eq!(
-            SqliteAccountStore::new(db.clone())
-                .unwrap()
-                .migration()
-                .old_sign_ins_ended,
-            0
-        );
+        // (A second open of the same file does nothing and says nothing: `tests/corpus.rs` and `tests/first_start_rewrite.rs` open files twice.)
         let s = SqliteSessionStore::new(db.clone()).unwrap();
         // The old ids are not sessions, in whatever form.
         for id in ["plain-id-1", "plain-id-2", "plain-id-3"] {
@@ -1567,14 +1438,13 @@ mod session_tests {
 
     #[test]
     fn a_database_with_only_expired_old_sign_ins_drops_the_table_and_counts_nobody() {
-        let db = SqliteDb::open_in_memory().unwrap();
-        db.lock()
-            .unwrap()
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
-                 INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 100), ('plain-id-2', 'bob', 11, 5);",
-            )
-            .unwrap();
+        let old = rusqlite::Connection::open_in_memory().unwrap();
+        old.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); \
+             INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 100), ('plain-id-2', 'bob', 11, 5);",
+        )
+        .unwrap();
+        let db = SqliteDb::open_over(old).unwrap();
         let first = SqliteAccountStore::new(db.clone()).unwrap();
         assert_eq!(
             first.migration().old_sign_ins_ended,

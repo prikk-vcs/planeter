@@ -903,6 +903,12 @@ fn the_part_5_schema_gets_the_review_tables_once_and_survives_three_reopens() {
             .unwrap();
         add_revisions(&changes, "c1", 2);
         let conn = db.lock().unwrap();
+        // The open makes every table now, so Part 5's file is made by taking the review tables (and the record of versions: the file is "before
+        // versions") away from a file the open made; the four reopens below bring it back.
+        conn.execute_batch(
+            "DROP TABLE comment_moderation; DROP TABLE comments; DROP TABLE decision_history; DROP TABLE decisions; DROP TABLE schema_migrations;",
+        )
+        .unwrap();
         let n: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('comments', 'decisions')",

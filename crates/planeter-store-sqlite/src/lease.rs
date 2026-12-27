@@ -13,7 +13,7 @@ pub struct SqliteLeaseRecords {
     db: SqliteDb,
 }
 
-const LEASE_SCHEMA: &str = "
+pub(crate) const LEASE_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS lease_holders (
     holder_id  TEXT PRIMARY KEY,
     repo_id    TEXT NOT NULL,
@@ -25,9 +25,8 @@ CREATE TABLE IF NOT EXISTS lease_holders (
 ";
 
 impl SqliteLeaseRecords {
-    /// Open over `db`, creating the table if it is not there.
+    /// Open over `db` (the open made the table: the stores apply no schema).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(LEASE_SCHEMA)?;
         Ok(Self { db })
     }
 

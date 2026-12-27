@@ -84,11 +84,8 @@ pub struct SqliteChangeStore {
 }
 
 impl SqliteChangeStore {
-    /// Open over `db`, creating the tables and indexes if they are not there (idempotent).
+    /// Open over `db` (the open made the tables and indexes).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(CHANGE_SCHEMA)?;
-        // A database made before the column existed gets it now (idempotent).
-        db.ensure_column("intents", "artifact_bytes", "INTEGER NOT NULL DEFAULT 0")?;
         Ok(Self::attach(db))
     }
 

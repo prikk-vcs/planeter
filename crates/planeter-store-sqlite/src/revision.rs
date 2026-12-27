@@ -13,7 +13,7 @@ pub struct SqliteRevisions {
     db: SqliteDb,
 }
 
-const REVISION_SCHEMA: &str = "
+pub(crate) const REVISION_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS repo_revisions (
     repo_id  TEXT PRIMARY KEY,
     revision INTEGER NOT NULL
@@ -21,9 +21,8 @@ CREATE TABLE IF NOT EXISTS repo_revisions (
 ";
 
 impl SqliteRevisions {
-    /// Open over `db`, creating the table if it is not there.
+    /// Open over `db` (the open made the table).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(REVISION_SCHEMA)?;
         Ok(Self { db })
     }
 

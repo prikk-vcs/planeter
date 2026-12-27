@@ -109,10 +109,8 @@ pub struct SqliteReviewStore {
 }
 
 impl SqliteReviewStore {
-    /// Open over `db`, creating the tables, triggers and indexes if they are not there (idempotent). The `changes` table
-    /// must exist (open [`crate::SqliteChangeStore`] on the same database first).
+    /// Open over `db` (the open made the tables, triggers and indexes).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(REVIEW_SCHEMA)?;
         Ok(Self::attach(db))
     }
 

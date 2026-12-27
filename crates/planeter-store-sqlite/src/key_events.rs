@@ -31,9 +31,8 @@ pub struct SqliteKeyEventStore {
 }
 
 impl SqliteKeyEventStore {
-    /// Open the store on `db`, creating its table (idempotent).
+    /// Open the store on `db` (the open made the table).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(KEY_EVENT_SCHEMA)?;
         Ok(Self { db })
     }
 

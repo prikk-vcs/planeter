@@ -64,15 +64,14 @@ pub struct SqliteAccountEventStore {
 }
 
 impl SqliteAccountEventStore {
+    /// Over `db` (the open made the table).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(EVENTS_SCHEMA)
-            .map_err(|e| AuthError::Backend(e.to_string()))?;
         Ok(Self { db })
     }
 }
 
 impl SqliteAccountEventStore {
-    /// Over `db` **without a schema step of its own**: only for [`crate::Stores`], whose account step has already applied the events schema.
+    /// Over `db` without the `Result` of [`new`](Self::new): for [`crate::Stores`] and the account operations.
     pub(crate) fn over(db: SqliteDb) -> Self {
         Self { db }
     }

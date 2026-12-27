@@ -2,10 +2,9 @@
 //! [`Stores::open`], [`Stores::open_server`], [`Stores::open_core`], [`Stores::open_parts`] and [`Stores::open_in_memory`] are the only functions that make them. Nothing outside this crate
 //! names an engine type.
 //!
-//! **Each caller makes the tables it made before this struct existed, and no others** (the file is as it was in every configuration). The
-//! server's [`Stores::open_server`] and [`Stores::open_accounts_observing`] make what `main.rs` made, by what is configured ([`Transport`]); an operator command names the
-//! [`Part`]s it used ([`Stores::open_parts`], [`Stores::open_core`] and [`Stores::add`]); [`Stores::open`] and [`Stores::open_in_memory`] make
-//! them all (tests). A store that was not opened is over a private empty database and fails at once if it is called.
+//! **One open** (RFC 016 Amendment 2): every function that opens the database file **brings it to the schema version this program knows, or
+//! refuses** ([`OpenError`]), whichever program calls it and whichever stores it names; the stores apply no schema. A [`Part`] names only which
+//! stores to build over the file; a store that was not built is over a private empty database and fails at once if it is called.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -16,6 +15,7 @@ use planeter_store::{
     RepositoryStore, ReviewStore, RevisionStore, StageStore, StoreError,
 };
 
+use crate::migrate::Migrated;
 use crate::{
     AccountsMigration, RewriteEvent, SqliteAccountEventStore, SqliteAccountOps, SqliteAccountStore,
     SqliteChangeStore, SqliteCredentialStore, SqliteDb, SqliteDeliveryStore, SqliteKeyEventStore,
@@ -41,8 +41,12 @@ pub struct Stores {
     pub credentials: Arc<dyn CredentialStore>,
     pub account_events: Arc<dyn AccountEventStore>,
     pub account_ops: Arc<dyn AccountOps>,
-    /// What the account step found and did at this open (counts only).
+    /// What the open of the file found and did for the accounts (counts only): the work of a migration that ran **at this open**, and the state of
+    /// the handles (`colliding_accounts`), which is read at every open.
     pub accounts_migration: AccountsMigration,
+    /// **The migration this open ran**, when it brought a file that had tables up to date (never for a fresh file, and never when nothing was
+    /// pending): what the server's "brought up to date" line says.
+    pub migrated: Option<Migrated>,
     session_store: SqliteSessionStore,
     #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     db: SqliteDb,
@@ -59,45 +63,11 @@ pub type SessionSetup = SqliteSessionStore;
 #[cfg(feature = "test-support")]
 pub type EventSetup = SqliteAccountEventStore;
 
-/// The step of [`Stores::open`] that failed (the words the server's start-up line says after "cannot initialise").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
-    LeaseRecords,
-    KeyRecords,
-    ChangeRecords,
-    StageRecords,
-    RevisionCounters,
-    RecoveryRecords,
-    ReviewRecords,
-    DeliveryRecords,
-    AuthTables,
-    AccountService,
-    Sessions,
-}
-
-impl Step {
-    /// What the step makes, as the start-up line names it: "the lease records", "auth tables", "sessions", …
-    pub fn phrase(self) -> &'static str {
-        match self {
-            Step::LeaseRecords => "the lease records",
-            Step::KeyRecords => "the key records",
-            Step::ChangeRecords => "the change records",
-            Step::StageRecords => "the stage records",
-            Step::RevisionCounters => "the revision counters",
-            Step::RecoveryRecords => "the recovery records",
-            Step::ReviewRecords => "the review records",
-            Step::DeliveryRecords => "the delivery records",
-            Step::AuthTables => "auth tables",
-            Step::AccountService => "the account service",
-            Step::Sessions => "sessions",
-        }
-    }
-}
-
-/// Why the stores could not be made.
+/// Why the stores could not be made. **Typed, so that the server and the operator's commands both say it in their own words** (the engine's
+/// `Display` below is a plain English fallback: the words a person reads are the catalog's).
 #[derive(Debug)]
 pub enum OpenError {
-    /// The database file could not be opened (or its first schema could not be applied).
+    /// The database file could not be opened (or a statement of the open failed).
     Database(StoreError),
     /// The first start's rewrite of the database file has too little room: nothing was changed (IS-111).
     NoRoomToRewrite {
@@ -105,8 +75,31 @@ pub enum OpenError {
         found: u64,
         place: String,
     },
-    /// One of the schema steps failed; `message` is the failure's own text.
-    Step { step: Step, message: String },
+    /// **M-3:** the file is at a schema version above this program's (or the record names one it does not know). `applied_by` is the version of the
+    /// program that applied the greatest one (a string of letters, digits and `.` `-` `+`, at most 40 characters). Nothing was changed.
+    TooNew {
+        found: u64,
+        known: u64,
+        applied_by: String,
+    },
+    /// **M-5:** bringing the file up to date needs `needed` bytes of free room in `place` and `free` is there. Nothing was changed.
+    NoRoom {
+        needed: u64,
+        free: u64,
+        place: String,
+    },
+    /// **M-2:** another program holds the database's write lock and did not let go within the wait. Nothing was changed.
+    Busy,
+    /// **M-1:** the record of schema versions is not of the form this program writes (a table of another shape, a gap, a name it does not know for a
+    /// version it knows, a value that is not of the form). Never repaired, never printed. Nothing was changed.
+    Damaged,
+    /// A migration could not be completed: **the whole of it was rolled back** (the file is as it was). `detail` is the engine's own text, for a log;
+    /// the program's words are the `Display`'s.
+    MigrationFailed {
+        version: u64,
+        name: &'static str,
+        detail: String,
+    },
 }
 
 impl std::fmt::Display for OpenError {
@@ -126,23 +119,40 @@ impl std::fmt::Display for OpenError {
                     place: place.clone(),
                 }
             ),
-            OpenError::Step { message, .. } => write!(f, "{message}"),
+            OpenError::TooNew {
+                found,
+                known,
+                applied_by,
+            } => write!(
+                f,
+                "this database was made by planeter {applied_by} (schema version {found}); this planeter knows schema version {known}. Nothing was changed."
+            ),
+            OpenError::NoRoom {
+                needed,
+                free,
+                place,
+            } => write!(
+                f,
+                "bringing the database up to date needs {needed} bytes of free room in {place}; {free} bytes are free. Nothing was changed."
+            ),
+            OpenError::Busy => f.write_str(
+                "another program is bringing this database up to date. Try again in a moment. Nothing was changed.",
+            ),
+            OpenError::Damaged => f.write_str(
+                "the record of the database's schema versions is not of the form this planeter writes. Nothing was changed.",
+            ),
+            OpenError::MigrationFailed { version, name, .. } => write!(
+                f,
+                "the database could not be brought up to date (migration {version}, {name}). Nothing was changed."
+            ),
         }
     }
 }
 
 impl std::error::Error for OpenError {}
 
-fn step(step: Step) -> impl Fn(&dyn std::fmt::Display) -> OpenError {
-    move |e| OpenError::Step {
-        step,
-        message: e.to_string(),
-    }
-}
-
-/// One store that a caller opens **beyond the core** ([`Stores::open_core`]): opening it runs the schema step that the store's own constructor ran
-/// before [`Stores`] existed, and makes its tables. A caller names the parts it used, and no others are made (RFC 016 D1, the fix: the file is as it
-/// was in every configuration).
+/// One store that a caller builds **beyond the core** ([`Stores::open_core`]). **It makes no table** (the open has made the whole schema): a caller names
+/// the parts it uses, and no others are built (a store that was not built fails at once if it is called).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Leases,
@@ -162,24 +172,6 @@ pub enum Part {
     AccountEvents,
 }
 
-impl Part {
-    fn step(self) -> Step {
-        match self {
-            Part::Leases => Step::LeaseRecords,
-            Part::KeyRecords => Step::KeyRecords,
-            Part::Changes => Step::ChangeRecords,
-            Part::Stages => Step::StageRecords,
-            Part::Revisions => Step::RevisionCounters,
-            Part::Recoveries => Step::RecoveryRecords,
-            Part::Reviews => Step::ReviewRecords,
-            Part::Deliveries => Step::DeliveryRecords,
-            Part::Accounts | Part::Credentials | Part::AccountEvents => Step::AuthTables,
-            Part::AccountOps => Step::AccountService,
-            Part::Sessions => Step::Sessions,
-        }
-    }
-}
-
 /// What the server has configured of its transport; it decides which of the transport's records the server makes (as `main.rs` did: the
 /// revision counters with the export spool, and the change, recovery, review and delivery records of the proposals with the artifact store too).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,9 +185,10 @@ pub enum Transport {
 }
 
 impl Stores {
-    /// Open (creating if absent) the database file at `path` and make **every** store over it (tests, and anything that wants them all). **Does
-    /// not rewrite the file**: see [`open_accounts_observing`](Self::open_accounts_observing). The server and the operator's commands do not call this: they open
-    /// what they use ([`open_server`](Self::open_server), [`open_parts`](Self::open_parts)).
+    /// Open (creating if absent) the database file at `path`, **bring it to the schema version this program knows, or refuse**, and build **every**
+    /// store over it (tests, and anything that wants them all). **Does not rewrite the file**: see
+    /// [`open_accounts_observing`](Self::open_accounts_observing). The server and the operator's commands do not call this: they build what they
+    /// use ([`open_server`](Self::open_server), [`open_parts`](Self::open_parts)).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, OpenError> {
         let mut stores = Self::open_core(path)?;
         stores.fill_records(Transport::SpoolAndArtifacts)?;
@@ -203,19 +196,19 @@ impl Stores {
         Ok(stores)
     }
 
-    /// **The server's open, first part:** the stores of its records (the leases, the keys, the changes, the stages and, by what is configured,
-    /// the transport's: see [`Transport`]), in the order the server always made them. **The account stores are not opened here**: the server
-    /// opens them where it always did, after the start-up sweep of the creations ([`open_accounts_observing`](Self::open_accounts_observing)).
+    /// **The server's open, first part:** the file brought to the schema version (**the server is the program whose migration asks for the room of the
+    /// rewrite that follows it**, so that a short disk is refused before the old `sessions` table is dropped) and the stores of its records (the leases,
+    /// the keys, the changes, the stages and, by what is configured, the transport's: see [`Transport`]). **The account stores are not built here**: the
+    /// server builds them where it always did, after the start-up sweep of the creations ([`open_accounts_observing`](Self::open_accounts_observing)).
     pub fn open_server(path: impl AsRef<Path>, transport: Transport) -> Result<Self, OpenError> {
-        let mut stores = Self::open_core(path)?;
+        let mut stores = Self::core(SqliteDb::open_typed(path.as_ref(), true)?)?;
         stores.fill_records(transport)?;
         Ok(stores)
     }
 
-    /// **The server's open, second part:** the four account steps, the account store first and alone, **and the first start's rewrite of the
-    /// database file** (IS-111) done here, once, when it is due: the room is checked first (a short disk is [`OpenError::NoRoomToRewrite`],
-    /// nothing changed), and `observe` is told when the rewrite begins and ends. (The server's start-up sweep of the creations runs before this,
-    /// as it always did.)
+    /// **The server's open, second part:** the account stores, the account store first and alone, **and the first start's rewrite of the database
+    /// file** (IS-111) done here, once, when it is due: the room is checked first (a short disk is [`OpenError::NoRoomToRewrite`], nothing changed),
+    /// and `observe` is told when the rewrite begins and ends. (The server's start-up sweep of the creations runs before this, as it always did.)
     pub fn open_accounts_observing(
         &mut self,
         observe: &mut dyn FnMut(RewriteEvent),
@@ -233,7 +226,7 @@ impl Stores {
         Ok(stores)
     }
 
-    /// Open the database file and the stores named by `parts`, in that order, and **no others** (an operator command opens the stores it uses).
+    /// Open the database file and build the stores named by `parts`, in that order, and **no others** (an operator command builds the stores it uses).
     pub fn open_parts(path: impl AsRef<Path>, parts: &[Part]) -> Result<Self, OpenError> {
         let mut stores = Self::open_core(path)?;
         for part in parts {
@@ -242,15 +235,14 @@ impl Stores {
         Ok(stores)
     }
 
-    /// Open the database file (creating it if absent; its first schema, the repositories and the memberships, is applied) and **nothing else**.
-    /// A store that was not opened is over a private empty database: any call of it fails at once ("no such table"), and none can read or
-    /// write the real file. [`add`](Self::add) opens one more.
+    /// Open the database file (creating it if absent), **bring it to the schema version this program knows, or refuse**, and build **nothing
+    /// else**. A store that was not built is over a private empty database: any call of it fails at once ("no such table"), and none can read
+    /// or write the real file. [`add`](Self::add) builds one more.
     pub fn open_core(path: impl AsRef<Path>) -> Result<Self, OpenError> {
-        Self::core(SqliteDb::open(path).map_err(OpenError::Database)?)
+        Self::core(SqliteDb::open_typed(path.as_ref(), false)?)
     }
 
-    /// Open one more store, now (its schema step runs now). A caller whose steps depend on what it finds (`planeter operator key add`)
-    /// opens each at the place it always did.
+    /// Build one more store over the file, now. It makes no table (the open made them all).
     pub fn add(&mut self, part: Part) -> Result<(), OpenError> {
         self.add_with(part, None)
     }
@@ -274,16 +266,15 @@ impl Stores {
             credentials: Arc::new(SqliteCredentialStore::attach(unopened.clone())),
             account_events: Arc::new(SqliteAccountEventStore::over(unopened.clone())),
             account_ops: Arc::new(SqliteAccountOps::attach(unopened)),
-            accounts_migration: AccountsMigration::default(),
+            accounts_migration: db.accounts_migration(),
+            migrated: db.migrated(),
             session_store,
             db,
         })
     }
 
-    /// The records of a server with this `transport`, in the order `main.rs` made them (every step, and the number of times, as it ran them):
-    /// the lease records, the key records, the change records, the stage records, then with a spool the revision counters, and with an artifact
-    /// store too the change records **a second time** (the server built that store twice: for the key records and for the proposals) and the
-    /// recovery, review and delivery records. They are kept as they were: the schema-version release replaces them, not this one.
+    /// The records of a server with this `transport`: the lease records, the key records, the change records, the stage records, then with a spool
+    /// the revision counters, and with an artifact store too the recovery, review and delivery records.
     fn fill_records(&mut self, transport: Transport) -> Result<(), OpenError> {
         for part in [Part::Leases, Part::KeyRecords, Part::Changes, Part::Stages] {
             self.add(part)?;
@@ -292,21 +283,15 @@ impl Stores {
             self.add(Part::Revisions)?;
         }
         if transport == Transport::SpoolAndArtifacts {
-            for part in [
-                Part::Changes,
-                Part::Recoveries,
-                Part::Reviews,
-                Part::Deliveries,
-            ] {
+            for part in [Part::Recoveries, Part::Reviews, Part::Deliveries] {
                 self.add(part)?;
             }
         }
         Ok(())
     }
 
-    /// The account step **four times** (the account store, the credential store, the account operations and the session store each ran it).
-    /// The account store comes first and **alone**: it is the one that rewrites (and refuses a short disk), and the credential store, which
-    /// would drop the old table too, is not opened after a refusal.
+    /// The account stores, the account store first and alone: it is the one that rewrites (and refuses a short disk), and the credential store is
+    /// not built after a refusal.
     fn fill_accounts(
         &mut self,
         observe: Option<&mut dyn FnMut(RewriteEvent)>,
@@ -315,7 +300,6 @@ impl Stores {
         for part in [Part::Credentials, Part::AccountOps, Part::Sessions] {
             self.add(part)?;
         }
-        // Made without a step of its own: the account step above has applied the events schema (the server never had a store of its own for it).
         self.account_events = Arc::new(SqliteAccountEventStore::over(self.db.clone()));
         Ok(())
     }
@@ -326,7 +310,9 @@ impl Stores {
         observe: Option<&mut dyn FnMut(RewriteEvent)>,
     ) -> Result<(), OpenError> {
         let db = self.db.clone();
-        let failed = |e: &dyn std::fmt::Display| step(part.step())(e);
+        // None of these makes a table: a constructor's only failure is a store call that could not be made (kept as the engine's own text).
+        let failed =
+            |e: &dyn std::fmt::Display| OpenError::Database(StoreError::Backend(e.to_string()));
         match part {
             Part::Leases => {
                 self.leases = Arc::new(SqliteLeaseRecords::new(db).map_err(|e| failed(&e))?)
@@ -377,12 +363,11 @@ impl Stores {
                     Arc::new(SqliteCredentialStore::new(db).map_err(|e| failed(&e))?);
             }
             Part::AccountOps => {
-                // (The operator's commands say a backend failure of this step by the database's own words, without the error's prefix.)
+                // (The operator's commands say a backend failure by the database's own words, without the error's prefix.)
                 let ops = SqliteAccountOps::new(db).map_err(|e| match e {
-                    planeter_auth::AccountError::Backend(message) => OpenError::Step {
-                        step: Step::AccountService,
-                        message,
-                    },
+                    planeter_auth::AccountError::Backend(message) => {
+                        OpenError::Database(StoreError::Backend(message))
+                    }
                     e => failed(&e),
                 })?;
                 self.account_ops = Arc::new(ops);

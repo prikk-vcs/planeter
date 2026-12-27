@@ -8,12 +8,14 @@
 
 mod account_ops;
 mod auth;
+mod baseline;
 mod change;
 mod delivery;
 mod events;
 mod ints;
 mod key_events;
 mod lease;
+mod migrate;
 mod recovery;
 mod review;
 mod revision;
@@ -27,11 +29,14 @@ pub use account_ops::SqliteAccountOps;
 pub use auth::{
     AccountsMigration, RewriteEvent, SqliteAccountStore, SqliteCredentialStore, SqliteSessionStore,
 };
+#[cfg(feature = "test-support")]
+pub use baseline::set_migration_failpoint;
 pub use change::SqliteChangeStore;
 pub use delivery::SqliteDeliveryStore;
 pub use events::SqliteAccountEventStore;
 pub use key_events::SqliteKeyEventStore;
 pub use lease::SqliteLeaseRecords;
+pub use migrate::Migrated;
 pub use recovery::SqliteRecoveries;
 pub use review::SqliteReviewStore;
 pub use revision::SqliteRevisions;
@@ -41,4 +46,4 @@ pub use sqlite::{SqliteDb, SqliteMembershipStore, SqliteRepositoryStore};
 pub use stage::SqliteStageStore;
 #[cfg(feature = "test-support")]
 pub use stores::{AccountSetup, EventSetup, SessionSetup};
-pub use stores::{OpenError, Part, Step, Stores, Transport};
+pub use stores::{OpenError, Part, Stores, Transport};

@@ -119,9 +119,8 @@ fn decode(row: Row) -> Result<StageRecord> {
 }
 
 impl SqliteStageStore {
-    /// Open the store on `db`, creating its table.
+    /// Open the store on `db` (the open made the table).
     pub fn new(db: SqliteDb) -> Result<Self> {
-        db.apply_schema(STAGE_SCHEMA)?;
         Ok(Self { db })
     }
 

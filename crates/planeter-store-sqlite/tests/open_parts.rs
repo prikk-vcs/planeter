@@ -1,10 +1,9 @@
-//! **The file is as it was in every configuration** (RFC 016 D1, the fix): a caller of [`Stores`] makes the tables it made before `Stores`
-//! existed, and no others. `Stores::open` and `open_in_memory` make them all (tests); the server makes what its configuration needs
-//! (`open_server`, then `open_accounts_observing`); an operator command names the parts it uses (`open_parts`, or `open_core` and `add`).
-//! A store that was not opened fails at once on any call and cannot reach the real file.
+//! **One open** (RFC 016 Amendment 2, §3): every way of opening the database file brings it to the schema version this program knows, so **every
+//! caller of [`Stores`] gets the same tables whichever stores it names**; a [`Part`] names only which stores are *built*. A store that was not built
+//! fails at once on any call and cannot reach the real file. (Before 0.15.0 each caller made only the tables of the stores it used: these tests held
+//! that; the one open replaced it, and the three tests that held it say the new thing.)
 //!
-//! (The comparison against the released binary and the build of `fed27d3`, per configuration, is `d-fix-configurations.py` of the review
-//! request: these tests keep the shape of it from being lost.)
+//! (The schema every one of them lands on is held against the corpus by `corpus.rs`.)
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -34,7 +33,7 @@ fn has(set: &BTreeSet<String>, name: &str) -> bool {
 }
 
 #[test]
-fn the_core_is_the_database_and_nothing_else() {
+fn the_core_has_the_whole_schema_and_builds_no_store_but_the_repositories() {
     let core = tables(&Stores::open_core(file("core")).unwrap());
     let db = SqliteDb::open(file("db")).unwrap();
     let conn = db.lock().unwrap();
@@ -45,47 +44,56 @@ fn the_core_is_the_database_and_nothing_else() {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    assert_eq!(core, plain, "the core makes what `SqliteDb::open` makes");
-    assert!(has(&core, "repositories") && !has(&core, "changes") && !has(&core, "accounts"));
+    assert_eq!(core, plain, "the core is what `SqliteDb::open` makes");
+    for name in ["repositories", "changes", "accounts", "schema_migrations"] {
+        assert!(has(&core, name), "the one open makes {name}");
+    }
 }
 
 #[test]
-fn a_server_makes_the_records_its_transport_needs_and_the_accounts_where_it_always_did() {
+fn a_server_gets_the_whole_schema_whatever_its_transport_and_builds_the_stores_its_transport_needs()
+{
     let mut observed = |_event| {};
     let off = Stores::open_server(file("off"), Transport::Off).unwrap();
     let spool = Stores::open_server(file("spool"), Transport::Spool).unwrap();
     let full = Stores::open_server(file("full"), Transport::SpoolAndArtifacts).unwrap();
     let (off_t, spool_t, full_t) = (tables(&off), tables(&spool), tables(&full));
-
-    // No spool: the lease, key, change and stage records (and the repositories); no revision counters, no recoveries, reviews or deliveries.
-    for name in ["repositories", "changes", "repo_key_events"] {
-        assert!(has(&off_t, name), "{name}");
-    }
-    for name in ["repo_revisions", "recoveries", "comments", "deliveries"] {
-        assert!(!has(&off_t, name), "no spool: no {name}");
-    }
-    // A spool and no artifact store: the revision counters, and nothing of the proposals'.
-    assert!(has(&spool_t, "repo_revisions"));
-    for name in ["recoveries", "comments", "deliveries"] {
-        assert!(!has(&spool_t, name), "a spool alone: no {name}");
-    }
-    // Both: the proposals' records too.
-    for name in ["repo_revisions", "recoveries", "comments", "deliveries"] {
+    assert_eq!(off_t, spool_t, "the transport changes no table");
+    assert_eq!(spool_t, full_t, "the transport changes no table");
+    for name in [
+        "repo_revisions",
+        "recoveries",
+        "comments",
+        "deliveries",
+        "accounts",
+        "tokens",
+        "login_sessions",
+    ] {
         assert!(has(&full_t, name), "{name}");
     }
-    // **None of the three has an account table yet**: the server opens them after the start-up sweep of the creations.
-    for t in [&off_t, &spool_t, &full_t] {
-        assert!(!has(t, "accounts") && !has(t, "tokens") && !has(t, "login_sessions"));
-    }
+
+    // The transport decides which stores are built: no spool, no revision counters; a spool, no proposals' stores.
+    let repo = RepoId::new("r1");
+    assert!(
+        off.revisions.bump(&repo).is_err(),
+        "no spool: no revision store"
+    );
+    assert!(
+        spool.revisions.bump(&repo).is_ok(),
+        "a spool: the revision store"
+    );
+    assert!(
+        spool.deliveries.in_flight(&repo).is_err(),
+        "a spool alone: no delivery store"
+    );
+    assert!(
+        full.deliveries.in_flight(&repo).is_ok(),
+        "both: the delivery store"
+    );
 
     let mut off = off;
     off.open_accounts_observing(&mut observed).unwrap();
-    let t = tables(&off);
-    assert!(has(&t, "accounts") && has(&t, "tokens") && has(&t, "login_sessions"));
-    assert!(
-        !has(&t, "repo_revisions"),
-        "the accounts' step adds no transport record"
-    );
+    assert_eq!(tables(&off), full_t, "the account stores make no table");
 }
 
 #[test]
@@ -100,40 +108,42 @@ fn the_server_with_everything_and_open_make_the_same_tables() {
 }
 
 #[test]
-fn an_operator_command_makes_only_the_tables_of_the_stores_it_names() {
-    // `account …`: the account operations and the events; `token …`: and the credentials. Neither makes a record of a repository's changes.
-    let account = tables(
-        &Stores::open_parts(file("account"), &[Part::AccountOps, Part::AccountEvents]).unwrap(),
+fn an_operator_command_gets_the_whole_schema_and_builds_only_the_stores_it_names() {
+    // `account …`: the account operations and the events; `token …`: and the credentials. Neither builds a store of a repository's changes, and
+    // **both leave the same file as the server's open**.
+    let all = tables(&Stores::open(file("everything")).unwrap());
+    let account =
+        Stores::open_parts(file("account"), &[Part::AccountOps, Part::AccountEvents]).unwrap();
+    let token = Stores::open_parts(
+        file("token"),
+        &[Part::AccountOps, Part::Credentials, Part::AccountEvents],
+    )
+    .unwrap();
+    assert_eq!(tables(&account), all);
+    assert_eq!(tables(&token), all);
+    let repo = RepoId::new("r1");
+    assert!(
+        account.changes.repo_flags(&repo).is_err(),
+        "no change store was built"
     );
-    let token = tables(
-        &Stores::open_parts(
-            file("token"),
-            &[Part::AccountOps, Part::Credentials, Part::AccountEvents],
-        )
-        .unwrap(),
+    assert!(
+        account.account_ops.all_handles().is_ok(),
+        "the account operations were"
     );
-    for t in [&account, &token] {
-        assert!(has(t, "accounts") && has(t, "account_events"));
-        for name in ["changes", "repo_revisions", "deliveries", "repo_key_events"] {
-            assert!(!has(t, name), "an account or token command makes no {name}");
-        }
-    }
 
-    // `key add`: each store at its place; a command that stops before it has made none of them.
+    // `key add`: each store built at its place; the file is whole from the first.
     let mut key = Stores::open_core(file("key")).unwrap();
-    let core = tables(&key);
-    assert!(!has(&core, "changes") && !has(&core, "accounts"));
+    assert_eq!(tables(&key), all);
+    assert!(key.changes.repo_flags(&repo).is_err());
     key.add(Part::Changes).unwrap();
     key.add(Part::Deliveries).unwrap();
     key.add(Part::Leases).unwrap();
-    let before_keys = tables(&key);
-    assert!(has(&before_keys, "changes") && has(&before_keys, "deliveries"));
-    assert!(!has(&before_keys, "repo_key_events") && !has(&before_keys, "repo_revisions"));
+    assert!(key.changes.repo_flags(&repo).is_ok() && key.deliveries.in_flight(&repo).is_ok());
+    assert!(key.key_events.has_any(&repo).is_err() && key.revisions.bump(&repo).is_err());
     key.add(Part::KeyRecords).unwrap();
     key.add(Part::Revisions).unwrap();
-    let after = tables(&key);
-    assert!(has(&after, "repo_key_events") && has(&after, "repo_revisions"));
-    assert!(!has(&after, "accounts") && !has(&after, "recoveries"));
+    assert!(key.key_events.has_any(&repo).is_ok() && key.revisions.bump(&repo).is_ok());
+    assert_eq!(tables(&key), all, "building stores makes no table");
 }
 
 #[test]
@@ -157,7 +167,7 @@ fn a_store_that_was_not_opened_fails_at_once_and_never_reaches_the_file() {
             .is_err(),
         "accounts"
     );
-    // ... and none of the calls made a table in the real file.
+    // ... and none of the calls changed the real file's tables.
     assert_eq!(
         tables(&core),
         tables(&Stores::open_core(file("again")).unwrap())

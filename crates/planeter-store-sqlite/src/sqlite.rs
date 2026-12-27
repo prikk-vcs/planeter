@@ -1,11 +1,10 @@
 //! The SQLite backend (RFC 001 IQ-4; M1 pre-tag item 2): [`SqliteDb`] — one bundled-SQLite connection
-//! behind a mutex, with idempotent schema application — and the [`SqliteRepositoryStore`] /
+//! behind a mutex, opened at the schema version this program knows (RFC 016 Amendment 2) — and the [`SqliteRepositoryStore`] /
 //! [`SqliteMembershipStore`] implementations over it. Caller-invisible: they implement the traits of
 //! `planeter-store`.
 //!
-//! Layering: this crate owns the connection and its own tables; `planeter-auth` applies its own tables
-//! to the same [`SqliteDb`] via [`SqliteDb::apply_schema`] (idempotent `CREATE TABLE IF NOT EXISTS`),
-//! so the lower store never learns the upper crate's schema.
+//! Layering: this crate owns the connection and every table. **The open is the one place the schema is made** (`migrate`, `baseline`): the
+//! stores apply none.
 //!
 //! Concurrency: a single process serializes access through the mutex (SQLite is not a multi-writer
 //! database); WAL mode lets readers proceed during a write. A `busy_timeout` covers the rare lock wait.
@@ -15,8 +14,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::auth::AccountsMigration;
+use crate::baseline;
 use crate::ints::{from_db, to_db};
 use crate::key_events::insert as insert_key_event;
+use crate::migrate::{self, Migrated, Opened};
+use crate::stores::OpenError;
 use planeter_store::store::Result;
 use planeter_store::{
     KeyEvent, MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
@@ -29,14 +32,80 @@ pub struct SqliteDb {
     conn: Arc<Mutex<Connection>>,
     /// The database file, when there is one (an in-memory database has none).
     path: Option<PathBuf>,
+    /// What the open found and did (the migration that brought the file up to date, if there was one; the state of the account handles).
+    opened: Arc<Opened>,
 }
 
+/// How long a program waits for another's write lock before it says so ([`OpenError::Busy`]): the connection's busy timeout.
+const BUSY_TIMEOUT_MS: u64 = 5000;
+
 impl SqliteDb {
-    /// Open (creating if absent) the database file at `path`, set WAL + busy timeout, and apply this
-    /// crate's schema.
+    /// Open (creating if absent) the database file at `path`, set WAL + busy timeout, and **bring the file to the schema version this program
+    /// knows, or refuse** (RFC 016 Amendment 2: the stores apply no schema; this is the one open). A refusal is the error's own words; the
+    /// typed form is [`Stores`](crate::Stores)'s [`OpenError`].
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let conn = Connection::open(path.as_ref()).map_err(backend)?;
-        Self::init(conn, Some(path.as_ref().to_path_buf()))
+        Self::open_typed(path.as_ref(), false).map_err(|e| match e {
+            OpenError::Database(e) => e,
+            e => StoreError::Backend(e.to_string()),
+        })
+    }
+
+    /// The typed open: `for_server` is the server's own (the only program that rewrites the file after a migration, so the only one whose
+    /// migration asks for the rewrite's room too).
+    pub(crate) fn open_typed(
+        path: &Path,
+        for_server: bool,
+    ) -> std::result::Result<Self, OpenError> {
+        Self::open_with(
+            path,
+            for_server,
+            BUSY_TIMEOUT_MS,
+            &migrate::free_space,
+            baseline::REGISTRY,
+        )
+    }
+
+    /// **Tests only:** the open with the busy timeout in milliseconds, the answer to "how much room is free in this directory" and whether the caller
+    /// is the server, chosen by the test; and the typed refusal.
+    #[cfg(feature = "test-support")]
+    pub fn open_probing(
+        path: impl AsRef<Path>,
+        for_server: bool,
+        busy_ms: u64,
+        free: &dyn Fn(&Path) -> Option<u64>,
+    ) -> std::result::Result<Self, OpenError> {
+        Self::open_with(path.as_ref(), for_server, busy_ms, free, baseline::REGISTRY)
+    }
+
+    pub(crate) fn open_with(
+        path: &Path,
+        for_server: bool,
+        busy_ms: u64,
+        free: migrate::FreeSpace<'_>,
+        registry: &[migrate::Migration],
+    ) -> std::result::Result<Self, OpenError> {
+        let conn = Connection::open(path).map_err(open_error)?;
+        Self::init(
+            conn,
+            Some(path.to_path_buf()),
+            for_server,
+            busy_ms,
+            free,
+            registry,
+        )
+    }
+
+    /// **Tests only (unit):** an in-memory database made from a connection the test has already put old tables in: the one open runs over it.
+    #[cfg(test)]
+    pub(crate) fn open_over(conn: Connection) -> std::result::Result<Self, OpenError> {
+        Self::init(
+            conn,
+            None,
+            false,
+            BUSY_TIMEOUT_MS,
+            &migrate::free_space,
+            baseline::REGISTRY,
+        )
     }
 
     /// The database file, or `None` for an in-memory database.
@@ -44,77 +113,81 @@ impl SqliteDb {
         self.path.as_deref()
     }
 
+    /// What the account step of the open found and did (counts only; see [`AccountsMigration`]).
+    pub(crate) fn accounts_migration(&self) -> AccountsMigration {
+        self.opened.accounts
+    }
+
+    /// The migration this open ran, when it brought a file that had tables up to date.
+    pub fn migrated(&self) -> Option<Migrated> {
+        self.opened.migrated
+    }
+
     /// An in-memory database (tests/dev). State lives only as long as this handle.
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(backend)?;
-        Self::init(conn, None)
+        Self::init(
+            conn,
+            None,
+            false,
+            BUSY_TIMEOUT_MS,
+            &migrate::free_space,
+            baseline::REGISTRY,
+        )
+        .map_err(|e| match e {
+            OpenError::Database(e) => e,
+            e => StoreError::Backend(e.to_string()),
+        })
     }
 
-    /// A private in-memory database with **no table at all** (not even this crate's first schema, so that it adds no schema step of its own):
+    /// A private in-memory database with **no table at all** (not even the schema version record, so that it adds no schema step of its own):
     /// the one that the stores a caller did not open are over ([`crate::Stores::open_core`]), so that every call of them fails at once.
     pub(crate) fn open_empty() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(backend)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             path: None,
+            opened: Arc::new(Opened::default()),
         })
     }
 
-    fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self> {
-        conn.execute_batch(
-            "PRAGMA journal_mode = WAL;\n\
-             PRAGMA foreign_keys = ON;\n\
-             PRAGMA busy_timeout = 5000;",
-        )
-        .map_err(backend)?;
-        let db = Self {
+    fn init(
+        conn: Connection,
+        path: Option<PathBuf>,
+        for_server: bool,
+        busy_ms: u64,
+        free: migrate::FreeSpace<'_>,
+        registry: &[migrate::Migration],
+    ) -> std::result::Result<Self, OpenError> {
+        // The wait comes first, so that no later statement of the open fails at once on another program's lock.
+        conn.execute_batch(&format!(
+            "PRAGMA busy_timeout = {busy_ms};\n\
+             PRAGMA journal_mode = WAL;\n\
+             PRAGMA foreign_keys = ON;"
+        ))
+        .map_err(open_error)?;
+        let mut opened = migrate::bring_up(
+            &conn,
+            &migrate::Settings {
+                path: path.as_deref(),
+                registry,
+                free,
+                for_server,
+            },
+        )?;
+        // The state of the handles, **read** (never written) at every open: the start-up line and `operator account list --check` report it.
+        if registry
+            .first()
+            .is_some_and(|m| m.name == baseline::BASELINE.name)
+        {
+            opened.accounts.colliding_accounts = crate::auth::colliding_accounts(&conn)
+                .map_err(|e| OpenError::Database(StoreError::Backend(e.to_string())))?;
+        }
+        Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             path,
-        };
-        db.apply_schema(STORE_SCHEMA)?;
-        // A database made before a column existed gets it now (idempotent: nothing happens when it is there).
-        db.ensure_column(
-            "repositories",
-            "proposals",
-            "TEXT NOT NULL DEFAULT 'members'",
-        )?;
-        // RFC 004 part 7: a repository is `creating` until its last creation step marks it `ready`. Every row that
-        // existed before is `ready` (the column's default), and a second start changes nothing.
-        db.ensure_column(
-            "repositories",
-            "state",
-            "TEXT NOT NULL DEFAULT 'ready' CHECK (state IN ('creating', 'ready'))",
-        )?;
-        Ok(db)
-    }
-
-    /// Add `column` to `table` if it is not there (`ALTER TABLE … ADD COLUMN`), so a schema change reaches an
-    /// existing database exactly once and a second call changes nothing. `declaration` is the column's type and
-    /// constraints, trusted code (never user input).
-    pub(crate) fn ensure_column(&self, table: &str, column: &str, declaration: &str) -> Result<()> {
-        let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(&format!("PRAGMA table_info({table})"))
-            .map_err(backend)?;
-        let present = stmt
-            .query_map([], |row| row.get::<_, String>(1))
-            .map_err(backend)?
-            .filter_map(std::result::Result::ok)
-            .any(|name| name == column);
-        drop(stmt);
-        if !present {
-            conn.execute_batch(&format!(
-                "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
-            ))
-            .map_err(backend)?;
-        }
-        Ok(())
-    }
-
-    /// Apply an idempotent schema batch (`CREATE TABLE IF NOT EXISTS …`): every store of this crate applies
-    /// its own tables to the shared database with it.
-    pub(crate) fn apply_schema(&self, sql: &str) -> Result<()> {
-        self.lock()?.execute_batch(sql).map_err(backend)
+            opened: Arc::new(opened),
+        })
     }
 
     /// Lock the connection. **Crate-private**; with the `test-support` feature (enabled by this crate's own tests and by the tests of other
@@ -166,7 +239,17 @@ pub fn backend(e: rusqlite::Error) -> StoreError {
     StoreError::Backend(e.to_string())
 }
 
-const STORE_SCHEMA: &str = "
+/// An error of the first calls of an open: another program's lock is `Busy` (the waiter that gave up), anything else is the database's own.
+fn open_error(e: rusqlite::Error) -> OpenError {
+    match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            OpenError::Busy
+        }
+        _ => OpenError::Database(backend(e)),
+    }
+}
+
+pub(crate) const STORE_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS repositories (
     repo_id              TEXT PRIMARY KEY,
     owner_kind           TEXT NOT NULL,      -- 'user' | 'org'
