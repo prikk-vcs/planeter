@@ -2780,6 +2780,22 @@ pub const CATALOG: &[Entry] = &[
         "The first start of this version rewrites the database file once, and that needs {needed} of free room in {place}; {found} is free. Free some room and start again. Nothing was changed.",
     ),
     msg(
+        "provider.line.schema_migrated",
+        "The database was brought up to date, to schema version {to}, in {seconds} s.",
+    ),
+    msg(
+        "provider.line.schema_too_new",
+        "This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before. Nothing was changed.",
+    ),
+    msg(
+        "provider.line.schema_no_room",
+        "Bringing the database up to date needs {needed} of free room in {place}; {found} is free. Free some room and try again. Nothing was changed.",
+    ),
+    msg(
+        "provider.line.schema_busy",
+        "Another program is bringing this database up to date. Try again in a moment. Nothing was changed.",
+    ),
+    msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS must be on or off, and it is {value}. Set it to on or off, or remove it.",
     ),

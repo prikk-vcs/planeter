@@ -384,7 +384,10 @@ fn open(t: &T) -> Result<Ctx<'_>, i32> {
         ));
     }
     let stores = Stores::open_parts(&paths.db_path, &[Part::AccountOps, Part::AccountEvents])
-        .map_err(|e| backend(t, &e.to_string()))?;
+        .map_err(|e| {
+            crate::operator::schema_refused(t, &e).unwrap_or_else(|| backend(t, &e.to_string()))
+        })?;
+    crate::operator::say_migrated(t, &stores);
     let service = AccountService::new(
         stores.account_ops.clone(),
         Arc::new(Argon2idHasher),

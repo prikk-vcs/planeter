@@ -139,11 +139,11 @@ impl std::fmt::Display for OpenError {
                 "another program is bringing this database up to date. Try again in a moment. Nothing was changed.",
             ),
             OpenError::Damaged => f.write_str(
-                "the record of the database's schema versions is not of the form this planeter writes. Nothing was changed.",
+                "the database's record of its schema versions (the table schema_migrations) is damaged or was changed by hand, so this planeter cannot tell which schema version the database is at. Nothing was changed.",
             ),
             OpenError::MigrationFailed { version, name, .. } => write!(
                 f,
-                "the database could not be brought up to date (migration {version}, {name}). Nothing was changed."
+                "bringing the database up to date failed at migration {version} ({name}), and all of that migration was undone. Nothing was changed."
             ),
         }
     }

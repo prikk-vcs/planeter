@@ -118,8 +118,16 @@ impl SqliteDb {
         self.opened.accounts
     }
 
-    /// The migration this open ran, when it brought a file that had tables up to date.
+    /// The migration this open ran, when it brought a file that had tables up to date. (Public **only** with the `test-support` feature, for the race
+    /// test; the crate's own callers read it through [`Stores`](crate::Stores).)
+    #[cfg(feature = "test-support")]
     pub fn migrated(&self) -> Option<Migrated> {
+        self.opened.migrated
+    }
+
+    /// The migration this open ran, when it brought a file that had tables up to date.
+    #[cfg(not(feature = "test-support"))]
+    pub(crate) fn migrated(&self) -> Option<Migrated> {
         self.opened.migrated
     }
 

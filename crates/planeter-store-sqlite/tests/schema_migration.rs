@@ -489,40 +489,81 @@ fn recent_is_newest_first_and_never_more_than_200() {
     assert_eq!(store.recent("nobody", 10).unwrap().len(), 0);
 }
 
+/// IS-125 e: the files of the crate's `src/` that **can hold the SQL of a write of the events table**, by name. Since 0.15.0 the SQL of the schema is in
+/// `baseline.rs` (the table's `CREATE`, through `EVENTS_SCHEMA`, and the runner `migrate.rs` that runs it); the writes are `events.rs` (the store's own
+/// `INSERT`s) and the callers that name the table or its schema constant: `account_ops.rs`, `auth.rs`, and `stores.rs` (where the stores are built).
+/// The scan reads **every** file of `src/` (so a new file is scanned without being named), **and** fails if one of these named files is missing, **and**
+/// fails if a file that mentions `account_events` is not in this list: the list is then to be read again.
+const FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE: [&str; 6] = [
+    "events.rs",
+    "baseline.rs",
+    "migrate.rs",
+    "account_ops.rs",
+    "auth.rs",
+    "stores.rs",
+];
+
 #[test]
 fn no_code_deletes_or_rewrites_an_event() {
-    // The store has no delete and no update, and nothing in the crate's source says DELETE or UPDATE of the table.
+    // The store has no delete and no update, and nothing in the crate's source says DELETE or UPDATE of the table: not on one line, and not in a
+    // statement broken over lines (the text of each file is read without its comment lines and with its white space made single spaces).
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let forbidden = [
+        "delete from account_events",
+        "update account_events",
+        "drop table account_events",
+    ];
     let mut seen: Vec<String> = Vec::new();
+    let mut mention: Vec<String> = Vec::new();
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "rs") {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let text = std::fs::read_to_string(&path).unwrap();
-            for (n, line) in text.lines().enumerate() {
-                let l = line.to_ascii_lowercase();
-                if l.trim_start().starts_with("//") {
-                    continue;
+            let code: Vec<String> = text
+                .lines()
+                .map(str::to_ascii_lowercase)
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect();
+            for (n, l) in code.iter().enumerate() {
+                for f in forbidden {
+                    assert!(!l.contains(f), "{}:{}: {l}", path.display(), n + 1);
                 }
-                assert!(
-                    !(l.contains("delete from account_events")
-                        || l.contains("update account_events")
-                        || l.contains("drop table account_events")),
-                    "{}:{}: {line}",
-                    path.display(),
-                    n + 1
-                );
             }
-            seen.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            // The statement broken over lines (a Rust string continued with `\`, or a batch of lines): the white space is made single spaces.
+            let flat = code
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("\\ ", "");
+            for f in forbidden {
+                assert!(!flat.contains(f), "{name}: {f} (over lines)");
+            }
+            if flat.contains("account_events") {
+                mention.push(name.clone());
+            }
+            seen.push(name);
         }
     }
-    // The files that write the account tables and the event table were read (a count alone would pass if three other files went missing),
-    // and the scan read a floor's worth of the crate's sources (it has fifteen at the time of writing).
-    for needed in ["account_ops.rs", "events.rs", "auth.rs"] {
+    // The files that can hold a write were read (a count alone would pass if three other files went missing).
+    for needed in FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE {
         assert!(
             seen.iter().any(|f| f == needed),
             "the scan did not read {needed}: {seen:?}"
         );
     }
+    // A file that names the table and is not in the list is a file nobody has read for this: add it to the list after reading it.
+    for f in &mention {
+        assert!(
+            FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE.contains(&f.as_str()),
+            "{f} names `account_events` and is not in FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE: {mention:?}"
+        );
+    }
+    assert!(
+        mention.iter().any(|f| f == "events.rs"),
+        "the store's own file names its table: {mention:?}"
+    );
     assert!(
         seen.len() >= 10,
         "the scan read the crate's sources: {seen:?}"

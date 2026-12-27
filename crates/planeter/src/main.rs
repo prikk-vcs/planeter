@@ -39,34 +39,23 @@ fn exit_releasing_lock(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// Say why the stores could not be opened, in one line, and exit 1 (the words the server has always used for each; **0.15.0 package C: the
-/// refusals of the schema version are said by the engine's own plain English here, and package D replaces them with the catalog's four sentences**).
+/// Say why the stores could not be opened, in one line, and exit 1 (the words the server has always used for each; the refusals of the schema
+/// version are the catalog's: too new, no room, busy; a damaged record and a failed migration use the generic line with the engine's own words).
 fn open_failed(db_path: &str, e: &OpenError, t: &planeter_web::catalog::T) -> ! {
-    match e {
-        OpenError::Database(e) => eprintln!("planeter: cannot open database {db_path}: {e}"),
-        OpenError::NoRoomToRewrite {
-            needed,
-            found,
-            place,
-        } => eprintln!(
+    if let Some(sentence) = provider_env::schema_refusal(e, t) {
+        eprintln!("planeter: {sentence}");
+    } else if let OpenError::NoRoomToRewrite {
+        needed,
+        found,
+        place,
+    } = e
+    {
+        eprintln!(
             "planeter: {}",
             provider_env::no_room_sentence(*needed, *found, place, t)
-        ),
-        // D: the catalog's `no_room`, `too_new`, `busy` (and the generic refusal for the other two) replace these.
-        OpenError::NoRoom {
-            needed,
-            free,
-            place,
-        } => eprintln!(
-            "planeter: {}",
-            provider_env::no_room_sentence(*needed, *free, place, t)
-        ),
-        e @ (OpenError::TooNew { .. }
-        | OpenError::Busy
-        | OpenError::Damaged
-        | OpenError::MigrationFailed { .. }) => {
-            eprintln!("planeter: cannot open database {db_path}: {e}");
-        }
+        );
+    } else {
+        eprintln!("planeter: cannot open database {db_path}: {e}");
     }
     exit_releasing_lock(1)
 }
@@ -297,6 +286,14 @@ async fn main() {
         Ok(stores) => stores,
         Err(e) => open_failed(&db_path, &e, &provider_t),
     };
+    // RFC 016 Amendment 2 §6: a file brought up to date by this start says so, once, before anything else is said of it (nothing for a fresh file or
+    // a current one).
+    if let Some(m) = &stores.migrated {
+        eprintln!(
+            "planeter: {}",
+            provider_env::schema_migrated_line(m, &provider_t)
+        );
+    }
     let repo_store: Arc<dyn RepositoryStore> = stores.repositories.clone();
 
     // The repository lease (RFC 004 D-7). Nothing takes a lease yet (the transport routes come later); what a

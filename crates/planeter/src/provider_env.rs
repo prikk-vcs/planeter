@@ -183,6 +183,48 @@ pub fn no_room_sentence(needed: u64, found: u64, place: &str, t: &T) -> String {
         .text()
 }
 
+/// The sentence that says the database was brought up to date by this open (RFC 016 Amendment 2 §6): the schema version it is at and the seconds it
+/// took. Said once, by the server and by every operator command, **only** when the open ran a migration on a file that had tables.
+pub fn schema_migrated_line(m: &planeter_store_sqlite::Migrated, t: &T) -> String {
+    t.msg(Key::ProviderLineSchemaMigrated)
+        .with("to", m.to)
+        .with("seconds", m.seconds)
+        .text()
+}
+
+/// The catalog's sentence for the three refusals of the schema version that have one: the file is **too new** for this program (the engine has
+/// validated `applied_by`, so it is printed as it is), **no room** to bring it up to date, or **another program is doing it** (RFC 016 Amendment 2 §6).
+/// `None` for every other [`OpenError`]: those use the generic "cannot open the database" line with the engine's own `Display`.
+pub fn schema_refusal(e: &planeter_store_sqlite::OpenError, t: &T) -> Option<String> {
+    use planeter_store_sqlite::OpenError;
+    match e {
+        OpenError::TooNew {
+            found,
+            known,
+            applied_by,
+        } => Some(
+            t.msg(Key::ProviderLineSchemaTooNew)
+                .with("program", applied_by)
+                .with("found", *found)
+                .with("known", *known)
+                .text(),
+        ),
+        OpenError::NoRoom {
+            needed,
+            free,
+            place,
+        } => Some(
+            t.msg(Key::ProviderLineSchemaNoRoom)
+                .with("needed", room(*needed, true))
+                .with("found", room(*free, false))
+                .with("place", place)
+                .text(),
+        ),
+        OpenError::Busy => Some(t.msg(Key::ProviderLineSchemaBusy).text()),
+        _ => None,
+    }
+}
+
 /// Whether `PLANETER_LOCAL_PASSWORDS` says `off`: what the account commands read, to say that a password they set cannot be used to sign in
 /// on this server. (The server judges the whole setting at start-up and refuses a wrong one; a command only asks whether it is `off`.)
 pub fn passwords_are_off(env: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -230,6 +272,93 @@ mod tests {
 
     fn ja() -> T {
         T::new(Lang::from_tag("ja").unwrap())
+    }
+
+    // RFC 016 Amendment 2 §6: the four sentences of the schema version, one test per key, English (the words the Amendment fixes) and Japanese.
+
+    fn migrated() -> planeter_store_sqlite::Migrated {
+        planeter_store_sqlite::Migrated { to: 1, seconds: 7 }
+    }
+
+    #[test]
+    fn schema_migrated_says_the_version_and_the_seconds_in_both_languages() {
+        assert_eq!(
+            schema_migrated_line(&migrated(), &en()),
+            "The database was brought up to date, to schema version 1, in 7 s."
+        );
+        assert_eq!(
+            schema_migrated_line(&migrated(), &ja()),
+            "データベースを最新の状態にしました。スキーマのバージョンは 1 で、7 秒かかりました。"
+        );
+    }
+
+    #[test]
+    fn schema_too_new_names_the_program_the_found_and_the_known_version_in_both_languages() {
+        let e = planeter_store_sqlite::OpenError::TooNew {
+            found: 2,
+            known: 1,
+            applied_by: "0.16.0".to_owned(),
+        };
+        assert_eq!(
+            schema_refusal(&e, &en()).unwrap(),
+            "This database was made by planeter 0.16.0 (schema version 2); this planeter knows schema version 1. Use planeter 0.16.0 or a later one, or restore a backup taken before. Nothing was changed."
+        );
+        let ja = schema_refusal(&e, &ja()).unwrap();
+        for part in [
+            "planeter 0.16.0",
+            "バージョン 2",
+            "バージョン 1",
+            "何も変えていません。",
+        ] {
+            assert!(ja.contains(part), "{part}: {ja}");
+        }
+    }
+
+    #[test]
+    fn schema_no_room_says_what_is_needed_what_is_free_and_where_in_both_languages() {
+        let e = planeter_store_sqlite::OpenError::NoRoom {
+            needed: 3 * (1 << 20) + 1,
+            free: 2 * (1 << 20) + 5,
+            place: "/srv/planeter".to_owned(),
+        };
+        // needed is said rounded up, free rounded down (never more room than there is)
+        assert_eq!(
+            schema_refusal(&e, &en()).unwrap(),
+            "Bringing the database up to date needs 4 MiB of free room in /srv/planeter; 2 MiB is free. Free some room and try again. Nothing was changed."
+        );
+        let ja = schema_refusal(&e, &ja()).unwrap();
+        for part in [
+            "/srv/planeter",
+            "4 MiB",
+            "2 MiB",
+            "空き容量",
+            "何も変えていません。",
+        ] {
+            assert!(ja.contains(part), "{part}: {ja}");
+        }
+    }
+
+    #[test]
+    fn schema_busy_says_to_try_again_in_both_languages_and_the_other_refusals_have_no_catalog_sentence()
+     {
+        let e = planeter_store_sqlite::OpenError::Busy;
+        assert_eq!(
+            schema_refusal(&e, &en()).unwrap(),
+            "Another program is bringing this database up to date. Try again in a moment. Nothing was changed."
+        );
+        let ja = schema_refusal(&e, &ja()).unwrap();
+        assert!(
+            ja.contains("別のプログラム") && ja.contains("何も変えていません。"),
+            "{ja}"
+        );
+        // No fifth message: a damaged record and a failed migration use the generic line with the engine's own words.
+        assert!(schema_refusal(&planeter_store_sqlite::OpenError::Damaged, &en()).is_none());
+        let failed = planeter_store_sqlite::OpenError::MigrationFailed {
+            version: 1,
+            name: "baseline",
+            detail: "x".to_owned(),
+        };
+        assert!(schema_refusal(&failed, &en()).is_none());
     }
 
     #[test]

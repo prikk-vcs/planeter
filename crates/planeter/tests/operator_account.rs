@@ -1929,3 +1929,245 @@ fn list_check_reports_an_account_whose_handle_is_a_word_of_the_server_and_does_n
     let o = clean.op(&["account", "list", "--check"], None);
     assert_eq!(out(&o).trim(), "No handles differ only by case.");
 }
+
+// ------------------------------------------------------------------------------------------------ RFC 016 Amendment 2 §6: the schema version
+
+/// A world whose database is **a file as a release made it**: the corpus dump `name` (`0.9.0`, `0.14.0`, `variants/…`) loaded into a file and nothing
+/// else done to it (no schema step has run). The dump is loaded into an in-memory database emptied of its tables, and written out with `VACUUM INTO`
+/// (this crate has no other way to a raw connection, and no dependency is added for it).
+fn old_world(tag: &str, name: &str) -> World {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("opschema-{tag}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("root")).unwrap();
+    let dump = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../planeter-store-sqlite/tests/fixtures/corpus")
+            .join(format!("{name}.sql")),
+    )
+    .unwrap();
+    let memory = Stores::open_in_memory().unwrap();
+    {
+        let conn = memory.connection();
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        let tables: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for t in tables {
+            conn.execute_batch(&format!("DROP TABLE \"{t}\";")).unwrap();
+        }
+        conn.execute_batch(&dump).unwrap();
+        conn.execute_batch(&format!("VACUUM INTO '{}'", dir.join("state.db").display()))
+            .unwrap();
+    }
+    World { dir }
+}
+
+const MIGRATED_EN: &str = "The database was brought up to date, to schema version 1, in ";
+
+fn count(haystack: &str, needle: &str) -> usize {
+    haystack.matches(needle).count()
+}
+
+/// **Every operator command says it once, on its error stream, before its own output**, when its open migrated; the second run says nothing.
+#[test]
+fn an_operator_command_on_an_old_file_says_the_migration_once_and_a_second_run_says_nothing() {
+    // (0.9.0 has no account: the token command is tried on 0.14.0, which has `alice`.)
+    for (name, commands) in [
+        ("0.9.0", vec![&["account", "list"][..]]),
+        (
+            "0.14.0",
+            vec![&["account", "list"][..], &["token", "list", "alice"][..]],
+        ),
+    ] {
+        let w = old_world(&format!("op-{name}"), name);
+        for args in commands {
+            // each command is the first to open the file in its own world
+            let w = old_world(&format!("op-{name}-{}", args[0]), name);
+            let first = w.op(args, None);
+            assert_eq!(code(&first), 0, "{name} {args:?}: {}", err(&first));
+            assert_eq!(
+                count(&err(&first), MIGRATED_EN),
+                1,
+                "{name} {args:?}: said once: {}",
+                err(&first)
+            );
+            assert!(
+                err(&first).starts_with(&format!("planeter operator: {MIGRATED_EN}")),
+                "before anything else: {}",
+                err(&first)
+            );
+            assert!(
+                !out(&first).contains("brought up to date"),
+                "never on the output stream"
+            );
+            let second = w.op(args, None);
+            assert_eq!(code(&second), 0, "{name} {args:?}: {}", err(&second));
+            assert_eq!(
+                count(&err(&second), "brought up to date"),
+                0,
+                "{name} {args:?}: a current file says nothing: {}",
+                err(&second)
+            );
+        }
+        // the list is the command's own output
+        let o = w.op(&["account", "list"], None);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        if name == "0.14.0" {
+            assert!(out(&o).contains("alice"), "{}", out(&o));
+        }
+        // a fresh file (the way `world` makes it) says nothing
+        let fresh = world(&format!("fresh-{name}"));
+        let o = fresh.op(&["account", "list"], None);
+        assert_eq!(count(&err(&o), "brought up to date"), 0, "{}", err(&o));
+    }
+}
+
+/// A file at a schema version above this program's: exit 1 is the program's (an operator command's `LOCAL`, 5), **the catalog's sentence naming the
+/// program that made it**, and **no byte of the file or its log written**.
+#[test]
+fn an_operator_command_refuses_a_file_that_is_too_new_naming_who_made_it_and_writes_nothing() {
+    let w = world("too-new");
+    {
+        let db = w.db();
+        db.connection()
+            .execute_batch(
+                "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (2, 'later', 1800000000, '9.8.7')",
+            )
+            .unwrap();
+    }
+    let bytes = |p: &Path| std::fs::read(p).unwrap_or_default();
+    let (db, wal) = (w.dir.join("state.db"), w.dir.join("state.db-wal"));
+    let before = (bytes(&db), bytes(&wal));
+    for args in [
+        &["account", "list"][..],
+        &["token", "list", "alice"][..],
+        &["account", "show", "alice"][..],
+    ] {
+        let o = w.op(args, None);
+        assert_eq!(code(&o), 5, "{args:?}: {}", err(&o));
+        assert_eq!(
+            err(&o).trim_end(),
+            "planeter operator: This database was made by planeter 9.8.7 (schema version 2); this planeter knows schema version 1. Use planeter 9.8.7 or a later one, or restore a backup taken before. Nothing was changed."
+        );
+        assert_eq!(out(&o), "");
+    }
+    assert_eq!(
+        (bytes(&db), bytes(&wal)),
+        before,
+        "not a byte of the file or of its log was written"
+    );
+    // in Japanese too
+    let o = w.op_env(&["account", "list"], None, &[("LANG", "ja_JP.UTF-8")]);
+    assert!(
+        err(&o).contains("planeter 9.8.7") && err(&o).contains("何も変えていません。"),
+        "{}",
+        err(&o)
+    );
+}
+
+/// Another program holds the write lock of an old file: **the busy sentence** (never the engine's words), and the file is as it was.
+#[test]
+fn an_operator_command_that_cannot_get_the_write_lock_of_an_old_file_says_busy() {
+    let w = old_world("busy", "0.9.0");
+    let file = w.dir.join("state.db");
+    let before = std::fs::read(&file).unwrap();
+    // The lock is held from a connection that is not the file's own handle (no schema step runs): an in-memory database that attaches the old file
+    // and begins a write transaction, which takes the write lock of every database it has.
+    let holder = Stores::open_in_memory().unwrap();
+    holder
+        .connection()
+        .execute_batch(&format!(
+            "ATTACH DATABASE '{}' AS held; BEGIN IMMEDIATE;",
+            file.display()
+        ))
+        .unwrap();
+    let o = w.op(&["account", "list"], None);
+    assert_eq!(code(&o), 5, "{}", err(&o));
+    assert_eq!(
+        err(&o).trim_end(),
+        "planeter operator: Another program is bringing this database up to date. Try again in a moment. Nothing was changed."
+    );
+    assert_eq!(out(&o), "");
+    holder.connection().execute_batch("ROLLBACK;").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), before, "nothing was written");
+    // and once the lock is let go the command opens it, and says so
+    let o = w.op(&["account", "list"], None);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(count(&err(&o), MIGRATED_EN), 1, "{}", err(&o));
+}
+
+/// **The server's start** on the released 0.14.0 file: it says the migration once (before the accounts lines); **its second start says no migrated line and
+/// writes 0 bytes to the file and to the log** (the number IS-139 is about: released 0.14.0 wrote 16,512 B to the log at every start).
+#[test]
+fn the_servers_start_on_a_0_14_0_file_says_the_migration_and_its_second_start_writes_nothing() {
+    need_server!();
+    let w = old_world("server-0.14.0", "0.14.0");
+    let (db, wal) = (w.dir.join("state.db"), w.dir.join("state.db-wal"));
+    let at_rest = |p: &Path| std::fs::read(p).unwrap_or_default();
+    let first = start(&w);
+    let first_log = first.stop();
+    assert_eq!(
+        count(&first_log, MIGRATED_EN),
+        1,
+        "the first start: {first_log}"
+    );
+    assert!(
+        first_log.contains(&format!("planeter: {MIGRATED_EN}")),
+        "{first_log}"
+    );
+    let before = (at_rest(&db), at_rest(&wal));
+    eprintln!(
+        "server start 1 -> 2: file {} B, log {} B at rest",
+        before.0.len(),
+        before.1.len()
+    );
+    let second = start(&w);
+    // Measured while it runs, right after it is listening.
+    let during = (at_rest(&db), at_rest(&wal));
+    eprintln!(
+        "server start 2, listening: file {} B, log {} B; file bytes equal: {}",
+        during.0.len(),
+        during.1.len(),
+        during.0 == before.0
+    );
+    let second_log = second.stop();
+    assert_eq!(
+        count(&second_log, "brought up to date"),
+        0,
+        "the second start: {second_log}"
+    );
+    assert_eq!(
+        during.0, before.0,
+        "the second start wrote to the database file"
+    );
+    assert_eq!(
+        during.1.len(),
+        before.1.len(),
+        "the second start wrote {} bytes to the log",
+        during.1.len().abs_diff(before.1.len())
+    );
+}
+
+/// The server's start on the hand-made keyless 0.9.0 file: **the migrated sentence comes before the rewrite's lines and the accounts line**.
+#[test]
+fn the_migrated_sentence_comes_before_the_accounts_lines_at_the_servers_start() {
+    need_server!();
+    let w = old_world("server-keyless", "variants/0.9.0-accounts-without-keys");
+    let log = start(&w).stop();
+    let at = |needle: &str| {
+        log.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {log}"))
+    };
+    assert_eq!(count(&log, MIGRATED_EN), 1, "{log}");
+    assert!(at(MIGRATED_EN) < at("Rewriting the database file"), "{log}");
+    assert!(
+        at(MIGRATED_EN) < at("were given their new identifiers"),
+        "{log}"
+    );
+}

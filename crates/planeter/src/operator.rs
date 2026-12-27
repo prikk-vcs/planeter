@@ -304,6 +304,26 @@ pub(crate) fn fail(msg: planeter_web::catalog::Msg, code: i32) -> i32 {
     code
 }
 
+/// What an operator command says of a refused open when the refusal is one of the schema version's (RFC 016 Amendment 2 §6: too new, no room, busy):
+/// the catalog's sentence on the error stream, and `Some(exit::LOCAL)`. `None` for every other refusal (the caller's own line).
+pub(crate) fn schema_refused(t: &T, e: &OpenError) -> Option<i32> {
+    crate::provider_env::schema_refusal(e, t).map(|sentence| {
+        eprintln!("planeter operator: {sentence}");
+        exit::LOCAL
+    })
+}
+
+/// The sentence that says the open brought the database up to date: **once, on the error stream, before the command's own output**, and only when
+/// it did (a fresh file and a current one say nothing).
+pub(crate) fn say_migrated(t: &T, stores: &planeter_store_sqlite::Stores) {
+    if let Some(m) = &stores.migrated {
+        eprintln!(
+            "planeter operator: {}",
+            crate::provider_env::schema_migrated_line(m, t)
+        );
+    }
+}
+
 /// The sequence of RFC 013 D-2 (steps 2–11; step 1 is [`parse`]). Each refusal changes nothing.
 fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     let repo_text = format!("{}/{}", cmd.owner, cmd.name);
@@ -336,14 +356,20 @@ fn key_add(t: &T, cmd: &KeyAdd) -> i32 {
     };
     let mut stores = match Stores::open_core(&paths.db_path) {
         Ok(stores) => stores,
-        Err(OpenError::Database(e)) => {
-            return fail(
-                t.msg(Key::OperatorErrorDatabase).with("why", e),
-                exit::LOCAL,
-            );
+        Err(e) => {
+            if let Some(code) = schema_refused(t, &e) {
+                return code;
+            }
+            return match e {
+                OpenError::Database(e) => fail(
+                    t.msg(Key::OperatorErrorDatabase).with("why", e),
+                    exit::LOCAL,
+                ),
+                e => local(&e),
+            };
         }
-        Err(e) => return local(&e),
     };
+    say_migrated(t, &stores);
     let repos: Arc<dyn RepositoryStore> = stores.repositories.clone();
     let id = [
         Owner::User(cmd.owner.clone()),

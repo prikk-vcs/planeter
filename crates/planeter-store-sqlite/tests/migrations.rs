@@ -330,8 +330,8 @@ fn the_room_check_has_its_boundary_and_a_refusal_writes_nothing() {
             };
             assert_eq!(free, 0, "{tag}");
             assert!(
-                needed > before.file.len() as u64,
-                "{tag}: at least the file itself"
+                needed >= 2 << 20,
+                "{tag}: at least the margin of two MiB: {needed}"
             );
             assert!(!place.is_empty());
             assert_eq!(obs.measure(), before, "{tag}: a refusal writes nothing");
@@ -394,7 +394,7 @@ fn the_room_asked_for_covers_what_the_migration_writes_for_every_file_of_the_cor
             server >= operator,
             "{tag}: the server asks for at least as much"
         );
-        assert!(operator >= before.file.len() as u64 + before.log, "{tag}");
+        assert!(operator >= 2 << 20, "{tag}: the margin at least");
         assert_eq!(obs.measure(), before, "{tag}");
         drop(SqliteDb::open_probing(&db, false, 5000, &|_| None).unwrap());
         let wrote = obs.measure().written_since(&before);
@@ -408,4 +408,74 @@ fn the_room_asked_for_covers_what_the_migration_writes_for_every_file_of_the_cor
             "{tag}: the migration wrote {wrote} bytes and asked for {operator}"
         );
     }
+}
+
+// ------------------------------------------------------ the room is derived from what the migration writes (D-244), at 100,000 rows
+
+/// A 0.14.0 file with `n` accounts made by SQL (`keyed`: with the handle's key, as a 0.14.0 file has, or without it, as no release makes it), and
+/// the room its migration asks for, and what the migration then writes.
+fn big_file(tag: &str, n: u32, keyed: bool) -> (std::path::PathBuf, u64, u64, u64) {
+    let dir = scratch(tag);
+    let db = adopt("0.14.0", &dir);
+    {
+        let c = Connection::open(&db).unwrap();
+        let key = if keyed { "'user' || i" } else { "NULL" };
+        c.execute_batch(&format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+             INSERT INTO accounts (user, display_name, email, password_hash, created_at, password_changed_at, handle_key, handle_collides) \
+             SELECT 'user' || i, 'Name ' || i, NULL, NULL, 1798290290, 1798290290, {key}, 0 FROM n;"
+        ))
+        .unwrap();
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    }
+    let obs = Observer::new(&db);
+    let before = obs.measure();
+    let asked = match SqliteDb::open_probing(&db, false, 5000, &|_| Some(0)) {
+        Err(OpenError::NoRoom { needed, .. }) => needed,
+        other => panic!("{tag}: {:?}", other.map(|_| ())),
+    };
+    assert_eq!(obs.measure(), before, "{tag}: the refusal wrote nothing");
+    drop(SqliteDb::open_probing(&db, false, 5000, &|_| None).unwrap());
+    let after = obs.measure();
+    let wrote = after.written_since(&before);
+    eprintln!(
+        "room {tag}: file {} B, wrote {wrote} B (file grew {} B, log {} B), asked {asked} B",
+        before.file.len(),
+        after.file.len() - before.file.len(),
+        after.log
+    );
+    (db, before.file.len() as u64, asked, wrote)
+}
+
+/// **The commonest upgrade asks for the margin, not for the file's size**: a 0.14.0 file with 100,000 accounts (about ten MB) has no row for the baseline
+/// to write, and asks for about two MiB. And it asks for enough.
+#[test]
+fn a_0_14_0_file_with_a_hundred_thousand_accounts_asks_for_about_two_mib() {
+    let (_, size, asked, wrote) = big_file("room-100k-keyed", 100_000, true);
+    assert!(size > 8 << 20, "the file is big: {size}");
+    assert!(
+        asked < (2 << 20) + (64 << 10),
+        "asked {asked} B for a file of {size} B: the margin and nothing of the file"
+    );
+    assert!(wrote <= asked, "wrote {wrote} B and asked {asked} B");
+}
+
+/// **A file of 100,000 keyless accounts asks for more, and what it asks for covers what the migration writes** (every account gets its key, its flag
+/// and its place in the unique index).
+#[test]
+fn a_file_of_a_hundred_thousand_keyless_accounts_asks_for_more_and_it_covers_what_is_written() {
+    let (_, size, asked, wrote) = big_file("room-100k-keyless", 100_000, false);
+    assert!(asked > (2 << 20) + (4 << 20), "it asks for more: {asked}");
+    assert!(
+        asked <= 2 * size + (2 << 20) + (64 << 10),
+        "never more than twice the file, and the margin: {asked} for {size}"
+    );
+    assert!(wrote <= asked, "wrote {wrote} B and asked {asked} B");
+    // The margin is held, not only the cover (D-245): if a change to the baseline makes the ratio fall below 1.2, the test fails before the constant under-counts.
+    let ratio = asked as f64 / wrote as f64;
+    eprintln!("room ratio asked/written (100,000 keyless accounts): {ratio:.3}");
+    assert!(
+        ratio >= 1.2,
+        "asked {asked} B for {wrote} B written: the ratio is {ratio:.3}, under 1.2"
+    );
 }

@@ -57,6 +57,8 @@ pub(crate) struct Opened {
 pub(crate) struct Footprint {
     pub db_bytes: u64,
     pub log_bytes: u64,
+    /// The file's page size (what a changed page costs in the log).
+    pub page_size: u64,
     /// The file has a table of its own (it is not a fresh file).
     pub has_tables: bool,
     /// The old `sessions` table or the marker of an unfinished rewrite is there.
@@ -81,7 +83,7 @@ pub(crate) struct Migration {
     /// Safe while an older program has the file open (M-9).
     pub additive: bool,
     /// The room it needs, as a function of the file (M-5).
-    pub needed: fn(&Footprint) -> Need,
+    pub needed: fn(&Connection, &Footprint) -> rusqlite::Result<Need>,
     /// The work. It runs inside the runner's transaction and **must not begin or end one**.
     pub run: fn(&Connection) -> rusqlite::Result<Report>,
 }
@@ -311,6 +313,11 @@ fn footprint(
         |r| r.get::<_, i64>(0),
     )? > 0;
     Ok(Footprint {
+        page_size: conn
+            .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+            .ok()
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(4096),
         db_bytes: path.map_or(0, file_len),
         log_bytes: path.map_or(0, |p| file_len(&log_path(p))),
         has_tables,
@@ -367,13 +374,14 @@ pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, Op
     if let Some(path) = s.path
         && foot.has_tables
     {
-        let need = pending
-            .iter()
-            .map(|m| (m.needed)(&foot))
-            .fold(Need::default(), |a, n| Need {
-                here: a.here.max(n.here),
-                temp: a.temp.max(n.temp),
-            });
+        let mut need = Need::default();
+        for m in pending.iter() {
+            let n = (m.needed)(conn, &foot).map_err(busy_or)?;
+            need = Need {
+                here: need.here.max(n.here),
+                temp: need.temp.max(n.temp),
+            };
+        }
         if let Err((needed, free, place)) = verify_room(path, need, s.free) {
             return Err(OpenError::NoRoom {
                 needed,
@@ -446,8 +454,8 @@ mod tests {
         Ok(Report::default())
     }
 
-    fn no_room_needed(_: &Footprint) -> Need {
-        Need::default()
+    fn no_room_needed(_: &Connection, _: &Footprint) -> rusqlite::Result<Need> {
+        Ok(Need::default())
     }
 
     fn registry(additive: bool) -> Vec<Migration> {

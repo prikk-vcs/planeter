@@ -181,19 +181,31 @@ fn ensure_column(
     Ok(())
 }
 
-/// The room a migration needs (M-5): a transaction in WAL mode writes **each page it changes once into the log** (at most every page of the file) and
-/// **grows the file by the pages of what it makes** (the baseline's tables and indexes: measured at under 0.8 MiB on the smallest file of the corpus).
-/// So: the file, plus its log, plus a margin of two MiB; nothing when the file is fresh (it is made, not migrated). **The server adds the rewrite's own
-/// need** when the file has the old `sessions` table or its marker (the `VACUUM` of IS-111 that follows: twice the file and its log and a sixteenth more,
-/// and the file's size in SQLite's temporary directory when that is another filesystem), so that a short disk is still refused **before** the old table is
-/// dropped, as it was: the largest of the two, not their sum (the migration's pages are in the log, which the rewrite empties).
-pub(crate) fn needed(f: &Footprint) -> Need {
+/// The room the baseline needs (M-5), **derived from what it will write, not from the size of the file** (D-244).
+///
+/// What the baseline writes is (a) the tables, indexes and triggers it makes, which are the same few pages for every file: the margin of two MiB; and
+/// (b) **one change per row the data steps touch**: a row's new key, flag, id or name changes its page in the table (and, for a key or an id, a page of
+/// its unique index), each page once into the write-ahead log, so **three pages per such row** (an over-count: rows that share a page share its log
+/// entry). The rows are counted before the first write by the predicates the steps themselves use ([`rows_to_write`]); the old `sessions` table is
+/// only dropped (freed pages are not written). So: `2 MiB + min(3 × page size × rows, 2 × (file + log))`: **a page rewritten into the log is at most twice what the
+/// file and its log hold, and the file's own growth at most as much again** (a step that lengthens every row splits pages: measured on 100,000 keyless
+/// accounts, the log held more than the file did and the file grew by a third besides; D-245). A commonest upgrade, a 0.14.0 file, has no such rows and asks for the margin, whatever the size of the file.
+/// Nothing is asked when the file is fresh (it is made, not migrated). **The server adds the rewrite's own need** when the file has the old `sessions`
+/// table or its marker (the `VACUUM` of IS-111 that follows: twice the file and its log and a sixteenth more, and the file's size in SQLite's temporary
+/// directory when that is another filesystem), so that a short disk is still refused **before** the old table is dropped, as it was: the larger of the
+/// two, not their sum (the migration's pages are in the log, which the rewrite empties). That part is unchanged.
+pub(crate) fn needed(conn: &Connection, f: &Footprint) -> rusqlite::Result<Need> {
     if !f.has_tables {
-        return Need::default();
+        return Ok(Need::default());
     }
-    let base = f.db_bytes.saturating_add(f.log_bytes);
+    let rows = rows_to_write(conn)?;
+    let cap = f.db_bytes.saturating_add(f.log_bytes);
+    let writes = rows
+        .saturating_mul(PAGES_PER_ROW)
+        .saturating_mul(f.page_size)
+        .min(cap.saturating_mul(2));
     let mut need = Need {
-        here: base.saturating_add(MARGIN),
+        here: MARGIN.saturating_add(writes),
         temp: 0,
     };
     if f.for_server && f.rewrite_due {
@@ -201,7 +213,84 @@ pub(crate) fn needed(f: &Footprint) -> Need {
         need.here = need.here.max(rewrite.here);
         need.temp = rewrite.temp;
     }
-    need
+    Ok(need)
+}
+
+/// The pages one row the baseline writes can cost: its page of the table, its page of a unique index, and the page's entry in the log's index.
+const PAGES_PER_ROW: u64 = 3;
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if row.get::<_, String>(1)? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn count(conn: &Connection, sql: &str) -> rusqlite::Result<u64> {
+    Ok(u64::try_from(conn.query_row(sql, [], |r| r.get::<_, i64>(0))?).unwrap_or(u64::MAX))
+}
+
+fn index_exists(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+        [name],
+        |r| r.get::<_, i64>(0),
+    )? > 0)
+}
+
+/// **The rows the baseline can write, counted before it writes** (an over-count is allowed; an under-count is not). By the predicates of the data steps:
+/// accounts without a `handle_key` (all of them when the column is absent; a keyless row that would share a key with a row that holds it is refused whole by
+/// the unique index, so no other row's flag is written for it); accounts whose flag is not what the grouping says (all of them when either column
+/// is absent); tokens without an `id` or without a `name` (all when a column is absent); and, when a unique index the baseline makes is absent, every row
+/// of its table (the index is built over them). **0 for a table that is absent.**
+fn rows_to_write(conn: &Connection) -> rusqlite::Result<u64> {
+    let mut rows = 0u64;
+    let table_exists = |name: &str| -> rusqlite::Result<bool> {
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    };
+    if table_exists("accounts")? {
+        let all = count(conn, "SELECT COUNT(*) FROM accounts")?;
+        let (key, flag) = (
+            column_exists(conn, "accounts", "handle_key")?,
+            column_exists(conn, "accounts", "handle_collides")?,
+        );
+        if !key || !flag || !index_exists(conn, "accounts_handle_key")? {
+            rows = rows.saturating_add(all);
+        } else {
+            let keyless = count(
+                conn,
+                "SELECT COUNT(*) FROM accounts WHERE handle_key IS NULL",
+            )?;
+            rows = rows.saturating_add(keyless);
+            rows = rows.saturating_add(count(
+                conn,
+                "SELECT COUNT(*) FROM accounts WHERE handle_collides <> (handle_key IN (SELECT handle_key FROM accounts GROUP BY handle_key HAVING COUNT(*) > 1))",
+            )?);
+        }
+    }
+    if table_exists("tokens")? {
+        let all = count(conn, "SELECT COUNT(*) FROM tokens")?;
+        if !column_exists(conn, "tokens", "id")?
+            || !column_exists(conn, "tokens", "name")?
+            || !index_exists(conn, "tokens_id")?
+        {
+            rows = rows.saturating_add(all);
+        } else {
+            rows = rows.saturating_add(count(
+                conn,
+                "SELECT COUNT(*) FROM tokens WHERE id IS NULL OR name IS NULL",
+            )?);
+        }
+    }
+    Ok(rows)
 }
 
 /// Two MiB: what the migration adds to a file beyond the pages it changes (the oldest file of the corpus first opened with a log of 0.73 MiB).

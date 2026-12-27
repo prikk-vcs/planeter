@@ -292,6 +292,11 @@ A prikk repository has a **format** (a number). prikk 0.61.0 made **9** the form
 >   stays flagged, reads keep working, and `GET …/recovery` (for the repository's administrator) shows why and the exact commands (`docs/propose.md`, "Recovery").
 > * **Upgrading:** stop, replace the binary or image, start; the database migrates itself (idempotent) and the start-up log lists what it found and swept. Read the release's CHANGELOG
 >   section for anything marked as breaking.
+> * **The schema version of a database file (0.15.0):** the file keeps the versions it has been brought to in a table, `schema_migrations`. To see it: `sqlite3 <file> "SELECT version, name, applied_by FROM schema_migrations ORDER BY version"`
+>   (`applied_by` is the planeter version that applied that migration). **A file from before 0.15.0 has no such table: that is version 0**, and the first open by 0.15.0 (the server's start or any operator command) brings it to version 1 and says so once.
+>   **A planeter older than the file refuses it**: it names the planeter that made it and changes nothing (one that does not know the file's version never writes to it). **0.14.0 still opens a 0.15.0 file** (it ignores the new table and the marker of an unfinished rewrite
+>   is kept as it was); the going-back run at the release candidate is what proves that, and this page does not say it was run. **A start with a pending migration on a disk that is too short is refused before anything is changed**,
+>   in one sentence that says how much free room is needed and where; **another program bringing the same file up to date at that moment** makes the later one wait, and then refuse with a sentence that says so.
 
 
 - **Binary:** needs `prikk` (≥ the floor in `build-info.txt`), `bwrap` and **`prlimit`** (util-linux) on

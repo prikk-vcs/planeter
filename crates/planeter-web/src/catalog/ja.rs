@@ -2808,6 +2808,22 @@ pub const CATALOG: &[Entry] = &[
         "このバージョンの最初の起動では、データベースのファイルを一度だけ書き直します。それには {place} に {needed} の空き容量が必要ですが、空きは {found} です。空き容量を増やして、もう一度起動してください。何も変えていません。",
     ),
     msg(
+        "provider.line.schema_migrated",
+        "データベースを最新の状態にしました。スキーマのバージョンは {to} で、{seconds} 秒かかりました。",
+    ),
+    msg(
+        "provider.line.schema_too_new",
+        "このデータベースは planeter {program}（スキーマのバージョン {found}）で作られたもので、この planeter が扱えるのはスキーマのバージョン {known} までです。planeter {program} かそれより新しいバージョンを使うか、これより前に取ったバックアップに戻してください。何も変えていません。",
+    ),
+    msg(
+        "provider.line.schema_no_room",
+        "データベースを最新の状態にするには、{place} に {needed} の空き容量が必要ですが、空きは {found} です。空き容量を増やして、もう一度お試しください。何も変えていません。",
+    ),
+    msg(
+        "provider.line.schema_busy",
+        "別のプログラムがこのデータベースを最新の状態にしています。しばらくしてから、もう一度お試しください。何も変えていません。",
+    ),
+    msg(
         "provider.error.local_passwords_value",
         "PLANETER_LOCAL_PASSWORDS は on か off にしてください。今の値は {value} です。on か off にするか、設定を外してください。",
     ),
