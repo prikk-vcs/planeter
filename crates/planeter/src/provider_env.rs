@@ -194,7 +194,7 @@ pub fn schema_migrated_line(m: &planeter_store_sqlite::Migrated, t: &T) -> Strin
 
 /// The catalog's sentence for the three refusals of the schema version that have one: the file is **too new** for this program (the engine has
 /// validated `applied_by`, so it is printed as it is), **no room** to bring it up to date, or **another program is doing it** (RFC 016 Amendment 2 §6).
-/// `None` for every other [`OpenError`]: those use the generic "cannot open the database" line with the engine's own `Display`.
+/// `None` for every other `OpenError`: those use the generic "cannot open the database" line with the engine's own `Display`.
 pub fn schema_refusal(e: &planeter_store_sqlite::OpenError, t: &T) -> Option<String> {
     use planeter_store_sqlite::OpenError;
     match e {
