@@ -1,5 +1,8 @@
 # 0.15.0: the database knows its own version — scope, schedule and design order (v1)
 
+> **Renumbered 2026-12-28 (SCHEDULE D-248):** the release this document calls 0.16.0 (IS-131, the one-way release) is now **0.17.0**; **0.16.0 is the prikk floor move to 0.71.0**, a small compatibility release before it. Nothing else here changes.
+
+
 | | |
 |---|---|
 | Document | The careful scope of 0.15.0 (RFC 016 D-5, "the schema has a version"), what it leaves to the release after it, the order of the work, and what is designed before any handoff. **For the owner's decision, not a handoff.** It replaces the "0.15.0 = versioned migrations (IS-131)" line of SCHEDULE D-226. |

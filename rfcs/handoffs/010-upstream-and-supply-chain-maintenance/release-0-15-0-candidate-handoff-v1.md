@@ -26,7 +26,7 @@ My reading of package D (`migrations-d-review-v1.md` §2): "restore a backup tak
 5. **What a person sees:** nothing.
 6. **If you build on the `planeter-*` crates** (a heading as in 0.14.0's): **assemble from the packages' "public surface" lists, then check it against the code**: `git diff 0.14.0..HEAD -- 'crates/*/src/**/*.rs' | grep -E '^[-+]\s*pub '` and **account for every line**. I expect, in `planeter-store-sqlite`: `Stores::migrated` and `Migrated`, `OpenError`'s five new variants and **`Step` removed** (breaking), `Part` no longer decides what is made (the stores built only; behaviour change), the stores' constructors no longer apply schema, `SqliteAccountStore::migration`, the `test-support` items. Group by crate; **say which are breaking**.
 7. **Japanese:** four messages are new; **their sign-off is mine and is recorded on this candidate** (`planeter-i18n-sheet --status` before my record must print **4 new, 0 changed**; after it, 0 and 0). **Do not write a number or a date for the reading.**
-8. **Not in this release** (one short paragraph, no apology): stored handle keys, one handle namespace and the append-only log of an account's events (**0.16.0**), a second connection, PostgreSQL, MariaDB, several server instances; prikk's 0.71.0 and later.
+8. **Not in this release** (one short paragraph, no apology): stored handle keys, one handle namespace and the append-only log of an account's events (**0.17.0**), a second connection, PostgreSQL, MariaDB, several server instances; prikk's 0.71.0 and later.
 
 **`README.md`** (two edits, **the date last: leave it out; I write it**): the status line's version, and **one new row at the top of the "Releases" table** (the comment at the top of the block says so). **`ROADMAP.md`**: the 0.15.0 row. **`docs/RELEASING.md`**: the release-log entry (facts you know; I complete it after the tag) and read the neighbouring sentences of "Deploying" for one the release made untrue. **Read `docs/accounts.md`, `docs/container.md`, `docs/client.md` for a sentence the release made untrue (a count of start-up lines; "each command makes only its tables") and list what you read and changed.**
 
@@ -44,7 +44,7 @@ My reading of package D (`migrations-d-review-v1.md` §2): "restore a backup tak
 - **The tag, the release run, the checksums and attestations, crates.io:** mine, **only after the owner authorizes them**.
 - **The date:** the system date, written by me as the last step (never ahead).
 - **The Japanese sign-off** (the record in `ja.rs`, the `locales/ja.signed` baselines, the `docs/messages-and-languages.md` line): mine, on the candidate, after your §0 change. **STATUS, SCHEDULE, ledgers, RFCs, threat model, security review:** mine.
-- **IS-109, IS-112, IS-114, IS-120 b–d, IS-121, IS-124 to IS-138, IS-140 and 0.16.0 (IS-131):** not touched. (IS-136 and IS-140 are observations; if either shows in CI, tell me and **do not fix it here**.)
+- **IS-109, IS-112, IS-114, IS-120 b–d, IS-121, IS-124 to IS-138, IS-140, 0.16.0 (the prikk floor 0.71.0) and 0.17.0 (IS-131):** not touched. (IS-136 and IS-140 are observations; if either shows in CI, tell me and **do not fix it here**.)
 
 ## Stop conditions (stop, say which, do not redesign)
 - `Cargo.lock` moves by more than the version lines;
