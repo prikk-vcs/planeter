@@ -104,7 +104,7 @@ to 0.68.0 refused it). The API's `refs` (the stage) and `landings` (the result) 
 `publishable` and `published` mean *lands under its own name* (a branch, or a tag), not *is a branch*. The pages say "Branches and tags in the archive" and
 "a tag of the repository" for a `tags/…` ref, and keep the words for branches exactly as they were when the archive holds no tag.
 
-**An archive carries every stored object, including the content of a commit taken back with `prikk uncommit` and of history dropped with `prikk received remove`** (a bundle of a branch carries neither; measured on prikk 0.70.0): a repository created here from such an archive holds that content, and the pages and the stage do not say so, until the floor is prikk 0.71.0 or later.
+**An archive made by prikk 0.71.0 or later leaves out what was taken back** (a commit taken back with `prikk uncommit`, history dropped with `prikk received remove`); **an archive made by an earlier prikk carries it** (a bundle of a branch carries neither). Measured on a repository with both, exported by 0.70.0 and by 0.71.0: the 0.70.0 archive held the text of both, the 0.71.0 archive held neither. A repository created here from the 0.70.0 archive holds that text in its store on the server's disk (it is not on a page, in the stage or in the API), and the archive this server then gives for it does not carry it; a repository created from the 0.71.0 archive holds none of it.
 
 > **The fingerprint.** prikk gives a maintainer key a short id (`ed25519-` and 16 hex characters) and the public key (64 hex characters,
 > what `prikk key public` prints on the maintainer's machine). The fingerprint this forge shows and asks for is **the whole public key**: it
@@ -187,6 +187,17 @@ therefore never refuses an archive the edge accepted because prikk's honest repo
 | `PLANETER_REPO_QUOTA_USER` | 50 | Repositories one user may own. |
 | `PLANETER_REPO_QUOTA_ORG` | 500 | Repositories one organization may own. |
 | `PLANETER_CREATIONS_PER_HOUR` | 10 | Creations or stagings one person may start in an hour. |
+
+**If you raise `PLANETER_IMPORT_MAX_MB`, raise `PLANETER_EXPORT_MEMORY_MB` with it.** The archive this server gives for a repository (`…/transport/fetch?kind=archive`) is made by `prikk archive export`, and since prikk 0.71.0 the memory of that call follows the largest file the repository stores. Measured on prikk 0.71.0 (a binary file, as it is stored; the smallest `RLIMIT_DATA` at which the call still worked, from 5 MiB to 100 MiB, a line through ten shapes: 3.04 × the largest file + 0.6 MiB; prikk's own words for what to give a limit are 4 × + 10 MiB):
+
+| Largest stored file | Export memory (measured fit) | prikk's rule, 4 × + 10 MiB | Default `PLANETER_EXPORT_MEMORY_MB` (2,048) |
+|---:|---:|---:|---|
+| 100 MiB (the default archive bound) | 305 MiB (measured 305.0) | 410 MiB | holds it |
+| 128 MiB | 389 MiB | 522 MiB | holds it |
+| 256 MiB (prikk's own bound per stored object) | 778 MiB | 1,034 MiB | holds it |
+| 674 MiB | 2,047 MiB | 2,706 MiB | the ceiling is reached |
+
+What brings a repository's files here is bounded: an archive by `PLANETER_IMPORT_MAX_MB` (a delivery's too) and a proposal's artifact by `PRIKK_EXCHANGE_MAX_BYTES` (100 MiB each by default), so a file is at most that large; prikk refuses to export a repository that stores a file above 256 MiB (it says so and writes nothing; measured with a 400 MiB file). When the memory is not enough, the download is a named refusal (`503`, `export_failed`, "The export needs more memory than this server allows; ask the person who runs this server to raise the export memory limit."), nothing half-written is served and the spool keeps nothing of it. The call is killed where it stands (measured with prikk 0.71.0, a 20 MiB file and a limit of 40 MiB): the repository's files are unchanged and its pages, history and verification still answer, but prikk's lock files stay, so every later archive download of that repository is refused again (`503`, `export_failed`, now with the generic hint "Try again in a little while") **until the locks are cleared by hand, even after the limit is raised and the server restarted**: list them with `prikk unlock` in the repository's directory and clear each one you have confirmed is stale with `prikk unlock --lock <path> --yes --force` (the same steps as in [propose.md](propose.md), recovery).
 
 ## 6. What is not here
 
