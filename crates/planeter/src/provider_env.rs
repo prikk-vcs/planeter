@@ -301,7 +301,11 @@ mod tests {
         };
         assert_eq!(
             schema_refusal(&e, &en()).unwrap(),
-            "This database was made by planeter 0.16.0 (schema version 2); this planeter knows schema version 1. Use planeter 0.16.0 or a later one, or restore a backup taken before. Nothing was changed."
+            "This database was made by planeter 0.16.0 (schema version 2); this planeter knows schema version 1. Use planeter 0.16.0 or a later one, or restore a backup taken before this database was used with it. Nothing was changed."
+        );
+        assert_eq!(
+            schema_refusal(&e, &ja()).unwrap(),
+            "このデータベースは planeter 0.16.0（スキーマのバージョン 2）で作られたもので、この planeter が扱えるのはスキーマのバージョン 1 までです。planeter 0.16.0 かそれより新しいバージョンを使うか、このデータベースを planeter 0.16.0 で使う前に取ったバックアップに戻してください。何も変えていません。"
         );
         let ja = schema_refusal(&e, &ja()).unwrap();
         for part in [

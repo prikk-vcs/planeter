@@ -2785,7 +2785,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "provider.line.schema_too_new",
-        "This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before. Nothing was changed.",
+        "This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before this database was used with it. Nothing was changed.",
     ),
     msg(
         "provider.line.schema_no_room",

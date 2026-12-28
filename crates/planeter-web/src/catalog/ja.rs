@@ -2813,7 +2813,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "provider.line.schema_too_new",
-        "このデータベースは planeter {program}（スキーマのバージョン {found}）で作られたもので、この planeter が扱えるのはスキーマのバージョン {known} までです。planeter {program} かそれより新しいバージョンを使うか、これより前に取ったバックアップに戻してください。何も変えていません。",
+        "このデータベースは planeter {program}（スキーマのバージョン {found}）で作られたもので、この planeter が扱えるのはスキーマのバージョン {known} までです。planeter {program} かそれより新しいバージョンを使うか、このデータベースを planeter {program} で使う前に取ったバックアップに戻してください。何も変えていません。",
     ),
     msg(
         "provider.line.schema_no_room",

@@ -2053,7 +2053,7 @@ fn an_operator_command_refuses_a_file_that_is_too_new_naming_who_made_it_and_wri
         assert_eq!(code(&o), 5, "{args:?}: {}", err(&o));
         assert_eq!(
             err(&o).trim_end(),
-            "planeter operator: This database was made by planeter 9.8.7 (schema version 2); this planeter knows schema version 1. Use planeter 9.8.7 or a later one, or restore a backup taken before. Nothing was changed."
+            "planeter operator: This database was made by planeter 9.8.7 (schema version 2); this planeter knows schema version 1. Use planeter 9.8.7 or a later one, or restore a backup taken before this database was used with it. Nothing was changed."
         );
         assert_eq!(out(&o), "");
     }
