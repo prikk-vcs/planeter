@@ -25,14 +25,15 @@
     {"stage": "appended-file-tails", "status": "evaluated"}
   ],
   "unreached_objects": [],
+  "not_replayed_notes": [],
   "non_ascii_paths_in_old_format": [],
   "sealed_path_collisions": [],
   "object_items": {"scanned": 9, "failed": 0},
   "failed_objects": [],
   "unverifiable_author_signatures": 0,
   "block_seals": [
-    {"block_id": "1f880fb87cd80ef22b3be5615c9de3867acd29d33fdc960d01c7e76376f95774", "sealed_by": ["ed25519-35f5de8dd1a2a3c4"], "trusted_by": "ed25519-35f5de8dd1a2a3c4", "sealed_by_signatures": [{"key_id": "ed25519-35f5de8dd1a2a3c4", "outcome": "sound"}]},
-    {"block_id": "a06800350dd9886bb3820fb1e23468ab8e4783fc8cf341db1e8774aaa4a7ea2c", "sealed_by": ["ed25519-35f5de8dd1a2a3c4"], "trusted_by": "ed25519-35f5de8dd1a2a3c4", "sealed_by_signatures": [{"key_id": "ed25519-35f5de8dd1a2a3c4", "outcome": "sound"}]}
+    {"block_id": "e57fb90d3b03969c3ddc70404603d3212f2fe600f6dd3389593507afd389c08b", "sealed_by": ["ed25519-35cdd585e4ba3fc5"], "trusted_by": "ed25519-35cdd585e4ba3fc5", "sealed_by_signatures": [{"key_id": "ed25519-35cdd585e4ba3fc5", "outcome": "sound"}]},
+    {"block_id": "09ad4056a2e75d2d62aa7e6d2d8a5da930d61e5bb13162b24d0d7584b95aa42b", "sealed_by": ["ed25519-35cdd585e4ba3fc5"], "trusted_by": "ed25519-35cdd585e4ba3fc5", "sealed_by_signatures": [{"key_id": "ed25519-35cdd585e4ba3fc5", "outcome": "sound"}]}
   ],
   "publication_trust_issues": [],
   "ref_publication_issues": [],

@@ -1,0 +1,45 @@
+{
+  "schema_version": "log-report-v1",
+  "repository": "/srv/r/w/.prikk",
+  "ref": "heads/main",
+  "current_branch": "heads/main",
+  "blocks": [
+    {
+      "block_id": "09ad4056a2e75d2d62aa7e6d2d8a5da930d61e5bb13162b24d0d7584b95aa42b",
+      "ref_state_id": "56a165d19c12271d0141ad0c6a85fe75d683fdecdc20f96ad23b3febf6b51489",
+      "update_seq": 2,
+      "kind": "Normal",
+      "rollback_block": false,
+      "parent_count": 1,
+      "parent_block_ids": ["e57fb90d3b03969c3ddc70404603d3212f2fe600f6dd3389593507afd389c08b"],
+      "sealed_by": ["ed25519-35cdd585e4ba3fc5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "0c8e355f04df78b1f3a5115acd2db49ca92733ec83e9a4fe56d4536d3ea47b80", "message": "second"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": "d901886747166e581ea7d64a8234e99ace66333a999ec66ea6d18a6143b796ac"
+    },
+    {
+      "block_id": "e57fb90d3b03969c3ddc70404603d3212f2fe600f6dd3389593507afd389c08b",
+      "ref_state_id": "d901886747166e581ea7d64a8234e99ace66333a999ec66ea6d18a6143b796ac",
+      "update_seq": 1,
+      "kind": "Root",
+      "rollback_block": false,
+      "parent_count": 0,
+      "parent_block_ids": [],
+      "sealed_by": ["ed25519-35cdd585e4ba3fc5"],
+      "patch_count": 1,
+      "rollback_patch_count": 0,
+      "required_attestation_count": 0,
+      "patch_messages": [
+        {"patch_id": "6b7f99502f2177859410c0d3fb630a2d7ed3ecb2683ea22cce66e9c1506204b0", "message": "first"}
+      ],
+      "recognized_by": [],
+      "previous_ref_state_id": null
+    }
+  ],
+  "truncated": false
+}

@@ -2,7 +2,7 @@
   "schema_version": "prepo-verify-report-v1",
   "ok": true,
   "repository_format": 8,
-  "tool_version": "0.70.0",
+  "tool_version": "0.71.0",
   "structure": { "ok": true },
   "closure": { "ok": true },
   "signatures": { "checked": 11, "not_checked_count": 0, "unresolvable": [], "not_checked": [], "note": null },
@@ -10,6 +10,6 @@
   "interrupted_appends": [],
   "unreferenced_remnants": [],
   "unreached_outside_version_rule": [],
-  "maintainer_keys": [{ "key_id": "ed25519-35f5de8dd1a2a3c4", "public_key": "35f5de8dd1a2a3c4ecd8c8ecd41802fe90ab586276d81a7ac8fbef2eb65af086", "status": "carried, not adopted" }],
+  "maintainer_keys": [{ "key_id": "ed25519-35cdd585e4ba3fc5", "public_key": "35cdd585e4ba3fc5cfccb37eece34376ca0a5c9308c998f8525dca719e5cea92", "status": "carried, not adopted" }],
   "note": "internally consistent -- not trusted; trust comes only from a receiver's own adopted set, checked after import, never from this archive's own carried record"
 }

@@ -63,15 +63,19 @@ use crate::sandbox::{CallLimits, Run, Sandbox, TIMEOUT_EXIT_CODE};
 /// signature forged under a retired key's id**, from an altered archive or bundle, and `verify` failed afterwards; 0.70.0 refuses it before anything is written, and planeter accepts
 /// archives from people (a creation from an archive, a delivery's archive, the client's `clone` and `fetch`). It also adds `already_here` to every `landings[]` item (a tag or branch
 /// already held lands as itself and writes no `remotes/…` pointer) and one empty file more to a fresh `init` (`.prikk/import/journal`: 40 files where 0.69.0 makes 39).
-/// 0.63.0 to 0.69.0 are no longer supported.
-pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 70, 0);
+/// Raised to 0.71.0 (release 0.16.0, the package `prikk-0-71-0-floor`, ledger PK-117, PK-118; IS-135, IS-143): **`archive export` leaves out what nothing reaches** (a commit taken back
+/// with `uncommit`, a received ref removed with `received remove`), where 0.70.0 carried it; its peak memory follows the largest stored file (about three times it and 7 MiB; the server
+/// runs it under `PLANETER_EXPORT_MEMORY_MB`); a first adoption of a history that fails `verify` is refused before the first write; `refusal-v1` ids change (`archive-not-consistent`,
+/// `author-key-conflict`, `unsupported-repository-format`; planeter branches on `lock-conflict` only).
+/// 0.63.0 to 0.70.0 are no longer supported.
+pub const MIN_PRIKK_VERSION: (u64, u64, u64) = (0, 71, 0);
 
 /// What the start-up probe of the prikk binary found ([`probe_binary`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProbe {
     /// This version, at or above [`MIN_PRIKK_VERSION`].
     Supported(String),
-    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.70.0`).
+    /// Below the floor: the pin's own sentence (`unsupported prikk version X; planeter requires >= 0.71.0`).
     Unsupported(String),
     /// There is no such program. Reported as it always was: when a repository is first opened.
     Missing,
@@ -899,8 +903,10 @@ mod tests {
 
     #[test]
     fn version_ordering_meets_the_floor() {
-        assert!((0, 70, 0) >= MIN_PRIKK_VERSION);
-        assert!((0, 70, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 71, 0) >= MIN_PRIKK_VERSION);
+        assert!((0, 71, 1) >= MIN_PRIKK_VERSION);
+        assert!((0, 70, 9) < MIN_PRIKK_VERSION);
+        assert!((0, 70, 0) < MIN_PRIKK_VERSION);
         assert!((0, 69, 9) < MIN_PRIKK_VERSION);
         assert!((0, 69, 0) < MIN_PRIKK_VERSION);
         assert!((0, 68, 9) < MIN_PRIKK_VERSION);

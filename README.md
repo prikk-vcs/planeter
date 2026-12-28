@@ -8,7 +8,7 @@ CI, and packages.
 > **Status: v0 — 0.15.0 (released 2026-12-28).** planeter hosts and serves prikk repositories (many repositories, a browse UI and a read API, sign-in with
 > local passwords or SSO, scoped tokens, per-repository authorization), lets a signed-in person **propose** a change (held for review; no branch moves),
 > **review** it and **create** a repository, and lets a maintainer **land** work by delivery with their own key. **The forge holds no key.** `planeter-client` is the
-> separate program for a person's own computer. It **requires prikk 0.70.0 or later**. Before you upgrade, read the [changelog](CHANGELOG.md)'s
+> separate program for a person's own computer. It **requires prikk 0.71.0 or later**. Before you upgrade, read the [changelog](CHANGELOG.md)'s
 > "Before you upgrade" for the release you are going to. **1.0 is an explicit owner gate.**
 > Releases: [what each one was](#releases) · [`CHANGELOG.md`](CHANGELOG.md) · plan: [`ROADMAP.md`](ROADMAP.md).
 
@@ -39,9 +39,9 @@ accounts, authorization), and builds it all on prikk's stable command surface, n
 
 ## Getting started
 
-**Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.70.0** and
+**Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.71.0** and
 `bwrap` and `prlimit` (util-linux) on `PATH`, plus `curl` if you enable SSO. planeter refuses to start
-without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.70.0 (the floor, and the prikk of the image; planeter 0.11.0 was tried with 0.60.0 only). **A hosted repository keeps its format:** planeter makes new repositories at format 10 and a delivery leaves a repository in the format it has (8, 9 and 10 are hosted); it never runs `prikk format upgrade` (that is the operator's act, on a stopped server; it goes to 10 and has no way back). prikk 0.62.0 and earlier cannot open a format-10 repository. **Restore a repository's `.prikk` whole:** a part taken from another time makes prikk's `verify` and `doctor` fail (`PRIKK-TRUST-CHAIN-BROKEN`), and the repository's pages say it failed.
+without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.71.0 (the floor, and the prikk of the image; planeter 0.11.0 was tried with 0.60.0 only). **A hosted repository keeps its format:** planeter makes new repositories at format 10 and a delivery leaves a repository in the format it has (8, 9 and 10 are hosted); it never runs `prikk format upgrade` (that is the operator's act, on a stopped server; it goes to 10 and has no way back). prikk 0.62.0 and earlier cannot open a format-10 repository. **Restore a repository's `.prikk` whole:** a part taken from another time makes prikk's `verify` and `doctor` fail (`PRIKK-TRUST-CHAIN-BROKEN`), and the repository's pages say it failed.
 
 Reads are admitted by estimated memory: set `PLANETER_PRIKK_MEMORY_BUDGET_MB` for the host (default a
 quarter of its memory, between 256 MiB and 8 GiB; 7/8 of it — the heavy pool, beside a small light pool for
