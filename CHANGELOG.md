@@ -3,9 +3,9 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.15.0] — unreleased until tagged — the database knows its own version
+## [0.15.0] — 2026-12-28 — the database knows its own version
 
-0.15.0 is **groundwork for the storage plan, and it fixes one fault of the account step**; it is **not a feature release** and **nothing a person sees on a page or in the API changes**. The database file now knows its own version: a table, `schema_migrations`, holds the versions it has been brought to, and **migration 1, the baseline, is the schema of 0.14.0, made by one path** (the same whether the file is new, from 0.14.0, or from any of the seventeen releases before it). **Every program that opens the file, the server and every `planeter operator` command, brings it up to date or refuses it, and says so in one sentence** (four new messages, English and Japanese). A file that is newer than the program is **refused before any write**, and the sentence names the planeter that made it. **An open of a current file writes nothing**: the account step of 0.10.0 to 0.14.0 recomputed one flag per account at every start, in quadratic time (about 16 minutes at 100,000 accounts) and wrote to the write-ahead log each time; it now runs once, in linear time. **0.14.0 still opens a 0.15.0 database** (item 4 below). **A later release will change the file in a way that 0.14.0 and 0.15.0 cannot undo** (planned as 0.17.0; 0.16.0 changes no database).
+0.15.0 is **groundwork for the storage plan, and it fixes one fault of the account step**; it is **not a feature release** and **nothing a person sees on a page or in the API changes**. The database file now knows its own version: a table, `schema_migrations`, holds the versions it has been brought to, and **migration 1, the baseline, is the schema of 0.14.0, made by one path** (the same whether the file is new, from 0.14.0, or from any of the seventeen releases to date). **Every program that opens the file, the server and every `planeter operator` command, brings it up to date or refuses it, and says so in one sentence** (four new messages, English and Japanese). A file that is newer than the program is **refused before any write**, and the sentence names the planeter that made it. **An open of a current file writes nothing**: the account step of 0.10.0 to 0.14.0 recomputed one flag per account at every start, in quadratic time (about 16 minutes at 100,000 accounts) and wrote to the write-ahead log each time; it now runs once, in linear time. **0.14.0 still opens a 0.15.0 database** (item 4 below). **A later release will change the file in a way that 0.14.0 and 0.15.0 cannot undo** (planned as 0.17.0; 0.16.0 changes no database).
 
 ### Before you upgrade
 
@@ -22,7 +22,7 @@ Nothing to do. **To read the schema version of a file:** `sqlite3 <file> "SELECT
 ### What an operator sees
 
 - **Four sentences are new**, on standard error, in English: the one above for a migration, the one for a newer file, one for a disk with too little room (`Bringing the database up to date needs {needed} of free room in {place}; {found} is free. Free some room and try again. Nothing was changed.`) and one for a second program at the same moment. `docs/accounts.md` lists them with the case for each.
-- **A start, an operator account or token command, on a database that is already current, writes nothing to it.** In 0.14.0 a server start wrote 16,512 bytes to the write-ahead log and `account list --check` 4,152 bytes, every time; 0.15.0 writes 0 (the second open in every one of the corpus runs, below).
+- **A start, an operator account or token command, on a database that is already current, writes nothing to it.** In 0.14.0 a server start wrote 16,512 bytes to the write-ahead log and `account list --check` 4,152 bytes, every time; 0.15.0 writes 0 (shown on a copy of every one of the seventeen releases' databases and on two hand-made files: the second and third opens).
 - **A server with many accounts starts in seconds where 0.10.0 to 0.14.0 took time that grew with the square of the number of accounts.** Measured on one file of 100,000 accounts that already hold their keys, one run each, on the same machine and cap (one core): **0.14.0's first start listened after 974.8 s and wrote 5,883,392 bytes to the log; 0.15.0's first start (the migration) listened after 0.1 s and wrote 20,632 bytes, and its second start after 0.1 s and wrote 0.** The time for a file of 100,000 accounts that have **no** key yet was not measured; the room it needs was (17,465,344 bytes asked for 10,343,480 written).
 
 ### What a person sees
@@ -40,7 +40,7 @@ Every crate moves to 0.15.0. In 0.x a breaking change is a minor bump; **these a
 
 ### Japanese
 
-**Four messages are new** (the four above); the Japanese reading of them is the architect's to sign off, **no reading has been recorded and no date is given here**. `planeter-i18n-sheet --status` on the candidate prints **4 new, 0 changed**. English is complete.
+**Four messages are new** (the four above). They were read in full by the project's architect (an AI assistant, not a native speaker of Japanese) on the owner's delegation on 2026-12-28, one of them reworded (the sentence for a file made by a newer planeter now says before what the backup must have been taken), and none is flagged; English is complete. `planeter-i18n-sheet --status` prints 0 changed and 0 new, and the 1,205 messages are as signed.
 
 ### What is not in this release
 

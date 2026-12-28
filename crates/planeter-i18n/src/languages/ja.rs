@@ -15,18 +15,22 @@ pub static JA: Language = Language {
         reviewers: &[
             "the architect of the project (an AI assistant, Claude), reading on the owner's delegation",
         ],
-        date: "2026-12-20",
-        commit: "0046355f91aa3e48a5f55fa20289710550eb1fbc",
-        sheet_fingerprint: "3644428107ee579a",
-        note: "The eleventh reading, made on 2026-12-20 on the owner's delegation of 2026-11-28. The 7 messages that were newer than the sign-off of \
-               2026-12-08 (all of the server's: 0 changed and 7 new) were read in full against the glossary by the architect (the same reader, the \
-               same delegation): the two messages of the Verification page for the history of a removed key that is reached only through closed \
-               branches (verify.set_aside.heading and verify.set_aside.note, in which the architect changed one word, 削除 to 取り除く, the \
-               catalog's own word for removing a key) and the five messages of a tag on the creation's pages (stage.refs.heading_with_tags, \
-               stage.tag.published, stage.tag.kept, stage.ref.more_mixed and created.tag.published), applied as the architect gave them. The \
+        date: "2026-12-28",
+        commit: "1c93c8dd3caab81419cdcc8d37d58a6b9adc15e4",
+        sheet_fingerprint: "ee880a28a011a10b",
+        note: "The twelfth reading, made on 2026-12-28 on the owner's delegation of 2026-11-28. The 4 messages that were newer than the sign-off of \
+               2026-12-20 (all of the server's: 0 changed and 4 new) were read in full against the glossary by the architect (the same reader, the \
+               same delegation): the four start-up sentences of the schema version of the database file (provider.line.schema_migrated, \
+               provider.line.schema_too_new, provider.line.schema_no_room and provider.line.schema_busy). They were drafted by the dev team and \
+               accepted as they stood, except that the sentence for a file made by a newer planeter was changed by the architect so that it says \
+               before what the backup must have been taken (このデータベースを planeter {program} で使う前に取ったバックアップ), and the English the same. The katakana word for \
+               schema was kept as the word the operator reads in the database tool and in the documents, and the sentences say that the database was \
+               brought to its latest state (最新の状態), not updated (更新), which the catalog uses for edits of data. The \
                reader is not a native speaker of Japanese and says so: a reader of Japanese who finds a sentence unnatural should say so, and \
-               it is a one-line fix (a catalog edit, a regenerated sheet, a new line of this record). The ten earlier readings stand: the \
-               owner's six and the architect's seventh to tenth. This record replaces the one of 2026-12-08 (commit \
+               it is a one-line fix (a catalog edit, a regenerated sheet, a new line of this record). The eleven earlier readings stand: the \
+               owner's six and the architect's seventh to eleventh. This record replaces the one of 2026-12-20 (commit \
+               0046355f91aa3e48a5f55fa20289710550eb1fbc, sheet fingerprint 3644428107ee579a: the architect then read the 7 messages of the \
+               history set aside and of tags), the one of 2026-12-08 (commit \
                bb6ea6500808aa05fa548de3bbffaf852da3d6a4, sheet fingerprint b52dd33961630a42: the architect then read the 18 messages of 0.12.1), \
                the one of 2026-12-06 (commit 31e8437d8857613288127bc9740d1b21e614d8fd, sheet fingerprint a4c5a57ee401aad6: the architect then \
                read the 131 messages of the account pages), the one of 2026-12-02 (commit \

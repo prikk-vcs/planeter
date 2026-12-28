@@ -928,6 +928,10 @@ provider.line.rewrite_begin	f4208cfd914e0517
 provider.line.rewrite_end	2436cc9ce7538bf3
 provider.line.rewrite_unfinished	745b29d6f7501af4
 provider.line.rewrite_no_room	3ac85cf0fee62e50
+provider.line.schema_migrated	4277159ada17ccd5
+provider.line.schema_too_new	0b09e089ace6e872
+provider.line.schema_no_room	51ace8a63756f426
+provider.line.schema_busy	b1feb25a354e5cee
 provider.error.local_passwords_value	3882b2f4d040a347
 provider.error.local_passwords_no_provider	c4d90368d56aba0f
 provider.line.local_passwords_off	0cc53f4a386b6c28

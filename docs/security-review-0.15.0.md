@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | The security pass before 0.15.0, for what changed since 0.14.0 (the earlier reviews stay as the records of those releases). A **review by the architect of the design, the code paths and the evidence**, not an external audit. 0.15.0 is **groundwork for the storage plan, and it fixes one fault of the account step**: the database file knows its own version (one new table, `schema_migrations`), every program that opens it brings it up to date or refuses it, **an open of a current file writes nothing**, and four start-up sentences are new (English and Japanese). **No page, route, `/api` field, setting or dependency changes; the prikk floor stays 0.70.0.** |
-| Date | *(the system date, as the last step of preparation; written at the tag commit)* |
+| Date | 2026-12-28 (the system date, as the last step of preparation). |
 | Basis | threat model v0.15.0 (C-23n, C-23o, RR-29), RFC 016 Amendment 2 (accepted D-243; M-1 to M-9 and its verification table), the ledger (PK-117, PK-118), SCHEDULE D-239 to D-249, STATUS IS-125 e and f, IS-139, IS-140, IS-141, the packages A, A2, C, D and their reviews (`schema-corpus-`, `schema-corpus-2-`, `migrations-`, `migrations-d-review-v1.md`) and the candidate (`release-0-15-0-candidate-review-request.md` with its logs). |
 | Verdict | **No open finding blocks 0.15.0.** *(Where this review says "shown", it is a logged run (the team's, or CI's); where it says "reading", it is mine.)* |
 
