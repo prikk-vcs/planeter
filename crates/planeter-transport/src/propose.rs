@@ -108,6 +108,11 @@ impl Default for ProposeConfig {
 /// **prikk 0.58.0 on 2026-11-18/19** (`prikk sync accept`, the call the server makes, sampled from `/proc/<pid>/status`; the table,
 /// the least-squares fit and the scripts are in the 0.58 re-baseline review request) and is the *worst* of the shapes measured
 /// times 1.1: an admission that is too small kills a legitimate accept and flags the repository, one that is too large only queues.
+///
+/// **Measured again on prikk 0.71.0 (2026-12-29, the 0.16.0 floor move; PK-117, PK-118; IS-143)**, the call the server makes, two runs each, on a base repository: a blob of 10, 50 and 100 MiB (random) holds 3.02 ×, 3.004 × and 3.002 × the artifact
+/// (30.2, 150.2 and 300.2 MiB; 4.00 × on 0.58.0); 1,000 one-file patches (0.5 MiB of artifact) hold 2.4 to 2.6 MiB and 10,000 (5.0 MiB of artifact) 19.0 MiB. Every figure is under its model (4.5 × the artifact + 1.5 KiB an object + 10 MiB:
+/// 55, 235, 460, 13.7 and 47 MiB). **No constant changes.**
+///
 /// A new prikk release re-measures these (RFC 011: the cost table is per release). (Until 0.57.0 the accept read the whole artifact
 /// into memory: 7.0 × the artifact, 2 KiB a patch; since 0.58.0 it streams and its memory follows the largest object.)
 pub mod cost_model {

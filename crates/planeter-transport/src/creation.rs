@@ -79,6 +79,11 @@ const ARCHIVE_FILE: &str = "archive";
 /// changes (the rule, 1.1 × the worst measured, rounded up, never above the present value, gives 3.3 and 6.6, both above them). The import reads 9 % more than on
 /// 0.57.0 (it records the history it confirmed) and holds no more memory.
 ///
+/// **Measured again on prikk 0.71.0 (2026-12-28/29, the 0.16.0 floor move; PK-117, PK-118; IS-143)**, the same shapes, two runs each, and the same shapes on 0.70.0 beside them: `archive verify` holds 3.02 × (10 MiB),
+/// 3.004 × (50) and 3.002 × (100 MiB) the largest blob, as constant as before (**3.0 ×**); `archive import --adopt` holds **6.288 × (50 MiB) and 6.284 × (100 MiB)**, 7.63 × at 10 MiB (76.3 MiB, 70 MiB in the model) — **above
+/// the 6.0 × constant by 4.7 %, and by 9 % of the cost figure at 10 MiB** — and **the same figures on 0.70.0** (the shapes ran on both), so not new with 0.71.0; the admission ceiling (1.5 × the cost figure) holds
+/// every one (100 MiB: 628.4 MiB used, 610 MiB cost, 915 MiB ceiling); 100 files of 1 MiB: verify 4.4 MiB, import 103.5 MiB. **No constant changes** (a constant never changes in a floor package; the figures are in the review request).
+///
 /// * `archive verify` holds **3.00 ×** the archive's largest blob (3.00 to 3.02 × for one blob of 10, 50, 100 and 200 MiB,
 ///   random or zeros; 0.03 × for 100 files of 1 MiB; 0.15 × for a 4 MiB file edited 50 times);
 /// * `archive import` holds **6.00 ×** the largest blob (6.00 to 6.03 ×; 0.07 × and 0.24 × for the two many-file shapes);
