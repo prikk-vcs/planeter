@@ -3,6 +3,49 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
+## [0.15.0] — unreleased until tagged — the database knows its own version
+
+0.15.0 is **groundwork for the storage plan, and it fixes one fault of the account step**; it is **not a feature release** and **nothing a person sees on a page or in the API changes**. The database file now knows its own version: a table, `schema_migrations`, holds the versions it has been brought to, and **migration 1, the baseline, is the schema of 0.14.0, made by one path** (the same whether the file is new, from 0.14.0, or from any of the seventeen releases before it). **Every program that opens the file, the server and every `planeter operator` command, brings it up to date or refuses it, and says so in one sentence** (four new messages, English and Japanese). A file that is newer than the program is **refused before any write**, and the sentence names the planeter that made it. **An open of a current file writes nothing**: the account step of 0.10.0 to 0.14.0 recomputed one flag per account at every start, in quadratic time (about 16 minutes at 100,000 accounts) and wrote to the write-ahead log each time; it now runs once, in linear time. **0.14.0 still opens a 0.15.0 database** (item 4 below). **A later release will change the file in a way that 0.14.0 and 0.15.0 cannot undo** (planned as 0.17.0; 0.16.0 changes no database).
+
+### Before you upgrade
+
+1. **The prikk floor is unchanged: 0.70.0 or later** (`prikk --version`). **0.15.0 was tried with prikk 0.70.0 only.**
+2. **The first start migrates the file once.** It says one sentence on standard error, `The database was brought up to date, to schema version 1, in {seconds} s.`, and the same holds for **each `planeter operator` command that is the first to open the file** (`key add`, `account …`, `token …`: the sentence comes before the command's own output). **A large file starts a little longer once**; **a second program that opens the file at that moment waits for the first, or is told to try again in a moment** (`Another program is bringing this database up to date. Try again in a moment. Nothing was changed.`). If the disk has too little room for the migration, the start (or the command) is refused before anything is changed, in one sentence that says how much room and where.
+3. **A newer file is refused.** A planeter older than the file's version refuses it, **before any write**, and names the planeter that made it: `This database was made by planeter {program} (schema version {found}); this planeter knows schema version {known}. Use planeter {program} or a later one, or restore a backup taken before this database was used with it. Nothing was changed.` (the server exits with status 1, an operator command with 5).
+4. **The way back to 0.14.0 works on the file 0.15.0 has used.** The look ran the released 0.14.0, **with prikk 0.70.0**, on a copy of a database that 0.15.0 had migrated: `PRAGMA integrity_check` says `ok`; the 83 objects of `sqlite_master` are identical before and after (0.14.0 ignores the new table and leaves its row as it was); a person signs in; `planeter operator account set-password`, `account create` and `account list --check` work; the repositories are read, among them one delivered to by the 0.15.0 client; and 0.15.0 opens the file again afterwards with nothing to migrate and writes nothing. What 0.14.0 does on its own start is what it always did (the account step runs, and writes to the log).
+5. **The release that first changes the file for real (planned as 0.17.0; 0.16.0 changes no database) cannot be undone by opening the file with an older program.**
+
+### After you upgrade
+
+Nothing to do. **To read the schema version of a file:** `sqlite3 <file> "SELECT version, name, applied_by FROM schema_migrations ORDER BY version"` (`applied_by` is the planeter version that applied the migration; a file from before 0.15.0 has no such table, which is version 0, until the first open).
+
+### What an operator sees
+
+- **Four sentences are new**, on standard error, in English: the one above for a migration, the one for a newer file, one for a disk with too little room (`Bringing the database up to date needs {needed} of free room in {place}; {found} is free. Free some room and try again. Nothing was changed.`) and one for a second program at the same moment. `docs/accounts.md` lists them with the case for each.
+- **A start, an operator account or token command, on a database that is already current, writes nothing to it.** In 0.14.0 a server start wrote 16,512 bytes to the write-ahead log and `account list --check` 4,152 bytes, every time; 0.15.0 writes 0 (the second open in every one of the corpus runs, below).
+- **A server with many accounts starts in seconds where 0.10.0 to 0.14.0 took time that grew with the square of the number of accounts.** Measured on one file of 100,000 accounts that already hold their keys, one run each, on the same machine and cap (one core): **0.14.0's first start listened after 974.8 s and wrote 5,883,392 bytes to the log; 0.15.0's first start (the migration) listened after 0.1 s and wrote 20,632 bytes, and its second start after 0.1 s and wrote 0.** The time for a file of 100,000 accounts that have **no** key yet was not measured; the room it needs was (17,465,344 bytes asked for 10,343,480 written).
+
+### What a person sees
+
+Nothing. No page, route, API field, token, cookie, or setting changes (the equality look replayed 431 requests against 0.14.0 and 0.15.0 byte for byte: none differs; the only difference in the databases is the new table `schema_migrations` with one row, `applied_by 0.15.0`). The version string of the server and of the OpenAPI document is the one thing that differs, and it is the version.
+
+### If you build on the `planeter-*` crates
+
+Every crate moves to 0.15.0. In 0.x a breaking change is a minor bump; **these are the breaking ones**: **`planeter_store_sqlite::Step` and `OpenError::Step` are removed**, **`OpenError` has five new variants** and is not `#[non_exhaustive]`, and **`planeter_web::catalog::Key` has four new variants** and is not `#[non_exhaustive]` (a `match` on either without a wildcard stops compiling). Everything else is added or a behaviour that changed.
+
+- **`planeter-store-sqlite`:** **breaking:** the enum `Step` (and `Step::phrase`) is gone, and so is the variant `OpenError::Step`; `OpenError` gains `TooNew { found, known, applied_by }`, `NoRoom { needed, free, place }`, `Busy`, `Damaged` and `MigrationFailed { version, name, detail }`. New: `Migrated { to, seconds }` (re-exported) and `Stores::migrated: Option<Migrated>` (a new public field on `Stores`, which has private fields and cannot be built by a literal outside the crate). **Behaviour:** `SqliteDb::open` and `open_in_memory` now bring the file up to date, and a typed refusal is returned for a newer or damaged record; **every opener makes the whole schema**, `Part` only chooses which stores are built (asking for a store that was not built fails at once); the stores' own constructors (`new`, `new_observing`, …) no longer apply any schema (signatures kept). Only with the `test-support` feature: `SqliteDb::open_probing`, `SqliteDb::migrated` and `set_migration_failpoint`. The runner and its types (`Footprint`, `Need`, `Migration`, `Settings`, `Record`, …) are in private modules.
+- **`planeter-web`:** **breaking:** `catalog::Key` has four new variants (`ProviderLineSchemaMigrated`, `ProviderLineSchemaTooNew`, `ProviderLineSchemaNoRoom`, `ProviderLineSchemaBusy`). The OpenAPI document differs only in `info.version`.
+- **`planeter`** (the binary): `provider_env::schema_migrated_line` and `schema_refusal` are new; the crate is not a library API.
+- **`planeter-auth`, `planeter-ci`, `planeter-registry`, `planeter-store`, `planeter-core`, `planeter-prikk`, `planeter-transport`, `planeter-client`, `planeter-i18n`:** no public item changed.
+
+### Japanese
+
+**Four messages are new** (the four above); the Japanese reading of them is the architect's to sign off, **no reading has been recorded and no date is given here**. `planeter-i18n-sheet --status` on the candidate prints **4 new, 0 changed**. English is complete.
+
+### What is not in this release
+
+Stored handle keys, one handle namespace and the append-only account events log (0.17.0); a second connection; PostgreSQL; MariaDB; several server instances; and prikk 0.71.0 and later (the prikk floor does not move here).
+
 ## [0.14.0] — 2026-12-26 — the prikk floor is 0.70.0
 
 0.14.0 is **a compatibility release, kept small on purpose**, and it is **not a feature release**. **The prikk it needs moves from 0.63.0 to 0.70.0**: the server and `planeter-client` refuse to start with an older one and say which version they need; the container image carries it. The reason is prikk's: **0.61.0 to 0.69.0 can store a maintainer signature forged under a retired key's id, from an altered archive or bundle** (prikk's advisory GHSA-mpvf-89j5-w9rv; 0.70.0 refuses it before anything is written), and planeter takes archives from people: a repository's creation, a delivery, a person's `clone`. Around the move: **a tag in an archive is shown as a tag**; **the Verification page shows what prikk set aside**; **`planeter-client fetch` no longer says the server skipped updates when only a tag is new**; and **the read-cost table is measured again on 0.70.0**. **The database has no schema change** (that is the next release), and there is no second connection and no PostgreSQL.
