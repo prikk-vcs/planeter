@@ -273,6 +273,8 @@ By hand, in the repository's directory: look for processes (`ps -eo pid,args | g
 list with `prikk unlock`, clear a lock you have confirmed is stale with `prikk unlock --lock <path> --force`, and check with
 `prikk verify`; then `POST …/recovery` to clear the flag (it repeats the witnesses and the `verify`).
 
+The locks of an **archive export** that failed are not part of any of this: a download does not set the flag, and the server clears the five locks an export takes itself, when its own call fails and at its next start (see [creation.md](creation.md), on the export's memory); the recovery's allow-list above is unchanged.
+
 ### After a wrong repair
 
 `prikk doctor --recovery-list` lists the saved entries grouped by repair run; `prikk doctor --recovery-restore <run id>

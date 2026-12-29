@@ -390,6 +390,7 @@ A prikk repository has a **format** (a number). prikk 0.61.0 made **9** the form
   writes through planeter yet) plus a digest of the lengths and modification times of the files under `.prikk`, so a write made
   out of band invalidates the cache too — except one that keeps every length and lands in the same file-system timestamp, which
   only the counter would catch. A reader of a repository is never blocked by an export; a writer (part 3) will wait for it.
+  **A failed archive export is cleaned up** (`crates/planeter/tests/export_kill.rs`, `crates/planeter-transport/tests/export_locks.rs`): the kill matrix is prikk killed by its memory limit with the five locks held, the server killed with it, the deadline, the server's memory ceiling, and an export that succeeds (no `unlock` call): after each, no lock, the next download `200`, the next proposal `201`, no flag.
   Each fetch logs one line (`planeter: transport fetch repo=<opaque id> kind=… result=changed|unchanged cache=hit|miss|shared
   bytes=… wall_ms=… lease_wait_ms=…`); the counters (changed vs unchanged, kind, bytes, cache, lease wait, per-repository export
   count and hit rate, refusals by reason) are kept in memory for a future metrics endpoint.
