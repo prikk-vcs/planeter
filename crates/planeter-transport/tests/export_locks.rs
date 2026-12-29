@@ -101,7 +101,7 @@ fn make_repo(base: &Path, big: bool) -> PathBuf {
 }
 
 /// A stand-in `prikk` that logs every `unlock` call (its arguments) and passes everything to the real one. `mode` (the file) says more:
-/// `force-fails` makes `unlock --lock … --force` exit 1; `fails-early` makes `archive export` exit 1 at once, with no lock taken.
+/// `force-fails` makes `unlock --lock … --force` exit 1; `fails-early` makes `archive export` exit 1 at once, with no lock taken; `bundle-fails` does the same for `bundle export`; `outside` makes the listing of `unlock` name one lock of a kind of the five at a path **outside** the repository (prikk does not list a link, so this is the only way to meet that case).
 fn counting_prikk(base: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let real = String::from_utf8(
         Command::new("sh")
@@ -124,12 +124,15 @@ fn counting_prikk(base: &Path) -> (PathBuf, PathBuf, PathBuf) {
 if [ "$1" = unlock ]; then
   echo "$*" >> {log}
   if [ "$(cat {mode})" = force-fails ] && [ "$2" = --lock ]; then echo "unlock went wrong" >&2; exit 1; fi
+  if [ "$(cat {mode})" = outside ] && [ -z "$2" ]; then printf '%s\n  kind: container:ref-log\n  recorded pid: 4000000\n  liveness: does not appear to be running\n' "$(cat {outside})"; exit 0; fi
 fi
 if [ "$1" = archive ] && [ "$2" = export ] && [ "$(cat {mode})" = fails-early ]; then echo "error: this call failed before it took a lock" >&2; exit 1; fi
+if [ "$1" = bundle ] && [ "$2" = export ] && [ "$(cat {mode})" = bundle-fails ]; then echo "error: this bundle export failed" >&2; exit 1; fi
 exec {real} "$@"
 "#,
             log = log.display(),
-            mode = mode.display()
+            mode = mode.display(),
+            outside = base.join("outside-path").display()
         ),
     )
     .unwrap();
@@ -422,6 +425,26 @@ fn an_export_that_fails_before_it_takes_a_lock_clears_nothing() {
     );
 }
 
+#[test]
+fn a_failed_bundle_export_makes_no_unlock_call_the_clean_up_is_for_an_archive_export_only() {
+    need_prikk!();
+    let base = scratch("bundle-dir");
+    let (script, log, mode) = counting_prikk(&base);
+    let w = world("bundle", false, Some(script));
+    std::fs::write(&mode, "bundle-fails").unwrap();
+    let export = w.export(2048);
+    let (ref_name, _) = export
+        .plan(&w.record, Kind::Bundle, Some("heads/main"))
+        .unwrap();
+    let r = export.artifact(&w.record, Kind::Bundle, ref_name.as_deref(), &|| Ok(()));
+    assert_eq!(r.unwrap_err(), FetchError::ExportFailed);
+    assert_eq!(
+        unlock_calls(&log),
+        Vec::<String>::new(),
+        "a bundle export takes no lock: nothing is listed, nothing cleared"
+    );
+}
+
 // ------------------------------------------------------------------------------------------------ what it declines
 
 fn five_export_locks(w: &World) -> Vec<PathBuf> {
@@ -459,7 +482,7 @@ fn the_five_kinds_are_the_ones_prikk_prints_and_a_clean_up_of_exactly_them_clear
 }
 
 #[test]
-fn a_lock_of_another_kind_or_outside_the_repository_declines_the_whole_clean_up() {
+fn a_lock_of_another_kind_declines_the_whole_clean_up() {
     need_prikk!();
     // (what is added to the five, and what the text must say)
     for (case, rel, kind) in [
@@ -489,24 +512,33 @@ fn a_lock_of_another_kind_or_outside_the_repository_declines_the_whole_clean_up(
         );
         assert_eq!(w.hashes(), before);
     }
-    // a lock that is a link to somewhere else
-    let w = world("declines-outside", false, None);
-    five_export_locks(&w);
-    let outside = w.base.join("elsewhere");
-    std::fs::create_dir_all(&outside).unwrap();
-    std::fs::write(outside.join("a.lock"), "x").unwrap();
-    let link = w.record.path.join(".prikk/refs/containers/link.lock");
-    std::os::unix::fs::symlink(outside.join("a.lock"), &link).unwrap();
-    let listed = w.locks();
-    let driver = CliPrikkRepo::new(&w.record.path);
-    let r = clear_export_locks("fg01", &w.record.path.to_string_lossy(), "test", &driver);
-    if listed.iter().any(|(p, _)| p.ends_with("link.lock")) {
-        assert!(matches!(r, ExportCleanup::Declined(_)), "{r:?}");
-        assert_eq!(w.locks().len(), listed.len(), "nothing was cleared");
-    } else {
-        // prikk does not list a link: then there is nothing outside to decline, and the five are cleared
-        assert_eq!(r, ExportCleanup::Cleared(5));
-    }
+}
+
+#[test]
+fn a_lock_listed_outside_the_repositorys_own_prikk_declines_and_nothing_is_cleared() {
+    need_prikk!();
+    let base = scratch("outside-dir");
+    let (script, log, mode) = counting_prikk(&base);
+    let w = world("outside", true, Some(script));
+    let elsewhere = w.base.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let foreign = elsewhere.join("a.lock");
+    std::fs::write(&foreign, "x").unwrap();
+    std::fs::write(
+        base.join("outside-path"),
+        foreign.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    std::fs::write(&mode, "outside").unwrap();
+    let failing = w.export(16);
+    // The export's own error is what the caller gets; the listing named a lock of a kind of the five, in a place that is not the repository's.
+    assert_eq!(w.archive(&failing).unwrap_err(), FetchError::Ceiling);
+    assert_eq!(
+        unlock_calls(&log),
+        vec!["unlock".to_owned()],
+        "one listing; no clearing"
+    );
+    assert!(foreign.exists(), "the file outside is untouched");
 }
 
 #[test]
