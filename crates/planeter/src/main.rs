@@ -747,11 +747,20 @@ async fn main() {
                         eprintln!("planeter: cannot start the delivery sweep: {e}");
                     }
                     deliveries_service = Some(delivery);
-                    // ... and every flagged repository gets one unattended try, on a thread of its own so that the
-                    // server is listening meanwhile (a flagged repository refuses writes and still answers reads).
+                    // Every flagged repository gets one unattended try, on a thread of its own so that the
+                    // server is listening meanwhile (a flagged repository refuses writes and still answers reads) ...
+                    // ... after the locks of an archive export that a stopped server left have been cleared (whether or not recovery runs by
+                    // itself: an export is not a write, nothing was half-made). One thread, in this order: the two never look at a repository at once.
+                    // Only a repository with a dead record of an export is looked at by the first.
                     let at_start = recovery.clone();
-                    if unattended {
-                        std::thread::spawn(move || {
+                    std::thread::spawn(move || {
+                        for (repo, result) in at_start.clear_dead_exporters_at_start() {
+                            eprintln!(
+                                "planeter: start-up: repository {} left an archive export's locks: {result:?}",
+                                repo.as_str()
+                            );
+                        }
+                        if unattended {
                             for (repo, outcome) in at_start.recover_flagged_at_start() {
                                 match outcome {
                                     Some(o) => eprintln!(
@@ -765,8 +774,8 @@ async fn main() {
                                     ),
                                 }
                             }
-                        });
-                    }
+                        }
+                    });
                     recovery_service = Some(recovery);
                     Some(Arc::new(service))
                 }

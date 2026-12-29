@@ -866,6 +866,20 @@ impl ExportService {
             Kind::Bundle => driver.bundle_export(key.ref_name.as_deref().unwrap_or(""), &partial),
             Kind::Have => driver.sync_have(key.ref_name.as_deref().unwrap_or(""), &partial),
         };
+        // **A failed `archive export` may have left its five locks** (a kill inside the window in which it holds them: prikk's own, the
+        // server's deadline, a memory ceiling, a `SIGKILL` of prikk). This is the one place that knows exactly what happened: the call of ours has
+        // just ended without success and the repository's exclusive lease is still held, so no other prikk call of this server is running on it
+        // (`verify`, `log`, `archive verify` and `bundle export` take no lock). A **successful** export never reaches this code.
+        if let Err(e) = &exported
+            && key.kind == Kind::Archive
+        {
+            crate::recovery::clear_export_locks(
+                record.repo_id.as_str(),
+                &record.path.to_string_lossy(),
+                &format!("the archive export failed ({e})"),
+                &driver,
+            );
+        }
         // X is released as soon as the bytes are written: verification and serving hold no lock.
         drop(lease);
         if let Err(e) = exported {

@@ -60,6 +60,112 @@ pub const OUR_CAUSES: [&str; 7] = [
 /// The kinds of lock an accept leaves behind. A lock of any other kind is evidence we do not have.
 pub const KNOWN_LOCK_KINDS: [&str; 2] = ["active", "container:object-store"];
 
+/// The kinds of lock a **failed `archive export`** leaves behind (0.71.0 and 0.70.0 take the same five, in this order, whatever the size of the
+/// repository; the strings are the ones `prikk unlock` prints). **A constant of its own, not added to [`KNOWN_LOCK_KINDS`]:** the recovery meets a
+/// killed *write*, where a lock may stand for half-made state; here the call is known and read-only, and the server clears them only
+/// through [`clear_export_locks`], after its own export has ended without success.
+pub const EXPORT_LOCK_KINDS: [&str; 5] = [
+    "container:object-store",
+    "container:ref-log",
+    "container:ref-pointer-index",
+    "container:received-index",
+    "container:trust-policy",
+];
+
+/// What [`clear_export_locks`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportCleanup {
+    /// `unlock` listed nothing: there was nothing to clear (a call that failed before it took a lock).
+    NothingHeld,
+    /// This many locks were cleared, and a second listing showed none of the five.
+    Cleared(usize),
+    /// Something listed is not one of the five inside the repository's own `.prikk` (an `active` lock, a kind not on the list, a path
+    /// outside): **nothing was cleared**. The text says which.
+    Declined(String),
+    /// A prikk call failed, or a lock was still listed after its clearing: the text says what; the state is as it was, or as far as it got.
+    Failed(String),
+}
+
+/// **The one place a server clears the locks of an export that failed** (RFC 004 D-6, IS-144, D-258). The caller must hold the repository's
+/// exclusive lease and have just seen its own call to `archive export` end without success; this takes no lease and decides nothing about
+/// when. All three conditions or nothing happens: (1) every lock `unlock` lists is of one of the five [`EXPORT_LOCK_KINDS`] **and** inside the
+/// repository's own `.prikk` ([`inside_repository`], the recovery's own test), else the whole clean-up declines, with a log line naming the
+/// lock; (2) each is cleared with `unlock --lock <path> --force`; (3) a second listing must show none of the five, else a log line and
+/// nothing more. **No new prikk verb, no message, no setting, no page**: the log line is for a developer.
+pub fn clear_export_locks(
+    repo_name: &str,
+    repo_dir: &str,
+    why: &str,
+    driver: &dyn PrikkRepo,
+) -> ExportCleanup {
+    let listed = match driver.unlock_list() {
+        Ok(l) => l,
+        Err(e) => {
+            let text = format!("cannot list the locks: {e}");
+            eprintln!("planeter: repository {repo_name}: {why}: no lock was cleared ({text})");
+            return ExportCleanup::Failed(text);
+        }
+    };
+    if listed.is_empty() {
+        return ExportCleanup::NothingHeld;
+    }
+    for l in &listed {
+        let kind_ok = EXPORT_LOCK_KINDS.contains(&l.kind.as_str());
+        if !kind_ok || !inside_repository(repo_dir, &l.path) {
+            let text = format!(
+                "{} (kind {}) is {}",
+                l.path,
+                l.kind,
+                if kind_ok {
+                    "not inside the repository's own .prikk"
+                } else {
+                    "not a lock a failed export takes"
+                }
+            );
+            eprintln!("planeter: repository {repo_name}: {why}: no lock was cleared: {text}");
+            return ExportCleanup::Declined(text);
+        }
+    }
+    let mut cleared = 0usize;
+    for l in &listed {
+        if let Err(e) = driver.unlock_force(&l.path) {
+            let text = format!(
+                "cannot clear {} ({e}); {cleared} of {} cleared before it",
+                l.path,
+                listed.len()
+            );
+            eprintln!("planeter: repository {repo_name}: {why}: {text}");
+            return ExportCleanup::Failed(text);
+        }
+        cleared += 1;
+    }
+    match driver.unlock_list() {
+        Ok(after)
+            if after
+                .iter()
+                .any(|l| EXPORT_LOCK_KINDS.contains(&l.kind.as_str())) =>
+        {
+            let text = format!(
+                "{} lock(s) of an export are still listed after {cleared} were cleared",
+                after.len()
+            );
+            eprintln!("planeter: repository {repo_name}: {why}: {text}");
+            ExportCleanup::Failed(text)
+        }
+        Ok(_) => {
+            eprintln!(
+                "planeter: repository {repo_name}: {why}: cleared {cleared} lock(s) the failed export left"
+            );
+            ExportCleanup::Cleared(cleared)
+        }
+        Err(e) => {
+            let text = format!("cannot list the locks again after clearing {cleared}: {e}");
+            eprintln!("planeter: repository {repo_name}: {why}: {text}");
+            ExportCleanup::Failed(text)
+        }
+    }
+}
+
 /// An unattended run that finds only processes in its way looks again this often, and goes on doing so for at most this long
 /// at each of its looks (see the module documentation).
 const LOOK_AGAIN_EVERY: Duration = Duration::from_millis(250);
@@ -1512,6 +1618,106 @@ impl RecoveryService {
             return None;
         }
         self.run(record, "automatic", &[], None).ok()
+    }
+
+    /// At start-up, **before** [`RecoveryService::recover_flagged_at_start`]: a repository whose durable lease table holds a **dead record of an
+    /// `archive export`** (a server that stopped inside its window, with the five locks of the export left) has them cleared (IS-144, D-258).
+    /// The repository's exclusive lease is taken as every run does; the recovery's own witnesses are read through [`RecoveryService::look`] and
+    /// only the ones about the host are used (no live holder, no foreign process of prikk or bwrap on the repository: if anything stands in the
+    /// way, nothing is touched); [`clear_export_locks`] does the clearing, with its own three conditions; then the dead record is removed, so
+    /// that the next start does not look again. **A repository with no such record is not touched**: no `unlock` call is made for every
+    /// repository, whatever their number. Locks left by an older server with no record are a documented manual step. Returns what it did.
+    pub fn clear_dead_exporters_at_start(&self) -> Vec<(RepoId, ExportCleanup)> {
+        let orphans = match self.leases.orphans() {
+            Ok(o) => o,
+            Err(e) => {
+                eprintln!("planeter: cannot read the lease records: {e}");
+                return Vec::new();
+            }
+        };
+        let mut repos: Vec<RepoId> = Vec::new();
+        for o in orphans
+            .iter()
+            .filter(|o| o.class == "X" && o.operation == "archive export")
+        {
+            if !repos.contains(&o.repo_id) {
+                repos.push(o.repo_id.clone());
+            }
+        }
+        let mut out = Vec::new();
+        for repo in repos {
+            let record = match self.hosting.record(&repo) {
+                Ok(Some(r)) => r,
+                _ => continue,
+            };
+            let name = repo.as_str().to_owned();
+            let why = "start-up: the previous server stopped during an archive export";
+            {
+                let mut running = self
+                    .running
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if !running.insert(repo.clone()) {
+                    continue;
+                }
+            }
+            let _guard = RunningGuard {
+                set: &self.running,
+                repo: repo.clone(),
+            };
+            let Ok(driver) = self.driver(&record) else {
+                continue;
+            };
+            let lease = match self.leases.acquire(
+                &repo,
+                LeaseClass::Export,
+                "archive export",
+                self.config.lease_wait,
+            ) {
+                Ok(l) => l,
+                Err(e) => {
+                    eprintln!(
+                        "planeter: repository {name}: {why}: no lock was cleared (the repository's lease is not free: {e})"
+                    );
+                    continue;
+                }
+            };
+            let (_, plan) = match self.look(&record, &driver, lease.holder_id(), true) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let in_the_way: Vec<String> = plan
+                .blockers
+                .iter()
+                .filter(|b| {
+                    matches!(
+                        b.code,
+                        "lease_held" | "foreign_process" | "processes_uninspected"
+                    )
+                })
+                .map(|b| format!("{}: {}", b.code, b.detail))
+                .collect();
+            let result = if in_the_way.is_empty() {
+                clear_export_locks(&name, &record.path.to_string_lossy(), why, &driver)
+            } else {
+                let text = in_the_way.join("; ");
+                eprintln!("planeter: repository {name}: {why}: no lock was cleared ({text})");
+                ExportCleanup::Declined(text)
+            };
+            if matches!(
+                result,
+                ExportCleanup::Cleared(_) | ExportCleanup::NothingHeld
+            ) {
+                for o in orphans.iter().filter(|o| {
+                    o.repo_id == repo && o.class == "X" && o.operation == "archive export"
+                }) {
+                    let _ = self.leases.clear_orphan(&o.holder_id);
+                }
+            }
+            drop(lease);
+            out.push((repo, result));
+        }
+        out
     }
 
     /// At start-up, after `reconcile_at_start`: every flagged repository gets one unattended try. Returns the
