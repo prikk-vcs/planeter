@@ -1,0 +1,75 @@
+doctor repository: /srv/repo/.prikk
+verified repository: /srv/repo/.prikk
+active sessions: 1 total, 1 covered by sealed-history verification (default only, by construction -- see `prikk doctor` for the rest)
+verification stages: 17
+stage objects: evaluated
+stage refs: evaluated
+stage received-refs: evaluated
+stage local-tag-trust: evaluated
+stage ref-update-schema-trust: evaluated
+stage wal-replay: evaluated
+stage wal-persistence: evaluated
+stage rollback-drafts: evaluated
+stage wal-record-schema: evaluated
+stage active-wal-metadata: evaluated
+stage commit-witness: evaluated
+stage publication-reclassification: evaluated
+stage commit-index: evaluated
+stage lifecycle-cache: evaluated
+stage wal-ordering: evaluated
+stage object-connectivity: evaluated
+stage appended-file-tails: evaluated
+object items: 786 scanned, 0 failed
+unverifiable author signatures: 0
+block state items: 1 checked, 0 incomplete
+ref files: 2 scanned, 0 failed
+ref items: 1 scanned, 0 failed
+checked objects: 786
+checked blocks: 1
+checked rollback blocks: 0
+checked sealed rollback patches: 0
+checked WAL records: 0
+persisted WAL patches: 0
+checked refs: 1
+checked ref-log records: 1
+ref publication issues: 0
+signature envelope warnings: 0
+checked rollback draft WAL records: 0
+checked publication trust records: 3
+publication trust issues: 0
+sealed blocks: 1
+sealed-block 1fb257dee685f2c2f13463f0f14389f32048a35cbbe371f81cb5641a448c13b1: ed25519-594af667ec4d6118
+connectivity issues: 0
+interrupted appends: 1
+trailing partial patch container bytes: 0
+trailing partial block container bytes: 0
+trailing partial ref-state container bytes: 0
+trailing partial tag container bytes: 0
+trailing partial attestation container bytes: 0
+trailing partial blob container bytes: 0
+trailing partial recognition-claim container bytes: 0
+unreferenced remnants: 0
+unreached objects: 0
+warning: interrupted append in Patch at /srv/repo/.prikk/containers/patch/a.container/#63937: frame at byte offset 63937 claims more bytes than remain, but a sound frame starts at byte offset 63950; connectivity finds nothing that still needs it, so it is a harmless remnant, not damage
+trailing partial WAL bytes: 0
+trailing partial object index bytes: 0
+trailing partial pointer index bytes: 0
+trailing partial trust keys bytes: 0
+trailing partial trust policy bytes: 0
+trailing partial author keys bytes: 0
+trailing partial received index bytes: 0
+trailing partial pointer index generation log bytes: 0
+trailing partial received index generation log bytes: 0
+trailing partial trust policy generation log bytes: 0
+trailing partial ref log bytes: 0
+active WAL metadata: absent for empty WAL
+acknowledged commits: none recorded (this session has no commit witness)
+commit-index divergences: 0 that `commit` would trust, 0 it reads again
+lifecycle-cache divergences: 0
+merge-baseline divergences: 0
+active WAL ordering issues: 0
+warning [PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND]: object container Patch has a frame at /srv/repo/.prikk/containers/patch/a.container/#63937 that does not parse (frame at byte offset 63937 claims more bytes than remain, but a sound frame starts at byte offset 63950)
+  recommendation: no repair is required: the container record is made durable before its index entry, so a frame nothing still needs was never committed (an interrupted append, and whatever was written after it)
+info [PRIKK-DOCTOR-VERIFY-OK]: repository structural verification scan completed
+  recommendation: review the remaining diagnostics before deciding whether action is required
+issue summary: errors=0, warnings=1, info=1

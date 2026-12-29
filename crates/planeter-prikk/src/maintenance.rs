@@ -61,10 +61,22 @@ pub const KNOWN_UNREACHED_CODES: [&str; 2] = [UNREACHED_OBJECT_CODE, UNREACHED_C
 /// The code prikk gives to an incomplete final record at the end of an **object** container (patch, blob, block, …): `warning`, "no automated
 /// repair". prikk's answer (PK-122, D-260): the record was never named by anything, the next write appends behind it, readers step over it; `verify`
 /// stays ok, and a repair is not needed and there is none. **A remnant, not a problem** ([`Diagnostic::is_object_container_remnant`]). The code
-/// is matched, never the sentence (prikk rewrites the sentence in 0.73.0), and **no other code is read this way**: an incomplete end of the ref log,
+/// is matched, never the sentence (prikk rewrites the sentence in 0.73.0), and **no other code is read this way** but the one in [`OBJECT_INTERRUPTED_APPEND_CODE`]: an incomplete end of the ref log,
 /// the received index, the pointer index or the WAL has codes of its own and stays what it was.
 pub const OBJECT_CONTAINER_TRAILING_PARTIAL_CODE: &str =
     "PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL";
+
+/// The code prikk gives the **same bytes** once a later write has appended behind them (PK-122: "`verify` goes on naming one interrupted append, a harmless
+/// remnant"): a `warning` whose recommendation says "no repair is required: the container record is made durable before its index entry, so a frame
+/// nothing still needs was never committed". Read as a remnant on the same terms as [`OBJECT_CONTAINER_TRAILING_PARTIAL_CODE`] (exact code, a warning,
+/// naming no flag); recovery's own fresh `verify` (step 6) is what protects everything else.
+pub const OBJECT_INTERRUPTED_APPEND_CODE: &str = "PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND";
+
+/// The two codes of an incomplete record at the end of an **object** container: **exactly these, never a family by name**.
+pub const OBJECT_CONTAINER_REMNANT_CODES: [&str; 2] = [
+    OBJECT_CONTAINER_TRAILING_PARTIAL_CODE,
+    OBJECT_INTERRUPTED_APPEND_CODE,
+];
 
 /// The counts in an [`UNREACHED_CONTENT_CODE`] finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,12 +112,13 @@ impl Diagnostic {
 }
 
 impl Diagnostic {
-    /// A **warning of exactly [`OBJECT_CONTAINER_TRAILING_PARTIAL_CODE`] that names no repair** (no `--flag`): an incomplete end of an object container
-    /// that nothing names and readers step over. Neither a blocker nor a repair for recovery, as an `info` is neither. A warning of that code that
-    /// does name a flag (a later prikk that gives it a repair), or an error of it, is not this and is read as before.
+    /// A **warning of exactly one of [`OBJECT_CONTAINER_REMNANT_CODES`] that names no repair** (no `--flag`): an incomplete end of an object container
+    /// that nothing names and readers step over (before a later write: [`OBJECT_CONTAINER_TRAILING_PARTIAL_CODE`]; after it, the interrupted append:
+    /// [`OBJECT_INTERRUPTED_APPEND_CODE`]). Neither a blocker nor a repair for recovery, as an `info` is neither. A warning of those codes that
+    /// does name a flag (a later prikk that gives it a repair), or an error of them, is not this and is read as before.
     pub fn is_object_container_remnant(&self) -> bool {
         self.severity == Severity::Warning
-            && self.code == OBJECT_CONTAINER_TRAILING_PARTIAL_CODE
+            && OBJECT_CONTAINER_REMNANT_CODES.contains(&self.code.as_str())
             && self.named_flags().is_empty()
     }
 

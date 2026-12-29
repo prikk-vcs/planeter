@@ -2,12 +2,14 @@
 //! by `.git-exclude/review-requests/prikk-0-72-0-torn-containers-logs/scripts/n2_*.py`; the repository's path is replaced):
 //!
 //! * an incomplete end of an **object** container (`PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL`: "no automated repair"; prikk's answer is that readers
-//!   step over it and a repair is not needed) is a remnant: **neither a blocker nor a repair**, and for no other code;
+//!   step over it and a repair is not needed) is a remnant: **neither a blocker nor a repair**; so is the same end once a later write has appended behind it
+//!   (`PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND`: "no repair is required"); **for no other code**;
 //! * everything about the ref log (and the received index, the pointer index, the WAL) stays as it was: `--repair-tails` alone is allowed, anything beside
 //!   it that names another repair or sends the reader to another prikk command (`ref complete`, which signs) makes the plan a refusal.
 
 use planeter_prikk::maintenance::{
-    OBJECT_CONTAINER_TRAILING_PARTIAL_CODE, Repair, RepairPlan, parse_doctor_output,
+    OBJECT_CONTAINER_REMNANT_CODES, OBJECT_CONTAINER_TRAILING_PARTIAL_CODE,
+    OBJECT_INTERRUPTED_APPEND_CODE, Repair, RepairPlan, parse_doctor_output,
 };
 
 fn fixture(name: &str) -> String {
@@ -222,4 +224,105 @@ fn only_that_one_code_is_a_remnant_any_other_container_or_shape_is_not() {
     .unwrap();
     assert!(!with_repair.is_clean_for_recovery());
     assert!(matches!(with_repair.repair_plan(), RepairPlan::Refused(_)));
+}
+
+// ---- F2: the second code, after a later write has appended behind the incomplete record
+
+#[test]
+fn the_interrupted_append_after_the_resend_is_a_remnant_on_the_same_terms() {
+    // the real `doctor` text of a repository stopped inside a record and then written to again (the resend), prikk 0.72.0
+    let r = parse_doctor_output(&fixture(
+        "doctor-0.72.0-object-container-interrupted-append.txt",
+    ))
+    .unwrap();
+    assert_eq!((r.errors, r.warnings), (0, 1));
+    let d = r
+        .diagnostics
+        .iter()
+        .find(|d| d.code == OBJECT_INTERRUPTED_APPEND_CODE)
+        .expect("the finding");
+    assert!(d.named_flags().is_empty(), "it names no repair: {d:?}");
+    assert!(d.is_object_container_remnant() && d.is_note());
+    assert_eq!(r.object_container_remnants(), 1);
+    assert!(r.is_clean_for_recovery(), "{r:?}");
+    assert_eq!(r.repair_plan(), RepairPlan::Nothing);
+    assert!(r.named_repairs().is_empty());
+}
+
+#[test]
+fn the_interrupted_append_beside_a_ref_log_finding_is_refused_as_before() {
+    let ref_log = fixture("doctor-0.72.0-ref-log-pointer-leads-log.txt");
+    let mut parts = vec![only(
+        &fixture("doctor-0.72.0-object-container-interrupted-append.txt"),
+        OBJECT_INTERRUPTED_APPEND_CODE,
+    )];
+    parts.extend(diagnostics_of(&ref_log));
+    let r = parse_doctor_output(&report_of(&parts)).unwrap();
+    assert!(!r.is_clean_for_recovery());
+    assert!(
+        matches!(r.repair_plan(), RepairPlan::Refused(w) if w.contains("ref complete")),
+        "{:?}",
+        r.repair_plan()
+    );
+    // beside the `--repair-tails`-only warning: that repair, as before
+    let tail = fixture("doctor-0.72.0-ref-log-tail-alone.txt");
+    let mut parts = vec![only(
+        &fixture("doctor-0.72.0-object-container-interrupted-append.txt"),
+        OBJECT_INTERRUPTED_APPEND_CODE,
+    )];
+    parts.extend(
+        diagnostics_of(&tail)
+            .into_iter()
+            .filter(|d| d.starts_with("warning [")),
+    );
+    let both = parse_doctor_output(&report_of(&parts)).unwrap();
+    assert_eq!(both.repair_plan(), RepairPlan::Allowed(vec![Repair::Tails]));
+}
+
+#[test]
+fn the_two_codes_are_exactly_two_and_a_code_that_only_resembles_them_is_not_a_remnant() {
+    assert_eq!(
+        OBJECT_CONTAINER_REMNANT_CODES,
+        [
+            "PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL",
+            "PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"
+        ]
+    );
+    let make = |severity: &str, code: &str, recommendation: &str| {
+        format!(
+            "doctor repository: /srv/repo/.prikk\n{severity} [{code}]: x frame that does not parse\n  recommendation: {recommendation}\nissue summary: errors={}, warnings={}, info=0\n",
+            u8::from(severity == "error"),
+            u8::from(severity == "warning")
+        )
+    };
+    for code in OBJECT_CONTAINER_REMNANT_CODES {
+        assert!(
+            parse_doctor_output(&make("warning", code, "no repair is required"))
+                .unwrap()
+                .is_clean_for_recovery(),
+            "{code}"
+        );
+        // an error of the code, or a warning that names a repair: read as before
+        assert!(
+            !parse_doctor_output(&make("error", code, "no repair is required"))
+                .unwrap()
+                .is_clean_for_recovery(),
+            "{code} as an error"
+        );
+        let named =
+            parse_doctor_output(&make("warning", code, "run `prikk doctor --repair-tails`"))
+                .unwrap();
+        assert!(!named.is_clean_for_recovery(), "{code} naming a flag");
+    }
+    // codes that contain the same words, or end in an append: not remnants
+    for code in [
+        "PRIKK-DOCTOR-APPENDED-FILE-TRAILING-PARTIAL",
+        "PRIKK-DOCTOR-WAL-INTERRUPTED-APPEND",
+        "PRIKK-DOCTOR-REF-LOG-INTERRUPTED-APPEND",
+        "PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND-X",
+        "PRIKK-DOCTOR-INTERRUPTED-APPEND",
+    ] {
+        let r = parse_doctor_output(&make("warning", code, "no repair is required")).unwrap();
+        assert!(!r.is_clean_for_recovery(), "{code}");
+    }
 }

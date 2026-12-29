@@ -554,6 +554,8 @@ struct Report {
     pending_at_kill: usize,
     recovery_steps: Vec<String>,
     resumed: Duration,
+    /// The instance the stop and the recovery were made in (its server is stopped): a test may go on with it.
+    inst: Instance,
 }
 
 /// The fixture of the kill tests: patches whose files are big enough that the **blob container ends larger than the patch container**, so that
@@ -950,11 +952,10 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) ->
         assert!(v.contains("\"ok\": true"), "[{tag}] {v}");
         let doctor = prikk(&inst.forge, &fx.forge_keys, &["doctor"]);
         // prikk's two names for the same bytes: before the next write the incomplete end is `…-TRAILING-PARTIAL`; once the resend has appended
-        // behind it, `verify` counts it as an interrupted append (`…-OBJECT-INTERRUPTED-APPEND`, "no repair is required").
+        // behind it, `verify` counts it as an interrupted append (`…-OBJECT-INTERRUPTED-APPEND`, "no repair is required"): after the resend it is that.
         assert!(
-            doctor.contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND")
-                || doctor.contains("PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL"),
-            "[{tag}] the remnant is still in the repository"
+            doctor.contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"),
+            "[{tag}] the remnant is still in the repository, named as an interrupted append"
         );
         for lang in ["en", "ja"] {
             let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
@@ -962,9 +963,12 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) ->
             let plan = String::from_utf8_lossy(&plan).into_owned();
             assert_eq!(status, 200, "[{tag}] {plan}");
             let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
-            // **Not asserted: that the plan has no blocker.** After the resend prikk names the same bytes `PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND`
-            // (a warning, "no repair is required"), a code the reader does not take for a remnant (the handoff: "and for no other code"), so the
-            // plan of this repository carries a `doctor_problems` blocker from now on. The test prints it and the review request reports it.
+            // After the resend prikk names the same bytes `PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND` (a warning, "no repair is required"): the second
+            // code of a remnant. The plan has no blocker, in either language.
+            assert!(
+                parsed["plan"]["blockers"].as_array().unwrap().is_empty(),
+                "[{tag}/{lang}] {plan}"
+            );
             assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
             let (status, page) = http(
                 server.port,
@@ -1004,6 +1008,7 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) ->
         pending_at_kill,
         recovery_steps,
         resumed,
+        inst,
     }
 }
 
@@ -1076,6 +1081,199 @@ fn recovery_converges_unattended_when_a_300_patch_accept_is_stopped_inside_a_rec
             r.pending_at_kill, r.recovery_steps, r.resumed
         );
     }
+}
+
+/// Twenty more patches on the client's history, built against what the instance's repository has now (its server stopped): the second artifact.
+fn followup_artifact(fx: &Fixture, inst: &Instance, count: u32) -> Vec<u8> {
+    let (client, client_keys) = (fx.dir.join("client"), fx.dir.join("client-keys"));
+    for i in 0..count {
+        std::fs::write(
+            client.join(format!("g{i}.txt")),
+            format!("second {i}\n").repeat(100),
+        )
+        .unwrap();
+        prikk(
+            &client,
+            &client_keys,
+            &["commit", "--from-worktree", "-m", &format!("g{i}")],
+        );
+    }
+    prikk(&client, &client_keys, &["seal", "--allow-no-audit"]);
+    let have = fx.dir.join("second.have");
+    prikk(
+        &inst.forge,
+        &fx.forge_keys,
+        &[
+            "sync",
+            "have",
+            "heads/main",
+            "--output",
+            have.to_str().unwrap(),
+        ],
+    );
+    let art_path = fx.dir.join("second.art");
+    prikk(
+        &client,
+        &client_keys,
+        &[
+            "sync",
+            "build",
+            "heads/main",
+            "--have",
+            have.to_str().unwrap(),
+            "--output",
+            art_path.to_str().unwrap(),
+        ],
+    );
+    std::fs::read(&art_path).unwrap()
+}
+
+/// **A second stop** (F2 of the torn-containers package): the repository already carries the remnant of the first stop, named by prikk an
+/// interrupted append now that the resend wrote behind it. A later stop of another accept (inside a record of the blob container, past the old end)
+/// flags the repository again, and the recovery **converges unattended**: the old remnant must not stop it. `verify` ok, one more revision after
+/// the second resend, and no blocker in the plan of either language afterwards.
+#[test]
+fn a_second_stop_after_a_stop_inside_a_record_and_its_resend_converges_unattended_as_well() {
+    if needs_tools() {
+        return;
+    }
+    let fx = build_kill_fixture("sigkill-300-twice", 300);
+    let tag = "twice";
+    let first = kill_and_recover(
+        &fx,
+        "first-stop-inside-a-record",
+        fx.fsize_in_the_patches(60) + 7,
+        true,
+    );
+    let inst = first.inst;
+    let repo = RepoId::new("r1");
+    assert!(
+        prikk(&inst.forge, &fx.forge_keys, &["doctor"])
+            .contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"),
+        "[{tag}] the repository carries the first stop's interrupted append"
+    );
+    let art2 = followup_artifact(&fx, &inst, 20);
+    // A limit past everything the repository holds now: the first file the second accept pushes over it is the blob container (the largest).
+    let largest = file_sizes(&inst.forge).values().copied().max().unwrap();
+    let fsize = largest + 2_500;
+    let _ = std::fs::remove_file(inst.dir.join("stand-in/accept-status"));
+    let bin = stand_in_prlimit(&inst.dir, fsize);
+    let mut server = start_with(&inst.dir, true, Some(&bin));
+    let port = server.port;
+    let body = frame(r#"{"title":"second","client":"propose-kill/2"}"#, &art2);
+    let sender = std::thread::spawn(move || http(port, "POST", PROPOSE, &propose_headers(), &body));
+    let status = wait_for_exit(&mut server.child, Duration::from_secs(300)).unwrap_or_else(|| {
+        panic!("[{tag}] the second accept was not stopped by the {fsize} byte limit")
+    });
+    let _ = server.child.wait();
+    let _ = sender.join();
+    assert_eq!(status.signal(), Some(9), "[{tag}] {status}");
+    let at_the_limit = file_sizes(&inst.forge)
+        .values()
+        .filter(|len| **len == fsize)
+        .count();
+    assert_eq!(at_the_limit, 1, "[{tag}] exactly one file is {fsize} bytes");
+    let doctor = prikk(&inst.forge, &fx.forge_keys, &["doctor"]);
+    eprintln!(
+        "[{tag}] the second stop at {fsize} bytes; doctor after it: interrupted append {}, trailing partial {}",
+        doctor.contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"),
+        doctor.contains("PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL")
+    );
+    assert!(
+        doctor.contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"),
+        "[{tag}] the old remnant is still there"
+    );
+    assert_eq!(
+        change_store(&inst).list_changes(&repo, None).unwrap().len(),
+        1,
+        "[{tag}] the first proposal only"
+    );
+
+    // Next start, automatic recovery on: the flag is set from the durable lease record and the recovery clears it by itself.
+    let server = start(&inst.dir, true);
+    let end = Instant::now() + Duration::from_secs(120);
+    while flagged(&inst) {
+        assert!(
+            Instant::now() < end,
+            "[{tag}] automatic recovery did not clear the flag; the plan says: {}",
+            String::from_utf8_lossy(&http(server.port, "GET", RECOVERY, &bearer(), b"").1)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let recoveries = Stores::open(inst.dir.join("db.sqlite"))
+        .unwrap()
+        .recoveries
+        .clone();
+    let closed = Instant::now() + Duration::from_secs(20);
+    let runs = loop {
+        let runs = recoveries.recent(&repo, 5).unwrap();
+        if runs.first().is_some_and(|r| r.outcome.is_some()) || Instant::now() > closed {
+            break runs;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(
+        runs.len(),
+        2,
+        "[{tag}] the first stop's recovery and this one"
+    );
+    assert_eq!(
+        (runs[0].actor.as_str(), runs[0].outcome.as_deref()),
+        ("automatic", Some("recovered"))
+    );
+    assert!(
+        runs[0]
+            .steps
+            .iter()
+            .all(|s| s.outcome.as_deref() == Some("ok")),
+        "[{tag}] {:?}",
+        runs[0].steps
+    );
+    let doctor_step = runs[0].steps.iter().find(|s| s.name == "doctor").unwrap();
+    assert!(
+        doctor_step
+            .detail
+            .contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND"),
+        "[{tag}] the run's own doctor saw the old remnant and went on: {}",
+        doctor_step.detail
+    );
+
+    // The second resend: one more revision; `verify` ok; no blocker in either language.
+    let (status, reply) = http(
+        server.port,
+        "POST",
+        PROPOSE,
+        &propose_headers(),
+        &frame(r#"{"title":"second","client":"propose-kill/2"}"#, &art2),
+    );
+    let reply = String::from_utf8_lossy(&reply).into_owned();
+    assert_eq!(status, 201, "[{tag}] {reply}");
+    let changes = change_store(&inst);
+    assert_eq!(changes.list_changes(&repo, None).unwrap().len(), 2);
+    let change_id = json_str(&reply, "proposal_id").expect("proposal_id");
+    assert_eq!(
+        changes.revisions_of(&change_id).unwrap().len(),
+        1,
+        "[{tag}] exactly one revision for the second proposal"
+    );
+    assert!(changes.open_intents(&repo).unwrap().is_empty());
+    let v = prikk(&inst.forge, &fx.forge_keys, &["verify", "--format", "json"]);
+    assert!(v.contains("\"ok\": true"), "[{tag}] {v}");
+    for lang in ["en", "ja"] {
+        let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
+        let (status, plan) = http(server.port, "GET", RECOVERY, &headers, b"");
+        let plan = String::from_utf8_lossy(&plan).into_owned();
+        assert_eq!(status, 200, "[{tag}] {plan}");
+        let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
+        assert!(
+            parsed["plan"]["blockers"].as_array().unwrap().is_empty(),
+            "[{tag}/{lang}] {plan}"
+        );
+        assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
+    }
+    let mut server = server;
+    let _ = server.child.kill();
+    let _ = server.child.wait();
 }
 
 // ================================================================================================ a failed accept: refused or incomplete? (D1)
