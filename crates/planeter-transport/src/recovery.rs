@@ -795,7 +795,7 @@ fn evaluate(
                     .diagnostics
                     .iter()
                     .filter(|d| d.severity != planeter_prikk::maintenance::Severity::Info)
-                    .find(|d| !d.is_unreached_note())
+                    .find(|d| !d.is_note())
                     .map(|d| format!("{:?} [{}]: {}", d.severity, d.code, d.message))
                     .unwrap_or_default()
             ),

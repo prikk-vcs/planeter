@@ -58,6 +58,14 @@ pub const UNREACHED_CONTENT_CODE: &str = "PRIKK-DOCTOR-UNREACHED-CONTENT";
 /// (recovery stops and keeps the text), so a renamed or split finding is never silently counted as something else.
 pub const KNOWN_UNREACHED_CODES: [&str; 2] = [UNREACHED_OBJECT_CODE, UNREACHED_CONTENT_CODE];
 
+/// The code prikk gives to an incomplete final record at the end of an **object** container (patch, blob, block, …): `warning`, "no automated
+/// repair". prikk's answer (PK-122, D-260): the record was never named by anything, the next write appends behind it, readers step over it; `verify`
+/// stays ok, and a repair is not needed and there is none. **A remnant, not a problem** ([`Diagnostic::is_object_container_remnant`]). The code
+/// is matched, never the sentence (prikk rewrites the sentence in 0.73.0), and **no other code is read this way**: an incomplete end of the ref log,
+/// the received index, the pointer index or the WAL has codes of its own and stays what it was.
+pub const OBJECT_CONTAINER_TRAILING_PARTIAL_CODE: &str =
+    "PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL";
+
 /// The counts in an [`UNREACHED_CONTENT_CODE`] finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnreachedContent {
@@ -91,6 +99,42 @@ impl Diagnostic {
     }
 }
 
+impl Diagnostic {
+    /// A **warning of exactly [`OBJECT_CONTAINER_TRAILING_PARTIAL_CODE`] that names no repair** (no `--flag`): an incomplete end of an object container
+    /// that nothing names and readers step over. Neither a blocker nor a repair for recovery, as an `info` is neither. A warning of that code that
+    /// does name a flag (a later prikk that gives it a repair), or an error of it, is not this and is read as before.
+    pub fn is_object_container_remnant(&self) -> bool {
+        self.severity == Severity::Warning
+            && self.code == OBJECT_CONTAINER_TRAILING_PARTIAL_CODE
+            && self.named_flags().is_empty()
+    }
+
+    /// A note that recovery goes past: an unreached-object note or an object-container remnant.
+    pub fn is_note(&self) -> bool {
+        self.is_unreached_note() || self.is_object_container_remnant()
+    }
+
+    /// The first backtick-quoted **`prikk` command other than `prikk doctor …`** that the message or recommendation names (`prikk ref complete heads/main`,
+    /// say), without the backticks. Recovery runs nothing but allow-listed `doctor` repairs: a diagnostic that sends the reader to another prikk command
+    /// (one that signs, as `ref complete` does) makes the whole report one a person decides, even if it also names a repair we would run.
+    pub fn names_other_prikk_command(&self) -> Option<String> {
+        let text = format!(
+            "{} {}",
+            self.message,
+            self.recommendation.as_deref().unwrap_or("")
+        );
+        text.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::trim)
+            .find(|span| {
+                let mut words = span.split_whitespace();
+                words.next() == Some("prikk") && words.next().is_some_and(|w| w != "doctor")
+            })
+            .map(str::to_owned)
+    }
+}
+
 impl DoctorReport {
     /// The unreached content prikk 0.57.0 reports (patches and blobs that nothing reaches), if it does.
     pub fn unreached_content(&self) -> Option<UnreachedContent> {
@@ -108,15 +152,23 @@ impl DoctorReport {
             .count() as u32
     }
 
-    /// Whether recovery may go on: nothing but information and unreached-object notes. (A report with one of those beside any
-    /// other problem is not clean for recovery.)
+    /// How many diagnostics are [`Diagnostic::is_object_container_remnant`]s (an incomplete end of an object container).
+    pub fn object_container_remnants(&self) -> u32 {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.is_object_container_remnant())
+            .count() as u32
+    }
+
+    /// Whether recovery may go on: nothing but information, unreached-object notes and object-container remnants. (A report with one of those
+    /// beside any other problem is not clean for recovery.)
     pub fn is_clean_for_recovery(&self) -> bool {
         self.errors == 0
-            && self.warnings == self.unreached_notes()
+            && self.warnings == self.unreached_notes() + self.object_container_remnants()
             && self
                 .diagnostics
                 .iter()
-                .all(|d| d.severity == Severity::Info || d.is_unreached_note())
+                .all(|d| d.severity == Severity::Info || d.is_note())
     }
 
     /// Nothing but information: no error, no warning. (Stale locks are not a diagnostic of `doctor`.)
@@ -162,9 +214,25 @@ impl DoctorReport {
         for d in self
             .diagnostics
             .iter()
-            .filter(|d| d.severity != Severity::Info && !d.is_unreached_note())
+            .filter(|d| d.severity != Severity::Info && !d.is_note())
         {
             let flags = d.named_flags();
+            // A diagnostic that sends the reader to another prikk command (`ref complete`, which signs; `unlock`) is a person's: refused even beside a
+            // repair we would run. It says everything it names, the flags that are not on the list included.
+            if let Some(command) = d.names_other_prikk_command() {
+                let mut named = vec![format!("`{command}`")];
+                named.extend(
+                    flags
+                        .iter()
+                        .filter(|f| Repair::from_flag(f).is_none())
+                        .cloned(),
+                );
+                return RepairPlan::Refused(format!(
+                    "[{}] names {}: run neither it nor a repair beside it (planeter runs only the idempotent `doctor` repairs it allows)",
+                    d.code,
+                    named.join(" and ")
+                ));
+            }
             if flags.is_empty() {
                 return RepairPlan::Refused(format!("[{}] names no repair", d.code));
             }

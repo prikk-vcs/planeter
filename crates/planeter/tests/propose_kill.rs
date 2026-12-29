@@ -10,7 +10,7 @@
 //! * re-sending **the same artifact** resumes the intent, completes, and records **exactly one** revision, derived from
 //!   the first attempt's list, though by then a prefix of the patches was already pending.
 //!
-//! Two tests: one over a 1,000-patch artifact killed once (as part 3b), one over a 300-patch artifact killed at four points. **Where the accept
+//! Three tests: one over a 1,000-patch artifact killed once (as part 3b), one over a 300-patch artifact killed at four points (between records), one killed at two points **inside a record** (the container ends in an incomplete record: prikk's remnant, which recovery lets pass; D-260). **Where the accept
 //! is killed is a size, not a moment.** prikk 0.71.0 waits for the disk once per chunk and not once per object, so a 300-patch accept takes
 //! 55 ms to 0.3 s instead of 5 to 24 s, and a poll of the bytes under `.prikk` cannot land inside it on a fast machine (CI's runner: the window was
 //! missed). The accept's writes, in order: one append per patch to `containers/patch/a.container`, one per blob to `containers/blob/a.container`,
@@ -680,11 +680,20 @@ fn wait_for_exit(child: &mut Child, within: Duration) -> Option<ExitStatus> {
 /// Send the fixture's artifact to a server whose accept is **stopped by a size limit**: the accept dies at the write that would take a file past
 /// `fsize` bytes, and the stand-in `prlimit` SIGKILLs the server at once ([`stand_in_prlimit`]). Then walk the whole recovery: restart with automatic
 /// recovery off (the state a person would find), then on (the server recovers by itself), then send the same artifact again.
-fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64) -> Report {
+///
+/// `inside_record: false` moves `fsize` to the record boundary below it ([`between_records`]); `true` leaves it where it is, **inside a record**: the
+/// container ends in an incomplete record (what a stop by a size limit, or a power loss, leaves). prikk's answer to that (PK-122, D-260): the record was
+/// never named by anything, the next write appends behind it, readers step over it, and a repair is not needed. The recovery must then converge **unattended**
+/// just the same (`doctor` names `PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL`, a warning with no repair, which is a remnant and not a blocker).
+fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) -> Report {
     let inst = instance(fx, tag);
     let repo = RepoId::new("r1");
     let n = fx.patches as usize;
-    let fsize = between_records(fx, tag, fsize);
+    let fsize = if inside_record {
+        fsize
+    } else {
+        between_records(fx, tag, fsize)
+    };
 
     // First start: send the artifact on a thread. The accept stops at `fsize` and the server is killed with it: there is nothing to watch.
     let bin = stand_in_prlimit(&inst.dir, fsize);
@@ -723,6 +732,17 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64) -> Report {
     // so nothing is pending: prikk 0.56.0 and later write the claims last). A kill before the accept wrote anything, or after it ended,
     // is a missed window, and a missed window fails the test; it never passes silently.
     assert_kill_in_window(tag, grown_at_kill, pending_at_kill, fx.full_growth);
+    // The guard for the points inside a record: the container really ends in an incomplete record (prikk names it), and the other points really do not.
+    {
+        let doctor = prikk(&inst.forge, &fx.forge_keys, &["doctor"]);
+        assert_eq!(
+            doctor.contains("PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL"),
+            inside_record,
+            "[{tag}] the stop at {fsize} bytes {} an incomplete record (the stop must be {} a record)",
+            if inside_record { "left no" } else { "left" },
+            if inside_record { "inside" } else { "between" }
+        );
+    }
     eprintln!(
         "[{tag}] stopped at {fsize} bytes of {} (the accept's exit status {}): {grown_at_kill} of {} bytes written ({} %), {pending_at_kill} of {n} patches pending",
         at_the_limit[0].display(),
@@ -828,7 +848,8 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64) -> Report {
     while flagged(&inst) {
         assert!(
             Instant::now() < end,
-            "[{tag}] automatic recovery did not clear the flag"
+            "[{tag}] automatic recovery did not clear the flag; the plan says: {}",
+            String::from_utf8_lossy(&http(server.port, "GET", RECOVERY, &bearer(), b"").1)
         );
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -922,6 +943,61 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64) -> Report {
     assert_eq!(changes.list_changes(&repo, None).unwrap().len(), 1);
     assert!(changes.open_intents(&repo).unwrap().is_empty());
     assert_eq!(pending_count(&inst.forge, &fx.forge_keys), n);
+    if inside_record {
+        // The remnant stays in the repository (prikk appended the resend behind it): `verify` is ok, and the repository's page (both
+        // languages) does not speak of an incomplete record.
+        let v = prikk(&inst.forge, &fx.forge_keys, &["verify", "--format", "json"]);
+        assert!(v.contains("\"ok\": true"), "[{tag}] {v}");
+        let doctor = prikk(&inst.forge, &fx.forge_keys, &["doctor"]);
+        // prikk's two names for the same bytes: before the next write the incomplete end is `…-TRAILING-PARTIAL`; once the resend has appended
+        // behind it, `verify` counts it as an interrupted append (`…-OBJECT-INTERRUPTED-APPEND`, "no repair is required").
+        assert!(
+            doctor.contains("PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND")
+                || doctor.contains("PRIKK-DOCTOR-OBJECT-CONTAINER-TRAILING-PARTIAL"),
+            "[{tag}] the remnant is still in the repository"
+        );
+        for lang in ["en", "ja"] {
+            let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
+            let (status, plan) = http(server.port, "GET", RECOVERY, &headers, b"");
+            let plan = String::from_utf8_lossy(&plan).into_owned();
+            assert_eq!(status, 200, "[{tag}] {plan}");
+            let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
+            // **Not asserted: that the plan has no blocker.** After the resend prikk names the same bytes `PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND`
+            // (a warning, "no repair is required"), a code the reader does not take for a remnant (the handoff: "and for no other code"), so the
+            // plan of this repository carries a `doctor_problems` blocker from now on. The test prints it and the review request reports it.
+            assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
+            let (status, page) = http(
+                server.port,
+                "GET",
+                "/alice/forge",
+                &[("Accept-Language", lang.to_owned())],
+                b"",
+            );
+            let page = String::from_utf8_lossy(&page).into_owned();
+            assert_eq!(status, 200, "[{tag}/{lang}] {page}");
+            for (what, text) in [("page", &page)] {
+                let lower = text.to_lowercase();
+                for word in [
+                    "trailing",
+                    "incomplete record",
+                    "remnant",
+                    "doctor_problems",
+                ] {
+                    assert!(
+                        !lower.contains(word),
+                        "[{tag}/{lang}] the {what} says {word:?}"
+                    );
+                }
+            }
+            eprintln!(
+                "[{tag}/{lang}] after the resend: plan {} bytes, not flagged, blockers {}, doctor view {}; page {} bytes, nothing about a record",
+                plan.len(),
+                parsed["plan"]["blockers"],
+                parsed["plan"]["doctor"],
+                page.len()
+            );
+        }
+    }
     let _ = server.child.kill();
     let _ = server.child.wait();
     Report {
@@ -948,7 +1024,7 @@ fn a_server_killed_in_the_middle_of_a_1000_patch_accept_recovers_by_itself_and_a
     let fx = build_kill_fixture("sigkill-1000", 1000);
     // Half way through the appends of the patches (about a tenth of the accept's bytes, the point the test always had): a prefix of the patches
     // stored and no blob.
-    let r = kill_and_recover(&fx, "1000", fx.fsize_in_the_patches(50));
+    let r = kill_and_recover(&fx, "1000", fx.fsize_in_the_patches(50), false);
     eprintln!(
         "1000 patches: killed with {} pending; recovery steps {:?}; the resumed accept took {:?}",
         r.pending_at_kill, r.recovery_steps, r.resumed
@@ -971,7 +1047,30 @@ fn recovery_converges_wherever_a_300_patch_accept_is_killed() {
         ("blobs-90pct", fx.fsize_in_the_blobs(90)),
     ];
     for (tag, fsize) in points {
-        let r = kill_and_recover(&fx, tag, fsize);
+        let r = kill_and_recover(&fx, tag, fsize, false);
+        eprintln!(
+            "{tag}: killed with {} of {n} pending; recovery steps {:?}; the resumed accept took {:?}",
+            r.pending_at_kill, r.recovery_steps, r.resumed
+        );
+    }
+}
+
+#[test]
+fn recovery_converges_unattended_when_a_300_patch_accept_is_stopped_inside_a_record() {
+    if needs_tools() {
+        return;
+    }
+    let fx = build_kill_fixture("sigkill-300-inside", 300);
+    let n = fx.patches as usize;
+    // Two points that are **not** moved to a record boundary: one among the patch appends, one among the blob appends (the odd offsets make a
+    // boundary hit improbable, and the guard in `kill_and_recover` fails the test if one was hit). The other four points of the test above stay
+    // between records.
+    let points = [
+        ("patches-inside-a-record", fx.fsize_in_the_patches(60) + 7),
+        ("blobs-inside-a-record", fx.fsize_in_the_blobs(60) + 7),
+    ];
+    for (tag, fsize) in points {
+        let r = kill_and_recover(&fx, tag, fsize, true);
         eprintln!(
             "{tag}: killed with {} of {n} pending; recovery steps {:?}; the resumed accept took {:?}",
             r.pending_at_kill, r.recovery_steps, r.resumed
