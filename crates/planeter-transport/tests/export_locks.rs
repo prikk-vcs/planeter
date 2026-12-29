@@ -694,3 +694,94 @@ fn at_start_a_lock_that_is_not_an_exports_declines_and_leaves_the_record() {
     assert_eq!(w.locks().len(), 6);
     assert_eq!(w.leases.orphans().unwrap().len(), 1);
 }
+
+// ------------------------------------------------------------------------------------------------ N0 (D-262): the witness at the first call site
+
+/// A table that names a foreign prikk on `path` for `for_how_long` after its first reading (`None`: for ever), then an empty one.
+struct ForeignFor {
+    path: PathBuf,
+    for_how_long: Option<Duration>,
+    first: std::sync::OnceLock<std::time::Instant>,
+    parent: u32,
+    command: Vec<String>,
+}
+impl ForeignFor {
+    fn new(path: &Path, for_how_long: Option<Duration>) -> Self {
+        ForeignFor {
+            path: path.to_path_buf(),
+            for_how_long,
+            first: std::sync::OnceLock::new(),
+            parent: 1,
+            command: vec![
+                "/usr/bin/prikk".into(),
+                "archive".into(),
+                "export".into(),
+                "/tmp/by-hand.archive".into(),
+                path.to_string_lossy().into_owned(),
+            ],
+        }
+    }
+}
+impl ProcessTable for ForeignFor {
+    fn processes(&self) -> Vec<ProcessInfo> {
+        let first = *self.first.get_or_init(std::time::Instant::now);
+        if self.for_how_long.is_some_and(|d| first.elapsed() >= d) {
+            return Vec::new();
+        }
+        let _ = &self.path;
+        vec![ProcessInfo::new(91_007, self.parent, self.command.clone())]
+    }
+}
+
+#[test]
+fn a_foreign_prikk_alive_at_the_failure_declines_the_clean_up_five_locks_stay_and_the_exports_own_error_is_unchanged()
+ {
+    need_prikk!();
+    let w = world("n0-foreign-alive", true, None);
+    let before = w.hashes();
+    let failing = w
+        .export(16)
+        .with_process_table(Arc::new(ForeignFor::new(&w.record.path, None)));
+    let started = std::time::Instant::now();
+    assert_eq!(w.archive(&failing).unwrap_err(), FetchError::Ceiling);
+    assert!(
+        started.elapsed() >= Duration::from_millis(1500),
+        "the witness looked again for a while before it gave up: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(w.locks().len(), 5, "nothing was cleared");
+    assert_eq!(w.hashes(), before);
+    // The lease went back all the same; nothing is recorded for a restart (the next start's sweep has no record: a documented manual step).
+    assert_eq!(w.leases.holder_of(&w.record.repo_id), None);
+    assert!(w.leases.orphans().unwrap().is_empty());
+}
+
+#[test]
+fn a_foreign_prikk_that_is_gone_after_half_a_second_is_waited_for_and_the_locks_are_cleared() {
+    need_prikk!();
+    let w = world("n0-foreign-gone", true, None);
+    let failing = w.export(16).with_process_table(Arc::new(ForeignFor::new(
+        &w.record.path,
+        Some(Duration::from_millis(500)),
+    )));
+    assert_eq!(w.archive(&failing).unwrap_err(), FetchError::Ceiling);
+    assert_eq!(w.locks(), vec![], "the second look found nobody: cleared");
+}
+
+#[test]
+fn a_prikk_that_is_our_own_descendant_or_names_another_repository_is_not_a_foreign_holder() {
+    need_prikk!();
+    // our own child (the parent chain reaches this process): ours, whatever it names
+    let w = world("n0-ours", true, None);
+    let mut table = ForeignFor::new(&w.record.path, None);
+    table.parent = std::process::id();
+    let failing = w.export(16).with_process_table(Arc::new(table));
+    assert_eq!(w.archive(&failing).unwrap_err(), FetchError::Ceiling);
+    assert_eq!(w.locks(), vec![], "our own child does not stand in the way");
+    // a foreign prikk on some other repository
+    let w = world("n0-other", true, None);
+    let table = ForeignFor::new(Path::new("/srv/somewhere/else/fg99"), None);
+    let failing = w.export(16).with_process_table(Arc::new(table));
+    assert_eq!(w.archive(&failing).unwrap_err(), FetchError::Ceiling);
+    assert_eq!(w.locks(), vec![]);
+}

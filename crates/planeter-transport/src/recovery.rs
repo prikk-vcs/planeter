@@ -299,6 +299,92 @@ fn names_repository(argv: &[String], dir: &str) -> bool {
     is_tool(argv) && argv.iter().any(|a| a.contains(dir))
 }
 
+/// **The witness about the host, in one place:** which processes of the table are a `prikk` or `bwrap` that is not ours and names or holds the
+/// repository (`dir`, `path`), and how many tools (or unidentifiable processes) could not be looked into. *Ours* is this process and every
+/// descendant of it (`me`); a process whose parent is gone is nobody's descendant. Used by the recovery's `gather` and by
+/// [`export_witness_about_the_host`].
+fn foreign_processes(
+    table: &[ProcessInfo],
+    me: u32,
+    dir: &str,
+    path: &std::path::Path,
+) -> (Vec<ProcView>, usize) {
+    let parent_of: std::collections::HashMap<u32, u32> =
+        table.iter().map(|p| (p.pid, p.parent)).collect();
+    let ours = |mut pid: u32| {
+        for _ in 0..64 {
+            if pid == me {
+                return true;
+            }
+            match parent_of.get(&pid) {
+                Some(p) if *p != 0 && *p != pid => pid = *p,
+                _ => return false,
+            }
+        }
+        false
+    };
+    let repo_real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut uninspected = 0usize;
+    let mut processes: Vec<ProcView> = Vec::new();
+    for p in table.iter().filter(|p| p.pid != me && !ours(p.pid)) {
+        let tool = is_tool(&p.argv);
+        let foreign = tool && (names_repository(&p.argv, dir) || holds_repository(p, &repo_real));
+        if foreign {
+            processes.push(ProcView {
+                pid: p.pid,
+                command: p.argv.join(" ").chars().take(300).collect(),
+            });
+        } else if !p.inspection.complete && (tool || p.argv.is_empty()) {
+            // A tool (or something we cannot even identify) that we were not allowed to look into: not safe,
+            // not unsafe — counted, and said.
+            uninspected += 1;
+        }
+    }
+    (processes, uninspected)
+}
+
+/// **N0 (D-262): the witness at the first call site of [`clear_export_locks`]** (the failure path of our own `archive export`). prikk's condition
+/// for `unlock --force` is that the process which held the locks has ended; our own call has, but a failed export is also what a *foreign*
+/// holder produces (an operator's `prikk` on the repository's directory holds locks, our export meets `lock-conflict`). So the recovery's own
+/// witness is read here too: no `prikk` or `bwrap` that is not ours names or holds the repository, and no tool we could not look into.
+/// **A process that is only just exiting is given time** (the child of a prikk we killed is in the table, parentless, for a moment): the table is
+/// read again every 250 ms for at most 2 s, as the recovery's unattended run does. `Err` carries what stayed (the pids and command lines, or
+/// the count not inspected); nothing is touched by this function.
+pub fn export_witness_about_the_host(
+    table: &dyn ProcessTable,
+    repo_dir: &str,
+) -> Result<(), String> {
+    let path = std::path::Path::new(repo_dir);
+    let me = std::process::id();
+    let since = Instant::now();
+    loop {
+        let (foreign, uninspected) = foreign_processes(&table.processes(), me, repo_dir, path);
+        if foreign.is_empty() && uninspected == 0 {
+            return Ok(());
+        }
+        if since.elapsed() + LOOK_AGAIN_EVERY > LOOK_AGAIN_FOR {
+            let mut parts: Vec<String> = Vec::new();
+            if !foreign.is_empty() {
+                parts.push(format!(
+                    "foreign_process: {}",
+                    foreign
+                        .iter()
+                        .map(|p| format!("{}: {}", p.pid, p.command))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ));
+            }
+            if uninspected > 0 {
+                parts.push(format!(
+                    "processes_uninspected: {uninspected} process(es) could not be inspected"
+                ));
+            }
+            return Err(parts.join("; "));
+        }
+        std::thread::sleep(LOOK_AGAIN_EVERY);
+    }
+}
+
 /// Read `/proc/<pid>/cwd` and `/proc/<pid>/fd/*` of a process. Whatever cannot be read (another user's process) makes
 /// the inspection incomplete.
 fn inspect(proc_dir: &std::path::Path) -> Inspection {
@@ -868,38 +954,7 @@ impl RecoveryService {
         let dir = record.path.to_string_lossy().into_owned();
         let me = std::process::id();
         let table = self.processes.processes();
-        let parent_of: std::collections::HashMap<u32, u32> =
-            table.iter().map(|p| (p.pid, p.parent)).collect();
-        let ours = |mut pid: u32| {
-            for _ in 0..64 {
-                if pid == me {
-                    return true;
-                }
-                match parent_of.get(&pid) {
-                    Some(p) if *p != 0 && *p != pid => pid = *p,
-                    _ => return false,
-                }
-            }
-            false
-        };
-        let repo_real = std::fs::canonicalize(&record.path).unwrap_or_else(|_| record.path.clone());
-        let mut uninspected = 0usize;
-        let mut processes: Vec<ProcView> = Vec::new();
-        for p in table.iter().filter(|p| p.pid != me && !ours(p.pid)) {
-            let tool = is_tool(&p.argv);
-            let foreign =
-                tool && (names_repository(&p.argv, &dir) || holds_repository(p, &repo_real));
-            if foreign {
-                processes.push(ProcView {
-                    pid: p.pid,
-                    command: p.argv.join(" ").chars().take(300).collect(),
-                });
-            } else if !p.inspection.complete && (tool || p.argv.is_empty()) {
-                // A tool (or something we cannot even identify) that we were not allowed to look into: not safe,
-                // not unsafe — counted, and said.
-                uninspected += 1;
-            }
-        }
+        let (processes, uninspected) = foreign_processes(&table, me, &dir, &record.path);
         let intents = self
             .changes
             .open_intents(repo)

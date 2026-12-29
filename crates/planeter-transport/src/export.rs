@@ -357,6 +357,8 @@ pub struct ExportService {
     slots: Slots,
     /// The record of where each trusted key came from (RFC 013 D-4); `None` where the pages and the JSON show no key list.
     key_events: Option<Arc<dyn planeter_store::KeyEventStore>>,
+    /// The host's process table, read by the clean-up after a failed `archive export` (N0, D-262); `/proc` unless a test says otherwise.
+    processes: Arc<dyn crate::recovery::ProcessTable>,
 }
 
 impl ExportService {
@@ -385,7 +387,15 @@ impl ExportService {
             listings: Mutex::new(HashMap::new()),
             slots,
             key_events: None,
+            processes: Arc::new(crate::recovery::ProcFs),
         }
+    }
+
+    /// Test seam: the host's process table, as the clean-up after a failed `archive export` reads it.
+    #[must_use]
+    pub fn with_process_table(mut self, table: Arc<dyn crate::recovery::ProcessTable>) -> Self {
+        self.processes = table;
+        self
     }
 
     /// Give the service the record of where each key came from, so that [`ExportService::repo_keys`] can answer (RFC 013 D-4).
@@ -873,12 +883,25 @@ impl ExportService {
         if let Err(e) = &exported
             && key.kind == Kind::Archive
         {
-            crate::recovery::clear_export_locks(
-                record.repo_id.as_str(),
-                &record.path.to_string_lossy(),
-                &format!("the archive export failed ({e})"),
-                &driver,
-            );
+            let dir = record.path.to_string_lossy();
+            let why = format!("the archive export failed ({e})");
+            // **N0 (D-262):** a failed export is also what a foreign holder of the locks produces (a prikk an operator runs on this
+            // directory): the recovery's own witness about the host is read first, with its bounded second look; if a process stays, the
+            // locks stay (as on a server without this clean-up) and the log says so.
+            match crate::recovery::export_witness_about_the_host(&*self.processes, &dir) {
+                Ok(()) => {
+                    crate::recovery::clear_export_locks(
+                        record.repo_id.as_str(),
+                        &dir,
+                        &why,
+                        &driver,
+                    );
+                }
+                Err(text) => eprintln!(
+                    "planeter: repository {}: {why}: no lock was cleared ({text})",
+                    record.repo_id.as_str()
+                ),
+            }
         }
         // X is released as soon as the bytes are written: verification and serving hold no lock.
         drop(lease);

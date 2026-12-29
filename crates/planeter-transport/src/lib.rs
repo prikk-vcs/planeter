@@ -63,7 +63,7 @@ pub use recovery::{
     Blocker, Cause, DeliveryCompletion, EXPORT_LOCK_KINDS, ExportCleanup, Inspection,
     Note as RecoveryNote, Outcome as RecoveryOutcome, Plan as RecoveryPlan, ProcFs, ProcessInfo,
     ProcessTable, RecoveryConfig, RecoveryError, RecoveryResult, RecoveryService, classify_cause,
-    clear_export_locks, inside_repository,
+    clear_export_locks, export_witness_about_the_host, inside_repository,
 };
 pub use refusal::{Denied, Recheck};
 pub use reviews::{
