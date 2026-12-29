@@ -391,6 +391,12 @@ fn the_cost_model_is_one_table_with_the_measured_multiples() {
     assert!(cost_model::admission_cost(largest) <= 1024 * MIB);
     assert!(cost_model::admission_cost(largest + MIB) > 1024 * MIB - MIB);
     assert_eq!(cost_model::largest_archive_admitted(MIB), None);
+    // The arithmetic saturates and never wraps, whatever the size (7.0 x, and the ceiling's 1.5 x of it): no panic, no small number for a huge archive. (Past 2.6e17 bytes, about 230 PiB,
+    // the product with 70 saturates and the ceiling is no longer above the cost; no archive is a million times the 100 MiB bound.)
+    assert_eq!(cost_model::import_cost(u64::MAX), 10 * MIB + u64::MAX / 10);
+    let _ = cost_model::import_ceiling(u64::MAX);
+    assert!(cost_model::import_ceiling(1 << 50) > cost_model::import_cost(1 << 50));
+    assert!(cost_model::admission_cost(u64::MAX) >= cost_model::import_cost(1 << 50));
 }
 
 // ---------------------------------------------------------------------------------------------------- empty
