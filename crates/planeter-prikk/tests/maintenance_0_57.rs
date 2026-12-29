@@ -105,3 +105,70 @@ fn the_unreached_family_is_closed() {
             .is_none()
     );
 }
+
+// ---- prikk 0.72.0's pointer to `unlock --pid` (F1 of the torn-containers package)
+
+#[test]
+fn the_real_0_72_0_listing_with_the_one_holder_line_reads_as_0_71_0_does() {
+    let old =
+        parse_unlock_output(&fixture("unlock-0.71.0-five-locks-one-dead-process.txt")).unwrap();
+    let new =
+        parse_unlock_output(&fixture("unlock-0.72.0-five-locks-one-dead-process.txt")).unwrap();
+    assert_eq!(old.len(), 5);
+    // The same five locks, as 0.71.0 lists them: the line adds none, changes no liveness, and the count it states (5) is the number of locks above it.
+    assert_eq!(new, old);
+    assert!(new.iter().all(|l| l.recorded_pid == 311339));
+    assert!(
+        new.iter()
+            .all(|l| l.liveness.starts_with("does not appear to be running"))
+    );
+    let text = fixture("unlock-0.72.0-five-locks-one-dead-process.txt");
+    let hint = text
+        .lines()
+        .find(|l| l.contains("of these were left by one process"))
+        .unwrap();
+    let count: usize = hint.split(' ').next().unwrap().parse().unwrap();
+    assert_eq!(
+        count,
+        new.len(),
+        "N in the line equals the locks listed above it"
+    );
+}
+
+#[test]
+fn a_line_that_only_looks_like_the_one_holder_line_stays_unreadable() {
+    let base = fixture("unlock-0.72.0-five-locks-one-dead-process.txt");
+    let hint = "5 of these were left by one process (recorded pid 311339): `prikk unlock --pid 311339` lists them and clears them all after asking once";
+    assert!(base.contains(hint));
+    for (what, bad) in [
+        (
+            "a different command in the span",
+            hint.replace(
+                "prikk unlock --pid 311339",
+                "prikk unlock --force --pid 311339",
+            ),
+        ),
+        (
+            "another command",
+            hint.replace("prikk unlock --pid 311339", "prikk seal --pid 311339"),
+        ),
+        (
+            "a pid that differs",
+            hint.replace("`prikk unlock --pid 311339`", "`prikk unlock --pid 311340`"),
+        ),
+        ("no count", hint.replacen("5 of these", " of these", 1)),
+        (
+            "a count that is not a number",
+            hint.replacen("5 of these", "five of these", 1),
+        ),
+        ("a pid that is not a number", hint.replace("311339", "abc")),
+        (
+            "other words after the span",
+            format!("{hint} and removes them"),
+        ),
+    ] {
+        let text = base.replace(hint, &bad);
+        assert_ne!(text, base, "{what}");
+        assert!(parse_unlock_output(&text).is_err(), "{what}: {bad}");
+    }
+}

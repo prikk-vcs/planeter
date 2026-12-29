@@ -1,0 +1,27 @@
+/srv/repo/.prikk/refs/containers/pointer-index.lock
+  kind: container:ref-pointer-index
+  recorded pid: 311339
+  recorded start: 5233195
+  liveness: does not appear to be running: no process has the recorded pid; not proof it is safe to clear
+/srv/repo/.prikk/refs/containers/log.lock
+  kind: container:ref-log
+  recorded pid: 311339
+  recorded start: 5233195
+  liveness: does not appear to be running: no process has the recorded pid; not proof it is safe to clear
+/srv/repo/.prikk/refs/containers/received-index.lock
+  kind: container:received-index
+  recorded pid: 311339
+  recorded start: 5233195
+  liveness: does not appear to be running: no process has the recorded pid; not proof it is safe to clear
+/srv/repo/.prikk/trust/policy.lock
+  kind: container:trust-policy
+  recorded pid: 311339
+  recorded start: 5233195
+  liveness: does not appear to be running: no process has the recorded pid; not proof it is safe to clear
+/srv/repo/.prikk/containers/objects.lock
+  kind: container:object-store
+  recorded pid: 311339
+  recorded start: 5233195
+  liveness: does not appear to be running: no process has the recorded pid; not proof it is safe to clear
+
+liveness is advisory only: "does not appear to be running" and "unknown" are NOT proof it is safe to clear. What each word means, and what each platform records to decide it, is defined in one place (https://prikk.org/docs/reference/concurrency-locking.html#what-the-three-liveness-words-mean). Clear a lock only if you have independently confirmed the process that created it is gone.

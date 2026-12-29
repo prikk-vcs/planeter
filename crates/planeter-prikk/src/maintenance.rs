@@ -429,7 +429,32 @@ fn detail(lines: &mut std::iter::Peekable<std::str::Lines<'_>>, name: &str) -> R
         })
 }
 
+/// prikk 0.72.0 prints, below the locks that one process left (more than one, the process gone), a pointer to its own command:
+/// ``N of these were left by one process (recorded pid P): `prikk unlock --pid P` lists them and clears them all after asking once``.
+/// **Exactly that shape**: a count `N` and a pid `P` (digits), and the span `prikk unlock --pid P` with **the same `P`**. A line of any other shape is
+/// not this and stays unreadable. The line is a note for the reader of the listing: it is dropped, and **nothing runs `--pid`** (we clear by `--lock`).
+fn is_one_holder_hint(line: &str) -> bool {
+    fn digits(s: &str) -> bool {
+        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+    }
+    let Some((count, rest)) = line.split_once(" of these were left by one process (recorded pid ")
+    else {
+        return false;
+    };
+    let Some((pid, rest)) = rest.split_once("): `prikk unlock --pid ") else {
+        return false;
+    };
+    let Some((again, rest)) = rest.split_once("` ") else {
+        return false;
+    };
+    digits(count)
+        && digits(pid)
+        && again == pid
+        && rest == "lists them and clears them all after asking once"
+}
+
 /// Read the stdout of `prikk unlock` (the listing; it clears nothing).
+/// A line of prikk 0.72.0 that points to `unlock --pid` is read and dropped (see [`is_one_holder_hint`] for its exact shape); any other unknown line is unreadable.
 pub fn parse_unlock_output(stdout: &str) -> Result<Vec<LockInfo>> {
     let mut out: Vec<LockInfo> = Vec::new();
     let mut lines = stdout.lines().peekable();
@@ -451,6 +476,10 @@ pub fn parse_unlock_output(stdout: &str) -> Result<Vec<LockInfo>> {
                 return Err(unreadable("text after the advisory paragraph"));
             }
             break;
+        }
+        if is_one_holder_hint(line) {
+            // prikk 0.72.0's pointer to `unlock --pid`: read and dropped. It adds no lock, changes no liveness, and nothing ever runs `--pid`.
+            continue;
         }
         if !line.starts_with('/') || line.starts_with(' ') || line.contains(' ') {
             return Err(unreadable(
