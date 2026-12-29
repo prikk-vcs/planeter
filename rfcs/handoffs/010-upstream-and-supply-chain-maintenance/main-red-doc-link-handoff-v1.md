@@ -1,0 +1,10 @@
+# STOP THE LINE (T9): main is red again, on a documentation lint — Implementation Handoff (v1)
+
+| | |
+|---|---|
+| Document | **Do this before anything else, before N0 of the torn-containers package.** CI run `52527172752` (push `19ef945`, which carries K) is red on one step: `build` / "Documentation (-D warnings)". Every other job is green (msrv, supply-chain, the three clients, maintenance-gates, enf2). |
+| The error | `crates/planeter-transport/src/recovery.rs:1625`: `error: public documentation for 'clear_dead_exporters_at_start' links to private item 'RecoveryService::look'` (`-D rustdoc::private-intra-doc-links`). The doc comment of the public method says ``…are read through [`RecoveryService::look`] and…``; `look` is private. |
+| The fix | **Test-free, documents only: write the name without the link brackets** (``…read through `RecoveryService::look` and…``) — or link nothing. **One word-level change in one comment; no code, no test.** Nothing else in this commit. |
+| Evidence | Run, through the runner and with the published prikk first on `PATH` as before: **`RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`** (exit 0), plus `cargo fmt --all --check`. **That command is CI's step, is in `tools/gates.sh` (the `doc` plan, lines 329, 347, 370) and was not in the list of gates I gave you: my list for K named fmt, floor, pin, clippy and the test crates, and your K request lists the same. The omission is mine as much as yours; from now on every package's gates include the `doc` step** (and any public-API-touching commit of yours: `cargo doc` whenever a doc comment or a public item changed). |
+| Why I did not make the edit myself | `recovery.rs` is a crate source in the shared checkout; you are about to edit it (N0). I write documents, not code, there. The working tree was clean when I looked (`git status` empty at `19ef945`). |
+| End | One commit, "main is red (T9): a doc comment linked to a private item"; push nothing; **a line in the review request with the output of the doc step**; then N0. I push after reading the tip and read CI before anything else. |
