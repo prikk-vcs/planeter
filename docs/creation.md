@@ -136,6 +136,8 @@ admitted from the heavy pool by §4):
    the creator becomes the administrator → `ready`;
 4. the stage is removed.
 
+**What an archive carries.** prikk's own sentence, from its letter of 2026-12-29 (PK-122): *"an archive carries the history; what this repository trusts, and its format, stay its own."* So the repository made here is made at the format this server creates (`--repository-format 10`), whatever format the repository the archive came from has, and it trusts only the keys the creator typed.
+
 **The rule for the final `verify`.** A repository whose every carried key was adopted must `verify` clean (`verified: true`). When the creator
 left a key out (or typed none), a branch signed by a key left out lands under `remotes/` and `verify` exits 1 with **`publication-trust` and
 nothing else**: that is the consequence of the choice, reported as `verified: false` with the page's plain sentence that *nothing is verified or
