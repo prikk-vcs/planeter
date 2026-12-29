@@ -1622,7 +1622,7 @@ impl RecoveryService {
 
     /// At start-up, **before** [`RecoveryService::recover_flagged_at_start`]: a repository whose durable lease table holds a **dead record of an
     /// `archive export`** (a server that stopped inside its window, with the five locks of the export left) has them cleared (IS-144, D-258).
-    /// The repository's exclusive lease is taken as every run does; the recovery's own witnesses are read through [`RecoveryService::look`] and
+    /// The repository's exclusive lease is taken as every run does; the recovery's own witnesses are read through `RecoveryService::look` and
     /// only the ones about the host are used (no live holder, no foreign process of prikk or bwrap on the repository: if anything stands in the
     /// way, nothing is touched); [`clear_export_locks`] does the clearing, with its own three conditions; then the dead record is removed, so
     /// that the next start does not look again. **A repository with no such record is not touched**: no `unlock` call is made for every
