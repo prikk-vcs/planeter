@@ -368,19 +368,25 @@ fn verify_exit(fix: &Fix, record: &RepositoryRecord) -> i32 {
 fn the_cost_model_is_one_table_with_the_measured_multiples() {
     const MIB: u64 = 1 << 20;
     assert_eq!(cost_model::verify_cost(100 * MIB), 10 * MIB + 300 * MIB);
-    assert_eq!(cost_model::import_cost(100 * MIB), 10 * MIB + 600 * MIB);
+    assert_eq!(cost_model::import_cost(100 * MIB), 10 * MIB + 700 * MIB);
     assert_eq!(
         cost_model::admission_cost(100 * MIB),
         cost_model::import_cost(100 * MIB)
     );
     assert_eq!(cost_model::verify_ceiling(100 * MIB), 465 * MIB);
-    assert_eq!(cost_model::import_ceiling(100 * MIB), 915 * MIB);
-    // The ceiling clears what was measured (3.02 x and 6.03 x of one 10 MiB blob; 3.00 and 6.00 for the larger).
+    assert_eq!(cost_model::import_ceiling(100 * MIB), 1065 * MIB);
+    // The ceiling clears what was measured (3.02 x and 7.63 x of one 10 MiB blob; 3.00 and 6.29 for the larger, prikk 0.71.0).
     for mib in [10u64, 50, 100, 200] {
         assert!(cost_model::verify_ceiling(mib * MIB) > mib * MIB * 303 / 100);
-        assert!(cost_model::import_ceiling(mib * MIB) > mib * MIB * 604 / 100);
+        assert!(cost_model::import_ceiling(mib * MIB) > mib * MIB * 764 / 100);
     }
-    // The inverse: a 4 GiB host's quarter (1 GiB) admits just under 170 MiB.
+    // And the cost itself is not below what was measured, which is what the pool hands out by (6.29 x at 50 and 100 MiB;
+    // at 10 MiB the base covers 7.63 x).
+    for mib in [10u64, 50, 100, 200] {
+        assert!(cost_model::import_cost(mib * MIB) >= mib * MIB * 629 / 100);
+    }
+    assert!(cost_model::import_cost(10 * MIB) >= 10 * MIB * 763 / 100);
+    // The inverse: a pool of 1 GiB admits just under 145 MiB (170 MiB at 6.0 x).
     let largest = cost_model::largest_archive_admitted(1024 * MIB).unwrap();
     assert!(cost_model::admission_cost(largest) <= 1024 * MIB);
     assert!(cost_model::admission_cost(largest + MIB) > 1024 * MIB - MIB);

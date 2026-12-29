@@ -80,13 +80,16 @@ const ARCHIVE_FILE: &str = "archive";
 /// 0.57.0 (it records the history it confirmed) and holds no more memory.
 ///
 /// **Measured again on prikk 0.71.0 (2026-12-28/29, the 0.16.0 floor move; PK-117, PK-118; IS-143)**, the same shapes, two runs each, and the same shapes on 0.70.0 beside them: `archive verify` holds 3.02 × (10 MiB),
-/// 3.004 × (50) and 3.002 × (100 MiB) the largest blob, as constant as before (**3.0 ×**); `archive import --adopt` holds **6.288 × (50 MiB) and 6.284 × (100 MiB)**, 7.63 × at 10 MiB (76.3 MiB, 70 MiB in the model) — **above
-/// the 6.0 × constant by 4.7 %, and by 9 % of the cost figure at 10 MiB** — and **the same figures on 0.70.0** (the shapes ran on both), so not new with 0.71.0; the admission ceiling (1.5 × the cost figure) holds
-/// every one (100 MiB: 628.4 MiB used, 610 MiB cost, 915 MiB ceiling); 100 files of 1 MiB: verify 4.4 MiB, import 103.5 MiB. **No constant changes** (a constant never changes in a floor package; the figures are in the review request).
+/// 3.004 × (50) and 3.002 × (100 MiB) the largest blob, as constant as before (**3.0 ×**, unchanged); `archive import --adopt` holds **6.288 × (50 MiB) and 6.284 × (100 MiB)**, 7.63 × at 10 MiB (76.3 MiB, 70 MiB in the model) —
+/// **above the 6.0 × constant by 4.7 %, and by 9 % of the cost figure at 10 MiB** — and **the same figures on 0.70.0** (the shapes ran on both), so the import moved between 0.58.0 (6.00 ×) and 0.70.0 and was not measured at
+/// the four floor moves between them (IS-143). The admission ceiling (1.5 × the cost figure) held every one (100 MiB: 628.4 MiB used, 610 MiB cost, 915 MiB ceiling), but a cost figure below what the call holds mis-admits the
+/// heavy pool: the pool hands out less than the calls use. **So the import's constant is raised, by the 0.58.0 rule** (1.1 × the worst measured, 6.288 × → 6.92 ×, rounded up to a tenth): **`IMPORT_TENTHS` 60 → 70
+/// (7.0 ×)**; the 0.58.0 paragraph above stays as what was true then. `VERIFY_TENTHS` stays 30 (3.02 × at 10 MiB is inside the 10 MiB base) and every other constant stays. 100 MiB now costs 710 MiB and is let
+/// run to 1,065 MiB; 100 files of 1 MiB: verify 4.4 MiB, import 103.5 MiB.
 ///
 /// * `archive verify` holds **3.00 ×** the archive's largest blob (3.00 to 3.02 × for one blob of 10, 50, 100 and 200 MiB,
 ///   random or zeros; 0.03 × for 100 files of 1 MiB; 0.15 × for a 4 MiB file edited 50 times);
-/// * `archive import` holds **6.00 ×** the largest blob (6.00 to 6.03 ×; 0.07 × and 0.24 × for the two many-file shapes);
+/// * `archive import` held **6.00 ×** the largest blob on 0.54.1 and 0.58.0 (6.00 to 6.03 ×; 6.28 × on 0.70.0 and 0.71.0; 0.07 × and 0.24 × for the two many-file shapes);
 /// * the memory does **not** follow the object count: 5,026 objects (2.8 MiB of archive) cost 2.4 MiB, 0.5 KiB each;
 /// * prikk bounds **none** of this itself: `PRIKK_BUNDLE_MAX_*`, `PRIKK_EXCHANGE_MAX_*` and `incoming.max-object-bytes` are
 ///   ignored by `archive verify` and `archive import` (measured), so the edge bound, the ceiling and the deadline are all the
@@ -102,10 +105,10 @@ pub mod cost_model {
     pub const BASE_BYTES: u64 = 10 * MIB;
     /// `archive verify`: 3.0 × the archive (tenths).
     pub const VERIFY_TENTHS: u64 = 30;
-    /// `archive import`: 6.0 × the archive (tenths).
-    pub const IMPORT_TENTHS: u64 = 60;
+    /// `archive import`: 7.0 × the archive (tenths; 6.0 × until 0.16.0, see above).
+    pub const IMPORT_TENTHS: u64 = 70;
     /// The ceiling over the cost (RFC 011 D-2): unchanged, 1.5 ×. Measured: `archive verify` of 100 MiB of one blob fails at
-    /// 2.9 × and passes at 3.1 ×; `archive import` fails at 5.8 × and passes at 6.2 ×; the cost × 1.5 leaves half again.
+    /// 2.9 × and passes at 3.1 ×; `archive import` fails at 5.8 × and passes at 6.2 × (0.54.1); the cost × 1.5 leaves half again.
     pub const CEILING_TENTHS: u64 = 15;
 
     /// The cost of `archive verify` of an archive of `bytes`.
@@ -114,7 +117,7 @@ pub mod cost_model {
     }
 
     /// The cost of `archive import` of an archive of `bytes` (and of the `verify` of the repository it makes, which measured
-    /// 2.0 to 4.1 × the store, never above the import's 6.0 ×).
+    /// 2.0 to 4.1 × the store, never above the import's multiple).
     pub fn import_cost(bytes: u64) -> u64 {
         BASE_BYTES.saturating_add(bytes.saturating_mul(IMPORT_TENTHS) / 10)
     }

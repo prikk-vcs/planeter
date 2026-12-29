@@ -150,20 +150,39 @@ try; when it is the archive's (prikk refused it, it does not verify) the stage i
 
 ## 4. Memory, time and what prikk does not bound
 
-Measured with prikk 0.54.1 on eleven archives from 0.12 MiB to 256 MiB (the table is in the review request). The memory of both calls
+Measured with prikk 0.54.1 on eleven archives from 0.12 MiB to 256 MiB, and again on 0.58.0 and on 0.71.0 (the tables are in the review requests). The memory of both calls
 follows the **largest single blob**, which nothing before prikk reads the archive can tell, so — as in part 4b — the whole archive is assumed
 to be one:
 
 | Call | Data segment | Admission cost | Ceiling (× 1.5) |
 |---|---|---|---|
 | `archive verify` | 3.00 × the largest blob (0.03 to 0.15 × for archives of many files) | 10 MiB + 3.0 × the archive | `verify_ceiling` |
-| `archive import` (and the `verify` after it) | 6.00 × the largest blob (0.07 to 0.24 ×) | 10 MiB + 6.0 × the archive | `import_ceiling` |
+| `archive import` (and the `verify` after it) | 6.00 × the largest blob on 0.54.1 and 0.58.0, **6.28 × on 0.70.0 and 0.71.0** (0.07 to 0.24 × for archives of many files) | 10 MiB + **7.0 ×** the archive (6.0 × until 0.16.0) | `import_ceiling` |
 
 One staging, or one confirmation, is admitted once, for the largest of its calls (the import's), from the heavy pool; at the default 100
-MiB bound that is 610 MiB, and the start-up line says whether the budget admits it. The constants live in **one place**,
+MiB bound that is 710 MiB (610 MiB until 0.16.0), and the start-up line says whether the budget admits it. The constants live in **one place**,
 `planeter_transport::creation::cost_model`, with their provenance, and are re-measured at each prikk re-baseline. **Time** follows the
 number of objects (3.3 ms each unloaded, 7.7 ms median under load, 12 ms for a history of many small blocks): a history of tens of
 thousands of objects needs a longer `PLANETER_CREATE_DEADLINE_SECS`.
+
+**What the 7.0 × changes for an operator (0.16.0).** The import was measured at 6.28 × the largest blob on prikk 0.70.0 and 0.71.0 (and
+the same on both, so it moved between 0.58.0 and 0.70.0), above the 6.0 × the admission used; the constant is now 7.0 × (the rule of
+every re-measurement: 1.1 × the worst measured, rounded up to a tenth). The largest archive a heavy pool admits (whole MiB; the pool is
+7/8 of the memory budget, which is a quarter of the memory the server may use):
+
+| Heavy pool | 192 MiB (budget 256) | 448 MiB (budget 512) | 640 MiB | 710 MiB | 896 MiB (budget 1,024) | 1,792 MiB (budget 2,048) |
+|---|---:|---:|---:|---:|---:|---:|
+| Largest archive at 6.0 × (until 0.16.0) | 30 MiB | 73 MiB | 105 MiB | 116 MiB | 147 MiB | 297 MiB |
+| Largest archive at 7.0 × | 26 MiB | 62 MiB | 90 MiB | 100 MiB | 126 MiB | 254 MiB |
+
+At the default archive bound of 100 MiB, a heavy pool of **710 MiB or more** admits the archive: that is a memory budget of 811 MiB or
+more, a host of **3,244 MiB (3.17 GiB) of usable memory or more** at the default budget. A host between 2,788 MiB (2.72 GiB) and 3,243
+MiB of usable memory admitted a 100 MiB archive until 0.16.0 and now does not: the start-up line says so (*"the largest archive (100 MiB)
+needs 710 MiB of the heavy pool (…), so it is NOT admitted: archives above about N MiB are refused; raise PLANETER_PRIKK_MEMORY_BUDGET_MB or
+lower PLANETER_IMPORT_MAX_MB"*), and an archive above N MiB is refused for the pool, in the words it has always used. The ceiling
+that a hostile archive's import may reach (1.5 × the cost) is 1,065 MiB at the default bound (915 MiB until 0.16.0); the pool is what
+bounds how many imports hold such a ceiling at once: a pool of 1,792 MiB admits two at the default bound (also two until 0.16.0), a pool
+of 2,048 MiB admits two (three until 0.16.0), and a pool of 896 MiB admits one, before and after; at most two creations run at once on a host whatever the pool.
 
 **prikk bounds nothing of this itself:** `PRIKK_BUNDLE_MAX_*`, `PRIKK_EXCHANGE_MAX_*` and `incoming.max-object-bytes` are ignored by
 `archive verify` and `archive import` (measured). The edge size bound, the memory ceiling and the deadline are all the protection there is.
