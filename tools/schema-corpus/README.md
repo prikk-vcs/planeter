@@ -11,6 +11,7 @@ kept as **text dumps** in `crates/planeter-store-sqlite/tests/fixtures/corpus/<r
 | `variants.py` | makes the two hand-made variants (`corpus/variants/`, package A2): a real dump plus rows added by SQL, labelled so in the header first; the second is opened by the released 0.14.0 so its flags are the program's own; `--self-test` |
 | `seed.py` | seeds one release with its own binary and writes the dump with its provenance header; `--self-test` |
 | `seed-all.sh`, `releases.tsv` | the loop over the releases, each through `tools/run-capped.sh` (the prikk each release needs, and its date) |
+| `version2.py` | **version 2's golden** (written from RFC 016 Amendment 3, S-1 and S-2: the three rebuilt tables, their key indexes, the two triggers, the second row of `schema_migrations`) and the **three collision variants** with `collisions.txt`, all in `corpus-v2/`; `write DIR`, `check DIR`, `--self-test` (its readers: the golden byte for byte, the difference from version 1, each variant's fingerprint, the collisions by ASCII lower case) |
 | `inventory.py` | `open` (what 0.14.0 does with each dump: three opens, the fingerprint, the rows, the log's growth), `operators` (what each operator command does to a current file and to the oldest file), `statements` (which statement of the account step writes), `large` (the start on a file of N accounts); `--self-test` |
 
 Fetch the released files first (each is checked against its published `.sha256`; this is **not** a pin, `prikk.sha256` is the pin):

@@ -1,0 +1,7 @@
+# What each collision variant of corpus-v2/variants/ holds, found by folding every handle to ASCII lower case (tools/schema-corpus/version2.py).
+# VARIANT<TAB>KEY<TAB>ENTRY<TAB>ENTRY...   one line per key held by two or more principals; ENTRY = TABLE.COLUMN=SPELLING
+# (repositories.owner carries the owner's kind in brackets). A principal is (kind, spelling): one organization named by many rows is not a collision.
+# Read by tools/schema-corpus/version2.py --self-test, and by G's Rust test of migration 2 (the count of collisions it reports).
+org-role-equals-an-account	alice	accounts.user=alice	org_roles.org=Alice	repositories.owner[org]=ALICE
+repository-owner-equals-an-account	bob	accounts.user=bob	repositories.owner[user]=Bob
+two-orgs-differ-by-case	acme	org_roles.org=Acme	org_roles.org=acme	teams.org=Acme	teams.org=acme

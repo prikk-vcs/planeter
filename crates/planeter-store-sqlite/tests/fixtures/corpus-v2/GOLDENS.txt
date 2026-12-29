@@ -1,0 +1,10 @@
+# The fingerprint of each file of corpus-v2/, by tools/schema-corpus/fingerprint.py (one file per distinct schema). Same columns as ../corpus/GOLDENS.txt:
+# sha256 of the canonical JSON, the file, the golden file that holds it. This directory is read by tools/schema-corpus/version2.py, not yet by the Rust tests.
+# `fresh-0.15.0.sql` is a database made by the released 0.15.0 binary and never used (schema version 1): the INPUT of migration 2.
+# The three variants are version 1 plus rows (hand-made, no release made them): their schema is version 1's golden.
+8075db14c905b3ee0c5d9b366c4570e742ac3d7f226d6a36dfef835eb580964b  fresh-0.15.0.sql  fingerprints/schema-0.15.0.json
+8075db14c905b3ee0c5d9b366c4570e742ac3d7f226d6a36dfef835eb580964b  variants/org-role-equals-an-account.sql  fingerprints/schema-0.15.0.json
+8075db14c905b3ee0c5d9b366c4570e742ac3d7f226d6a36dfef835eb580964b  variants/two-orgs-differ-by-case.sql  fingerprints/schema-0.15.0.json
+8075db14c905b3ee0c5d9b366c4570e742ac3d7f226d6a36dfef835eb580964b  variants/repository-owner-equals-an-account.sql  fingerprints/schema-0.15.0.json
+# written from Amendment 3, not from code: migration 2 must reproduce it
+bbfa8448cd472fa7b5108f5a2ffda82aa8237fb12ce511b6194a76cacf24b242  version-2  fingerprints/schema-version-2.json
