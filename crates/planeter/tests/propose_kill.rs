@@ -10,13 +10,21 @@
 //! * re-sending **the same artifact** resumes the intent, completes, and records **exactly one** revision, derived from
 //!   the first attempt's list, though by then a prefix of the patches was already pending.
 //!
-//! Two tests: one over a 1,000-patch artifact killed once (as part 3b), one over a 300-patch artifact killed at roughly
-//! 15, 40, 70 and 90 % of the accept. **Where the accept is, is read from the bytes under the forge's `.prikk`** (prikk 0.56.0 and later
-//! write the claims last and `sync pending` lists a patch only once a claim names it, so the pending count no longer moves while an
-//! accept runs; the bytes do, steadily). A **guard** makes a kill that lands outside the accept fail the test instead of passing: before
-//! it wrote anything, or after it finished. Also here (re-baseline v2, B7): a write error after the patches and blobs are stored is
-//! *incomplete* (flag, intent and artifact kept, recovery converges, a resend records one revision), and the refusals that change nothing
-//! are still *refused* with no flag. Self-skip (printing why) without prikk, prlimit or bubblewrap.
+//! Two tests: one over a 1,000-patch artifact killed once (as part 3b), one over a 300-patch artifact killed at four points. **Where the accept
+//! is killed is a size, not a moment.** prikk 0.71.0 waits for the disk once per chunk and not once per object, so a 300-patch accept takes
+//! 55 ms to 0.3 s instead of 5 to 24 s, and a poll of the bytes under `.prikk` cannot land inside it on a fast machine (CI's runner: the window was
+//! missed). The accept's writes, in order: one append per patch to `containers/patch/a.container`, one per blob to `containers/blob/a.container`,
+//! **one** write of `containers/index.container`, **one** of the claims (the claims last: nothing is pending until they are written). The test starts
+//! the server with a stand-in `prlimit` first on its `PATH` (a short script it writes), which adds `--fsize=N` to the accept's call and, **when
+//! the accept dies**, SIGKILLs the server before it can see the child end: the kernel stops the accept at the write that would take a file past N bytes
+//! (`SIGXFSZ`), wherever the machine's speed has got it. No sleep, no poll and no timing is the synchronisation; the test waits for the server to be gone
+//! and asserts that **a file under `.prikk` is exactly N bytes** (the limit stopped it, not something else). The four points: early and late in the patch
+//! appends, early and late in the blob appends (the fixture's files are big enough that the blob container ends larger than the patch container, so
+//! that a size between the two is inside the blob appends). A **guard** still makes a kill outside the accept fail the test instead of passing: before
+//! it wrote anything, or after it finished. The index write and the claims write are single writes: the states between them are not reachable by a size
+//! (the first file past N is always an earlier one); the state "everything stored, the claims not written" is the test of a write error below. Also here
+//! (re-baseline v2, B7): a write error after the patches and blobs are stored is *incomplete* (flag, intent and artifact kept, recovery converges, a
+//! resend records one revision), and the refusals that change nothing are still *refused* with no flag. Self-skip (printing why) without prikk, prlimit or bubblewrap.
 
 #[path = "common/listening.rs"]
 #[allow(dead_code)]
@@ -27,10 +35,13 @@ mod reaped;
 #[path = "../../planeter-prikk/tests/common/sandbox_gate.rs"]
 mod sandbox_gate;
 use reaped::{Reaped, server_command};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use planeter_auth::{Sha256TokenHasher, TokenHasher, TokenRecord};
@@ -95,12 +106,41 @@ fn prikk_bytes(forge: &Path) -> u64 {
     walk(&forge.join(".prikk"))
 }
 
+/// The apparent size of every regular file under `<forge>/.prikk`, by its path from `forge`.
+fn file_sizes(forge: &Path) -> BTreeMap<PathBuf, u64> {
+    fn walk(root: &Path, p: &Path, into: &mut BTreeMap<PathBuf, u64>) {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let Ok(m) = e.metadata() else { continue };
+                if m.is_dir() {
+                    walk(root, &e.path(), into);
+                } else {
+                    into.insert(e.path().strip_prefix(root).unwrap().to_path_buf(), m.len());
+                }
+            }
+        }
+    }
+    let mut sizes = BTreeMap::new();
+    walk(forge, &forge.join(".prikk"), &mut sizes);
+    sizes
+}
+
 struct Server {
     child: Reaped,
     port: u16,
 }
 
 fn start(dir: &Path, automatic_recovery: bool) -> Server {
+    start_with(dir, automatic_recovery, None)
+}
+
+/// [`start`], with `stand_in` (a directory) first on the server's `PATH`: the programs in it are found before the real ones.
+fn start_with(dir: &Path, automatic_recovery: bool, stand_in: Option<&Path>) -> Server {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let path = match stand_in {
+        Some(d) => format!("{}:{path}", d.display()),
+        None => path,
+    };
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -108,7 +148,7 @@ fn start(dir: &Path, automatic_recovery: bool) -> Server {
         .port();
     let mut child = Reaped::spawn(
         server_command(env!("CARGO_BIN_EXE_planeter"))
-            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("PATH", path)
             .env("PLANETER_ADDR", format!("127.0.0.1:{port}"))
             .env("PLANETER_REPOS_ROOT", dir.join("repos"))
             .env("PLANETER_DB", dir.join("db.sqlite"))
@@ -211,9 +251,39 @@ struct Fixture {
     patches: u32,
     /// How many bytes the whole accept adds under `.prikk` (measured once, by accepting the artifact into a copy of the pristine forge).
     full_growth: u64,
+    /// What the same accept does to the patch container and to the blob container: the sizes they start and end at.
+    patch_file: Span,
+    blob_file: Span,
+    /// The largest size any file under `.prikk` has before the accept: a size limit below it would stop the accept at its first append.
+    largest_start: u64,
 }
 
-fn build_fixture(name: &str, patches: u32) -> Fixture {
+/// The size of one file before and after the accept.
+#[derive(Clone, Copy)]
+struct Span {
+    start: u64,
+    end: u64,
+}
+
+/// The two containers an accept appends to, one record per object, in this order (the patches, then the blobs).
+const PATCH_CONTAINER: &str = ".prikk/containers/patch/a.container";
+const BLOB_CONTAINER: &str = ".prikk/containers/blob/a.container";
+
+impl Fixture {
+    /// The size limit that stops the accept `pct` % of the way through its appends to the **patch** container.
+    fn fsize_in_the_patches(&self, pct: u64) -> u64 {
+        self.patch_file.start + (self.patch_file.end - self.patch_file.start) * pct / 100
+    }
+
+    /// The size limit that stops the accept `pct` % of the way through its appends to the **blob** container: the patch container is done
+    /// by then (it is the smaller), so the first file to pass the limit is the blob container.
+    fn fsize_in_the_blobs(&self, pct: u64) -> u64 {
+        self.patch_file.end + (self.blob_file.end - self.patch_file.end) * pct / 100
+    }
+}
+
+/// `file_repeat`: how many times each patch's file repeats its line (the kill tests make the blobs larger than the patches).
+fn build_fixture(name: &str, patches: u32, file_repeat: usize) -> Fixture {
     let dir = scratch(name);
     let (client, client_keys) = (dir.join("client"), dir.join("client-keys"));
     let (forge, forge_keys) = (dir.join("forge-pristine"), dir.join("forge-keys"));
@@ -272,7 +342,7 @@ fn build_fixture(name: &str, patches: u32) -> Fixture {
     for i in 0..patches {
         std::fs::write(
             client.join(format!("f{i}.txt")),
-            format!("patch {i}\n").repeat(10),
+            format!("patch {i}\n").repeat(file_repeat),
         )
         .unwrap();
         prikk(
@@ -329,6 +399,7 @@ fn build_fixture(name: &str, patches: u32) -> Fixture {
         .unwrap();
     assert!(st.success());
     let before = prikk_bytes(&probe);
+    let sizes_before = file_sizes(&probe);
     prikk(
         &probe,
         &forge_keys,
@@ -336,6 +407,13 @@ fn build_fixture(name: &str, patches: u32) -> Fixture {
     );
     let full_growth = prikk_bytes(&probe).saturating_sub(before);
     assert!(full_growth > 0);
+    let sizes_after = file_sizes(&probe);
+    let span = |rel: &str| Span {
+        start: sizes_before.get(Path::new(rel)).copied().unwrap_or(0),
+        end: sizes_after.get(Path::new(rel)).copied().unwrap_or(0),
+    };
+    let (patch_file, blob_file) = (span(PATCH_CONTAINER), span(BLOB_CONTAINER));
+    let largest_start = sizes_before.values().copied().max().unwrap_or(0);
     Fixture {
         dir,
         forge_pristine: forge,
@@ -343,6 +421,9 @@ fn build_fixture(name: &str, patches: u32) -> Fixture {
         art,
         patches,
         full_growth,
+        patch_file,
+        blob_file,
+        largest_start,
     }
 }
 
@@ -475,35 +556,167 @@ struct Report {
     resumed: Duration,
 }
 
-/// Send the fixture's artifact to a server, SIGKILL the server once `kill_at_bytes` bytes have been added under the forge's `.prikk`, and walk the whole
-/// recovery: restart with automatic recovery off (the state a person would find), then on (the server recovers by
-/// itself), then send the same artifact again.
-fn kill_and_recover(fx: &Fixture, tag: &str, kill_at_bytes: u64) -> Report {
+/// The fixture of the kill tests: patches whose files are big enough that the **blob container ends larger than the patch container**, so that
+/// a size limit between the two stops the accept among its blob appends. The shape is asserted, with what the accept did to the two files.
+fn build_kill_fixture(name: &str, patches: u32) -> Fixture {
+    let fx = build_fixture(name, patches, 100);
+    let (p, b) = (fx.patch_file, fx.blob_file);
+    eprintln!(
+        "[{name}] the accept grew the patch container {} -> {} and the blob container {} -> {} bytes ({} bytes under .prikk in all)",
+        p.start, p.end, b.start, b.end, fx.full_growth
+    );
+    assert!(
+        p.end > p.start && b.end > p.end,
+        "prikk's appends changed: the kill points need both containers grown by the accept and the blob container ending larger than the patch container (the sizes are printed above)"
+    );
+    assert!(
+        fx.largest_start < fx.fsize_in_the_patches(10),
+        "a file is larger than the first limit before the accept starts"
+    );
+    fx
+}
+
+/// The size at or below `fsize` where the container the limit stops ends **between two records**. A limit that falls inside a record cuts its
+/// write short (the kernel writes up to the limit), and leaves a container with an incomplete final record: that is not what a SIGKILL leaves (a
+/// record is one write that a kill does not cut), and `prikk doctor` reports it with no repair, so recovery waits for a person. The accept is run
+/// once on a copy of the pristine forge under the limit, and `prikk doctor` says how many trailing bytes it left (`has N trailing byte(s)`): the
+/// size without them is a record boundary of this artifact, the same in every copy.
+fn between_records(fx: &Fixture, tag: &str, fsize: u64) -> u64 {
+    let copy = fx.dir.join(format!("calibrate-{tag}"));
+    let _ = std::fs::remove_dir_all(&copy);
+    let st = Command::new("cp")
+        .arg("-a")
+        .arg(&fx.forge_pristine)
+        .arg(&copy)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let st = Command::new(find_in_path("prlimit"))
+        .arg(format!("--fsize={fsize}"))
+        .arg("--core=0")
+        .arg("--")
+        .arg("prikk")
+        .args(["sync", "accept"])
+        .arg(fx.dir.join("big.art"))
+        .current_dir(&copy)
+        .env("HOME", &fx.forge_keys)
+        .env("XDG_CONFIG_HOME", &fx.forge_keys)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(
+        st.signal(),
+        Some(25),
+        "[{tag}] the calibration accept was stopped by SIGXFSZ at {fsize} bytes ({st})"
+    );
+    let doctor = prikk(&copy, &fx.forge_keys, &["doctor"]);
+    let trailing = doctor
+        .split(" trailing byte")
+        .next()
+        .filter(|_| doctor.contains(" trailing byte"))
+        .and_then(|before| before.rsplit(' ').next())
+        .map_or(0, |n| n.parse::<u64>().expect("a number of trailing bytes"));
+    let _ = std::fs::remove_dir_all(&copy);
+    fsize - trailing
+}
+
+/// The program `tool` as the test's own `PATH` finds it (an absolute path).
+fn find_in_path(tool: &str) -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join(tool))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("{tool} is not on the PATH"))
+}
+
+/// A directory with a stand-in `prlimit` in it, to put first on the server's `PATH`. The server runs every prikk call as `prlimit … bwrap … prikk
+/// ARGS`. The stand-in passes every call on to the real `prlimit` untouched, except the accept's (`sync accept` among its arguments): that one gets
+/// `--fsize=<fsize>` too (and `--core=0`: the default action of SIGXFSZ is a core dump, which a host may hand to a collector), so the kernel stops the
+/// accept (SIGXFSZ) at the write that would take a file past `fsize` bytes. **When the accept ends
+/// with a failure, the stand-in SIGKILLs its parent, the server, before it exits** (the server is blocked waiting for it and cannot have seen anything):
+/// the server dies with the accept dead at that write and its locks left. What the accept's exit status was is written to `accept-status` beside it.
+fn stand_in_prlimit(dir: &Path, fsize: u64) -> PathBuf {
+    let bin = dir.join("stand-in");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = find_in_path("prlimit");
+    let real = real.to_str().expect("a path of text");
+    assert!(!real.contains('\''), "{real}");
+    let script = format!(
+        "#!/bin/sh\n\
+         real='{real}'\n\
+         here=$(dirname \"$0\")\n\
+         case \" $* \" in\n\
+         *\" sync accept \"*)\n\
+         \x20 \"$real\" --fsize={fsize} --core=0 \"$@\"\n\
+         \x20 rc=$?\n\
+         \x20 echo \"$rc\" > \"$here/accept-status\"\n\
+         \x20 if [ \"$rc\" -ne 0 ]; then kill -KILL \"$PPID\"; fi\n\
+         \x20 exit \"$rc\"\n\
+         \x20 ;;\n\
+         esac\n\
+         exec \"$real\" \"$@\"\n"
+    );
+    let path = bin.join("prlimit");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+/// Wait for `child` to be gone (it is, once the stand-in has killed it); not a synchronisation of anything that could still change: only the
+/// bound that turns "the accept was not stopped" into a failure and not a hang.
+fn wait_for_exit(child: &mut Child, within: Duration) -> Option<ExitStatus> {
+    let end = Instant::now() + within;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        if Instant::now() >= end {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Send the fixture's artifact to a server whose accept is **stopped by a size limit**: the accept dies at the write that would take a file past
+/// `fsize` bytes, and the stand-in `prlimit` SIGKILLs the server at once ([`stand_in_prlimit`]). Then walk the whole recovery: restart with automatic
+/// recovery off (the state a person would find), then on (the server recovers by itself), then send the same artifact again.
+fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64) -> Report {
     let inst = instance(fx, tag);
     let repo = RepoId::new("r1");
     let n = fx.patches as usize;
+    let fsize = between_records(fx, tag, fsize);
 
-    // First start: send the artifact on a thread, kill the server once a prefix is pending.
-    let mut server = start(&inst.dir, true);
+    // First start: send the artifact on a thread. The accept stops at `fsize` and the server is killed with it: there is nothing to watch.
+    let bin = stand_in_prlimit(&inst.dir, fsize);
+    let mut server = start_with(&inst.dir, true, Some(&bin));
     let port = server.port;
     let body = frame(r#"{"title":"killed","client":"propose-kill/1"}"#, &fx.art);
-    let sender = std::thread::spawn(move || http(port, "POST", PROPOSE, &propose_headers(), &body));
-    let watch = Instant::now();
     let base_bytes = prikk_bytes(&inst.forge);
-    loop {
-        let grown = prikk_bytes(&inst.forge).saturating_sub(base_bytes);
-        if grown >= kill_at_bytes {
-            break;
-        }
-        assert!(
-            watch.elapsed() < Duration::from_secs(300),
-            "the accept never got going (grown {grown} bytes)"
-        );
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    server.child.kill().unwrap(); // SIGKILL
+    let sender = std::thread::spawn(move || http(port, "POST", PROPOSE, &propose_headers(), &body));
+    let status = wait_for_exit(&mut server.child, Duration::from_secs(300)).unwrap_or_else(|| {
+        panic!("[{tag}] the accept was not stopped by the {fsize} byte limit: the server is still running")
+    });
     let _ = server.child.wait();
     let _ = sender.join();
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "[{tag}] the server was killed by the stand-in ({status})"
+    );
+    let accept_status = std::fs::read_to_string(bin.join("accept-status")).unwrap_or_default();
+    // The limit is what stopped the accept: a file under `.prikk` is exactly `fsize` bytes (a write that would pass it is cut there).
+    let sizes = file_sizes(&inst.forge);
+    let at_the_limit: Vec<&PathBuf> = sizes
+        .iter()
+        .filter(|(_, len)| **len == fsize)
+        .map(|(p, _)| p)
+        .collect();
+    assert_eq!(
+        at_the_limit.len(),
+        1,
+        "[{tag}] exactly one file is {fsize} bytes (the accept's exit status {}): {at_the_limit:?}",
+        accept_status.trim()
+    );
     let pending_at_kill = pending_count(&inst.forge, &fx.forge_keys);
     let grown_at_kill = prikk_bytes(&inst.forge).saturating_sub(base_bytes);
     // The guard: the kill must have landed *inside* the accept. It wrote something (bytes grew) and it had not finished (no claim written,
@@ -511,7 +724,9 @@ fn kill_and_recover(fx: &Fixture, tag: &str, kill_at_bytes: u64) -> Report {
     // is a missed window, and a missed window fails the test; it never passes silently.
     assert_kill_in_window(tag, grown_at_kill, pending_at_kill, fx.full_growth);
     eprintln!(
-        "[{tag}] killed with {grown_at_kill} of {} bytes written ({} %), {pending_at_kill} of {n} patches pending",
+        "[{tag}] stopped at {fsize} bytes of {} (the accept's exit status {}): {grown_at_kill} of {} bytes written ({} %), {pending_at_kill} of {n} patches pending",
+        at_the_limit[0].display(),
+        accept_status.trim(),
         fx.full_growth,
         grown_at_kill * 100 / fx.full_growth
     );
@@ -730,8 +945,10 @@ fn a_server_killed_in_the_middle_of_a_1000_patch_accept_recovers_by_itself_and_a
     if needs_tools() {
         return;
     }
-    let fx = build_fixture("sigkill-1000", 1000);
-    let r = kill_and_recover(&fx, "1000", fx.full_growth / 10);
+    let fx = build_kill_fixture("sigkill-1000", 1000);
+    // Half way through the appends of the patches (about a tenth of the accept's bytes, the point the test always had): a prefix of the patches
+    // stored and no blob.
+    let r = kill_and_recover(&fx, "1000", fx.fsize_in_the_patches(50));
     eprintln!(
         "1000 patches: killed with {} pending; recovery steps {:?}; the resumed accept took {:?}",
         r.pending_at_kill, r.recovery_steps, r.resumed
@@ -743,12 +960,20 @@ fn recovery_converges_wherever_a_300_patch_accept_is_killed() {
     if needs_tools() {
         return;
     }
-    let fx = build_fixture("sigkill-300", 300);
+    let fx = build_kill_fixture("sigkill-300", 300);
     let n = fx.patches as usize;
-    for pct in [15usize, 40, 70, 90] {
-        let r = kill_and_recover(&fx, &format!("{pct}pct"), fx.full_growth * pct as u64 / 100);
+    // Four points, two among the appends of the patches and two among the appends of the blobs (the percentages are of the appends to that
+    // container: the accept's other writes, one each for the index and the claims, come after both).
+    let points = [
+        ("patches-25pct", fx.fsize_in_the_patches(25)),
+        ("patches-90pct", fx.fsize_in_the_patches(90)),
+        ("blobs-25pct", fx.fsize_in_the_blobs(25)),
+        ("blobs-90pct", fx.fsize_in_the_blobs(90)),
+    ];
+    for (tag, fsize) in points {
+        let r = kill_and_recover(&fx, tag, fsize);
         eprintln!(
-            "{pct}% point: killed with {} of {n} pending; recovery steps {:?}; the resumed accept took {:?}",
+            "{tag}: killed with {} of {n} pending; recovery steps {:?}; the resumed accept took {:?}",
             r.pending_at_kill, r.recovery_steps, r.resumed
         );
     }
@@ -792,7 +1017,6 @@ fn propose_artifact(port: u16, art: &[u8]) -> (u16, String) {
 }
 
 fn set_mode(dir: &Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(mode)).unwrap();
     }
@@ -811,7 +1035,7 @@ fn a_write_error_after_the_patches_are_stored_is_incomplete_and_recovery_and_a_r
         eprintln!("skipping: a read-only file is writable by root");
         return;
     }
-    let fx = build_fixture("write-error", 3);
+    let fx = build_fixture("write-error", 3, 10);
     let n = fx.patches as usize;
     let inst = instance(&fx, "ro");
     let repo = RepoId::new("r1");
@@ -947,7 +1171,7 @@ fn refusals_that_change_nothing_are_still_refused_with_no_flag() {
     if needs_tools() {
         return;
     }
-    let fx = build_fixture("refusals", 3);
+    let fx = build_fixture("refusals", 3, 10);
     let repo = RepoId::new("r1");
     let truncated = fx.art[..fx.art.len() / 2].to_vec();
     let bad_signature = artifact_with_a_bad_author_signature(&fx);
