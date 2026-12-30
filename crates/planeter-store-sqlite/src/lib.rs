@@ -26,6 +26,7 @@ mod stage;
 mod stores;
 #[cfg(feature = "test-support")]
 pub mod testing;
+mod upgrade;
 
 pub use account_ops::SqliteAccountOps;
 pub use auth::{
@@ -38,7 +39,7 @@ pub use delivery::SqliteDeliveryStore;
 pub use events::SqliteAccountEventStore;
 pub use key_events::SqliteKeyEventStore;
 pub use lease::SqliteLeaseRecords;
-pub use migrate::Migrated;
+pub use migrate::{Migrated, Pending, Plan};
 pub use recovery::SqliteRecoveries;
 pub use review::SqliteReviewStore;
 pub use revision::SqliteRevisions;
@@ -49,4 +50,6 @@ pub use stage::SqliteStageStore;
 #[cfg(feature = "test-support")]
 pub use stores::{AccountSetup, EventSetup, SessionSetup};
 pub use stores::{OpenError, Part, Stores, Transport};
-
+pub use upgrade::{Upgraded, preview, upgrade};
+#[cfg(feature = "test-support")]
+pub use upgrade::{preview_probing, upgrade_probing};

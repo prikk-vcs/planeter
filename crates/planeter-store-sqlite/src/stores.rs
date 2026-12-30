@@ -88,6 +88,10 @@ pub enum OpenError {
         free: u64,
         place: String,
     },
+    /// **M-9 (RFC 016 Amendment 3, S-4):** the file has a pending migration that is not additive: an older program could not open the file after it, so
+    /// **no program's open runs it**; the act `planeter operator database upgrade --yes` does. `pending` are the numbers of every migration still to
+    /// run, in order. **Nothing was changed.**
+    NeedsUpgrade { pending: Vec<u64> },
     /// **M-2:** another program holds the database's write lock and did not let go within the wait. Nothing was changed.
     Busy,
     /// **M-1:** the record of schema versions is not of the form this program writes (a table of another shape, a gap, a name it does not know for a
@@ -134,6 +138,9 @@ impl std::fmt::Display for OpenError {
             } => write!(
                 f,
                 "bringing the database up to date needs {needed} bytes of free room in {place}; {free} bytes are free. Nothing was changed."
+            ),
+            OpenError::NeedsUpgrade { .. } => f.write_str(
+                "this database needs an upgrade that an older planeter cannot undo. Take a copy of it first, then run: planeter operator database upgrade --yes. Nothing was changed.",
             ),
             OpenError::Busy => f.write_str(
                 "another program is bringing this database up to date. Try again in a moment. Nothing was changed.",

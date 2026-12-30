@@ -14,7 +14,11 @@
 //! * **M-5** each migration declares the room it needs ([`Migration::needed`], a function of the file); it is checked **before the first write**.
 //! * **M-6** a released migration is never edited: a test pins the hash of each one's SQL text (`baseline::sql_text`).
 //! * **M-7** an open of a complete, current file **writes nothing**: the version is read, nothing else is done.
-//! * **M-9** each migration says whether it is *additive*; [`bring_up`] **refuses to run one declared exclusive** (the way to run one is Amendment 3's).
+//! * **M-9** each migration says whether it is *additive*; [`bring_up`] **refuses to run one declared exclusive**, before any write, with the typed
+//!   [`OpenError::NeedsUpgrade`] (the numbers of what is pending). **The only way to run one is [`bring_up_exclusive`]**, which the command
+//!   `planeter operator database upgrade --yes` calls (RFC 016 Amendment 3, S-4 to S-6): each pending migration in order, each in one
+//!   `BEGIN IMMEDIATE` transaction that records itself, the room first, and `PRAGMA foreign_key_check` before the commit. **No program ever
+//!   switches `PRAGMA foreign_keys`** (SQLite ignores it inside a transaction).
 
 use std::path::Path;
 use std::time::Instant;
@@ -354,42 +358,55 @@ pub(crate) fn verify_room(
     Ok(())
 }
 
-/// Bring the file behind `conn` to the version the registry knows, or refuse (see the module). `Ok(None)`: nothing was migrated by this program
-/// (the file was current, was fresh, or another program did the work while this one waited).
-pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, OpenError> {
-    let done = read_version(conn, s.registry)?;
-    let pending = &s.registry[done..];
-    if pending.is_empty() {
-        return Ok(Opened::default()); // M-7: nothing is written, nothing is said
+/// How [`run_pending`] treats the migrations: the open runs only additive ones; the act runs every one and checks the foreign keys after each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Open,
+    Act,
+}
+
+/// The room the pending migrations need, asked before the first write (M-5). `Ok(())` when there is room, or when it cannot be asked.
+fn room_for(
+    conn: &Connection,
+    s: &Settings<'_>,
+    foot: &Footprint,
+    pending: &[Migration],
+) -> Result<(), OpenError> {
+    let Some(path) = s.path else {
+        return Ok(());
+    };
+    if !foot.has_tables {
+        return Ok(());
     }
-    // M-9: the gate. Before any write: a migration declared exclusive is not run here.
-    if let Some(m) = pending.iter().find(|m| !m.additive) {
-        return Err(OpenError::Database(StoreError::Backend(format!(
-            "migration {} ({}) is declared exclusive and is not run by this program",
-            m.version, m.name
-        ))));
+    let need = need_of(conn, foot, pending)?;
+    verify_room(path, need, s.free).map_err(|(needed, free, place)| OpenError::NoRoom {
+        needed,
+        free,
+        place,
+    })
+}
+
+/// The greatest room any pending migration asks for (what the preview prints and what [`room_for`] checks).
+fn need_of(conn: &Connection, foot: &Footprint, pending: &[Migration]) -> Result<Need, OpenError> {
+    let mut need = Need::default();
+    for m in pending {
+        let n = (m.needed)(conn, foot).map_err(busy_or)?;
+        need = Need {
+            here: need.here.max(n.here),
+            temp: need.temp.max(n.temp),
+        };
     }
-    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
-    // M-5: the room, before the first write.
-    if let Some(path) = s.path
-        && foot.has_tables
-    {
-        let mut need = Need::default();
-        for m in pending.iter() {
-            let n = (m.needed)(conn, &foot).map_err(busy_or)?;
-            need = Need {
-                here: need.here.max(n.here),
-                temp: need.temp.max(n.temp),
-            };
-        }
-        if let Err((needed, free, place)) = verify_room(path, need, s.free) {
-            return Err(OpenError::NoRoom {
-                needed,
-                free,
-                place,
-            });
-        }
-    }
+    Ok(need)
+}
+
+/// Run `pending`, in order, each in its own transaction (M-2, M-4). `Ok(Opened)` with `migrated` set only for a file that had tables.
+fn run_pending(
+    conn: &Connection,
+    s: &Settings<'_>,
+    foot: &Footprint,
+    pending: &[Migration],
+    way: Way,
+) -> Result<Opened, OpenError> {
     let started = Instant::now();
     let mut opened = Opened::default();
     let mut ran = false;
@@ -414,6 +431,10 @@ pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, Op
         };
         tx.execute_batch(RECORD_SCHEMA).map_err(failed)?;
         let report = (m.run)(&tx).map_err(failed)?;
+        if way == Way::Act {
+            // A rebuild that leaves a row pointing at nothing is not committed (G1): the check reads the whole file, inside the transaction.
+            foreign_keys_hold(&tx).map_err(failed)?;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_secs().max(1));
@@ -433,11 +454,118 @@ pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, Op
     if let Some(m) = opened.migrated.as_mut() {
         m.seconds = started.elapsed().as_secs();
     }
-    // "Brought up to date" is said of a file that had tables; a fresh file is made, not migrated.
-    if !(ran && foot.has_tables) {
+    // "Brought up to date" is said by an open of a file that had tables (a fresh file is made, not migrated); the act always says what it did.
+    if !(ran && (foot.has_tables || way == Way::Act)) {
         opened.migrated = None;
     }
     Ok(opened)
+}
+
+/// `PRAGMA foreign_key_check` is empty, or the error that names the first row (the table and the rowid; no value of the row).
+fn foreign_keys_hold(conn: &Connection) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA foreign_key_check")?;
+    let mut rows = stmt.query([])?;
+    if let Some(row) = rows.next()? {
+        let table: String = row.get(0)?;
+        let rowid: Option<i64> = row.get(1)?;
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "a foreign key does not hold after the migration (first: table {table}, rowid {})",
+            rowid.map_or_else(|| "none".to_owned(), |r| r.to_string())
+        )));
+    }
+    Ok(())
+}
+
+/// Bring the file behind `conn` to the version the registry knows, or refuse (see the module). `Ok(None)`: nothing was migrated by this program
+/// (the file was current, was fresh, or another program did the work while this one waited). **A pending migration that is not additive is
+/// refused here, before any write** ([`OpenError::NeedsUpgrade`]): the way to run it is [`bring_up_exclusive`].
+pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, OpenError> {
+    let done = read_version(conn, s.registry)?;
+    let pending = &s.registry[done..];
+    if pending.is_empty() {
+        return Ok(Opened::default()); // M-7: nothing is written, nothing is said
+    }
+    // M-9: the gate. Before any write: a migration declared exclusive is not run here (the act's is the only way).
+    if pending.iter().any(|m| !m.additive) {
+        return Err(OpenError::NeedsUpgrade {
+            pending: pending.iter().map(|m| m.version).collect(),
+        });
+    }
+    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    room_for(conn, s, &foot, pending)?; // M-5: the room, before the first write.
+    run_pending(conn, s, &foot, pending, Way::Open)
+}
+
+/// **The act** (RFC 016 Amendment 3, S-4): every pending migration, additive or not, in order, each in one transaction that takes the write lock
+/// first and records itself in the same transaction; the room first (M-5); `PRAGMA foreign_key_check` after each and before its commit. `Ok` with
+/// `migrated: None` and nothing written when nothing is pending (M-7). **Never switches `PRAGMA foreign_keys`.**
+pub(crate) fn bring_up_exclusive(conn: &Connection, s: &Settings<'_>) -> Result<Opened, OpenError> {
+    let done = read_version(conn, s.registry)?;
+    let pending = &s.registry[done..];
+    if pending.is_empty() {
+        return Ok(Opened::default());
+    }
+    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    room_for(conn, s, &foot, pending)?;
+    run_pending(conn, s, &foot, pending, Way::Act)
+}
+
+/// One pending migration, as the preview names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub version: u64,
+    pub name: &'static str,
+    /// Safe while an older program has the file open (M-9); a migration that is not is why the open refuses.
+    pub additive: bool,
+}
+
+/// What the act would do and ask for, read without a write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The schema version of the file now.
+    pub from: u64,
+    /// The pending migrations, in the order they would run (empty: nothing to do).
+    pub pending: Vec<Pending>,
+    /// The sizes of the database file and of its log, in bytes.
+    pub db_bytes: u64,
+    pub log_bytes: u64,
+    /// The room the act asks for in the file's own directory (and where), and what is free there (`None`: it cannot be asked).
+    pub needed: u64,
+    pub free: Option<u64>,
+    pub place: String,
+}
+
+/// What the act would do on this file: **read only** (a read transaction; nothing is written).
+pub(crate) fn plan(conn: &Connection, s: &Settings<'_>) -> Result<Plan, OpenError> {
+    let done = read_version(conn, s.registry)?;
+    let pending = &s.registry[done..];
+    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    let need = if pending.is_empty() || !foot.has_tables {
+        Need::default()
+    } else {
+        need_of(conn, &foot, pending)?
+    };
+    let here = s
+        .path
+        .and_then(Path::parent)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok(Plan {
+        from: done as u64,
+        pending: pending
+            .iter()
+            .map(|m| Pending {
+                version: m.version,
+                name: m.name,
+                additive: m.additive,
+            })
+            .collect(),
+        db_bytes: foot.db_bytes,
+        log_bytes: foot.log_bytes,
+        needed: need.here,
+        free: if s.path.is_some() { (s.free)(here) } else { None },
+        place: here.display().to_string(),
+    })
 }
 
 // ----------------------------------------------------------------------------------------------------------------------- the tests
@@ -514,11 +642,78 @@ mod tests {
         let reg = registry(false);
         let c = conn();
         let e = bring_up(&c, &settings(&reg)).unwrap_err();
-        assert!(matches!(e, OpenError::Database(_)), "{e:?}");
+        assert!(
+            matches!(&e, OpenError::NeedsUpgrade { pending } if pending == &[1]),
+            "the typed refusal, with the pending numbers: {e:?}"
+        );
         let tables: i64 = c
             .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
             .unwrap();
         assert_eq!(tables, 0, "nothing was written, not even the record");
+    }
+
+    fn make_dangling(c: &Connection) -> rusqlite::Result<Report> {
+        c.execute_batch(
+            "CREATE TABLE parent (id INTEGER PRIMARY KEY);
+             CREATE TABLE child (p INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED);
+             INSERT INTO child (p) VALUES (7);",
+        )?;
+        Ok(Report::default())
+    }
+
+    fn foreign_keys(c: &Connection) -> i64 {
+        c.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn the_act_checks_the_foreign_keys_before_it_commits_and_never_switches_the_pragma() {
+        let one = |run: fn(&Connection) -> rusqlite::Result<Report>| {
+            vec![Migration {
+                version: 1,
+                name: "rebuild",
+                additive: false,
+                needed: no_room_needed,
+                run,
+            }]
+        };
+        // a violation: refused, the tables are gone with the transaction, the pragma is as it was
+        let bad = one(make_dangling);
+        let c = conn();
+        c.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let e = bring_up_exclusive(&c, &settings(&bad)).unwrap_err();
+        assert!(
+            matches!(&e, OpenError::MigrationFailed { version: 1, detail, .. } if detail.contains("foreign key")),
+            "{e:?}"
+        );
+        assert_eq!(foreign_keys(&c), 1, "the pragma is on after a refusal");
+        let left: i64 = c
+            .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "nothing of the migration, not even the record, was kept");
+        // no violation: runs, and the pragma is still on
+        let good = one(nothing);
+        assert!(bring_up_exclusive(&c, &settings(&good)).unwrap().migrated.is_some());
+        assert_eq!(foreign_keys(&c), 1, "the pragma is on after a success");
+        // and the open's gate does not run it, whatever the pragma
+        let c2 = conn();
+        assert!(matches!(
+            bring_up(&c2, &settings(&good)),
+            Err(OpenError::NeedsUpgrade { .. })
+        ));
+    }
+
+    /// **No code of this module switches `PRAGMA foreign_keys`** (SQLite ignores it inside a transaction, so a migration that needed it is a different
+    /// design): the text before the tests names the pragma nowhere in code, only `foreign_key_check`.
+    #[test]
+    fn the_runner_has_no_statement_that_sets_foreign_keys() {
+        let source = include_str!("migrate.rs");
+        let code = &source[..source.find("#[cfg(test)]\nmod tests").unwrap()];
+        for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            assert!(
+                !line.to_ascii_lowercase().contains("pragma foreign_keys"),
+                "{line}"
+            );
+        }
     }
 
     #[test]
