@@ -5,7 +5,7 @@ service that hosts prikk repositories and the collaboration around them: reposit
 CI, and packages.
 
 <!-- At each release, in this order, the date last: edit the version and date in the status line below, and add one row (the newest first) to "Releases" under "What works today". Nothing else of the release goes in this block: the changelog is the record. -->
-> **Status: v0 — 0.15.0 (released 2026-12-28).** planeter hosts and serves prikk repositories (many repositories, a browse UI and a read API, sign-in with
+> **Status: v0 — 0.16.0 (a release candidate until it is tagged).** planeter hosts and serves prikk repositories (many repositories, a browse UI and a read API, sign-in with
 > local passwords or SSO, scoped tokens, per-repository authorization), lets a signed-in person **propose** a change (held for review; no branch moves),
 > **review** it and **create** a repository, and lets a maintainer **land** work by delivery with their own key. **The forge holds no key.** `planeter-client` is the
 > separate program for a person's own computer. It **requires prikk 0.71.0 or later**. Before you upgrade, read the [changelog](CHANGELOG.md)'s
@@ -41,7 +41,7 @@ accounts, authorization), and builds it all on prikk's stable command surface, n
 
 **Runtime prerequisites** (Linux only — the sandbox is bubblewrap): a `prikk` binary **≥ 0.71.0** and
 `bwrap` and `prlimit` (util-linux) on `PATH`, plus `curl` if you enable SSO. planeter refuses to start
-without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.71.0 (the floor, and the prikk of the image; planeter 0.11.0 was tried with 0.60.0 only). **A hosted repository keeps its format:** planeter makes new repositories at format 10 and a delivery leaves a repository in the format it has (8, 9 and 10 are hosted); it never runs `prikk format upgrade` (that is the operator's act, on a stopped server; it goes to 10 and has no way back). prikk 0.62.0 and earlier cannot open a format-10 repository. **Restore a repository's `.prikk` whole:** a part taken from another time makes prikk's `verify` and `doctor` fail (`PRIKK-TRUST-CHAIN-BROKEN`), and the repository's pages say it failed.
+without `prlimit`. The container image bundles all of them. **Which prikk it has been tried with:** 0.71.0 (the floor, and the prikk of the image) and 0.72.0; planeter 0.11.0 was tried with 0.60.0 only. **A hosted repository keeps its format:** planeter makes new repositories at format 10 and a delivery leaves a repository in the format it has (8, 9 and 10 are hosted); it never runs `prikk format upgrade` (that is the operator's act, on a stopped server; it goes to 10 and has no way back). prikk 0.62.0 and earlier cannot open a format-10 repository. **Restore a repository's `.prikk` whole:** a part taken from another time makes prikk's `verify` and `doctor` fail (`PRIKK-TRUST-CHAIN-BROKEN`), and the repository's pages say it failed.
 
 Reads are admitted by estimated memory: set `PLANETER_PRIKK_MEMORY_BUDGET_MB` for the host (default a
 quarter of its memory, between 256 MiB and 8 GiB; 7/8 of it — the heavy pool, beside a small light pool for
@@ -119,6 +119,7 @@ One line each; the [changelog](CHANGELOG.md) is the record, and its "Before you 
 
 | Release | Date | What it is | prikk |
 |---|---|---|---|
+| 0.16.0 | | A compatibility release: the prikk floor moves to 0.71.0 (an archive leaves out what was taken back; the import waits for the disk once per chunk); one cost constant moves (a 100 MiB archive now needs 710 MiB of the heavy pool); the server clears the five locks a failed archive export leaves; the recovery no longer waits for a person at a harmless incomplete end of an object container; prikk 0.72.0 is admitted. No database change. | 0.71.0 |
 | 0.15.0 | 2026-12-28 | Groundwork for the storage plan, no feature: the database file knows its own version (one new table, `schema_migrations`; every program that opens it brings it up to date or refuses a newer one, and says so); a start on a current file no longer rewrites a flag per account (16 minutes at 100,000 accounts before). Nothing a person sees changes; 0.14.0 still opens the database. | 0.70.0 |
 | 0.14.0 | 2026-12-26 | A compatibility release: the prikk floor moves to 0.70.0 (archives could carry a maintainer signature forged under a retired key's id); a tag in an archive is shown as a tag; the Verification page lists the history prikk set aside. **Do not move a hosted repository to format 11.** | 0.70.0 |
 | 0.13.0 | 2026-12-16 | Groundwork, no feature: storage behind one interface in a new crate, `planeter-store-sqlite`. Every `planeter-*` library crate has breaking changes. | 0.63.0 |
