@@ -2289,6 +2289,18 @@ pub const CATALOG: &[Entry] = &[
         "token …        アカウントのアクセストークンを作り、一覧にし、取り消します（create, list, revoke）。これらは、動いているサーバーのそばで実行できます。詳しくは planeter operator token --help を実行してください。",
     ),
     msg(
+        "operator.database.help.summary",
+        "database upgrade [--yes]   古い planeter では元に戻せないアップグレードがデータベースに必要なときに、それを行います。--yes がなければ、何をするかを表示するだけで、何も変えません。サーバーを止めてから実行してください。",
+    ),
+    msg(
+        "operator.database.preview",
+        "このデータベースには、待っているアップグレードがあります:\n{migrations}\n古い planeter では、これを元に戻せません。\nデータベース {path} は {size} で、アップグレードには {place} に {needed} の空きが必要です。空きは {found} です。\n何も変えていません。先にデータベースのコピーを取ってから、次を実行してください: planeter operator database upgrade --yes。",
+    ),
+    msg(
+        "operator.database.nothing_to_do",
+        "データベースはすでに最新です（スキーマバージョン {version}）。することはありません。",
+    ),
+    msg(
         "operator.token.help.usage",
         "使い方: planeter operator token create HANDLE --name TEXT --scope read-only|write|full [--expires-days N] [--repos OWNER/NAME[,OWNER/NAME…]] [--out FILE]\n        planeter operator token list HANDLE\n        planeter operator token revoke HANDLE ID\n       （どれも [--lang en|ja] を付けられます）\n\ncreate         アカウントのトークンを作ります。表示されるのは 1 回だけで、保存されるのはそのハッシュだけです\n--name         トークンの用途。1〜60 文字。持ち主が自分のトークンを見分けるためのものです\n--scope        read-only: リポジトリを見て、クローンできます。write: さらに、作業を提案できますが、ブランチの引き渡しはできません。full: アカウントにできることはすべて、ブランチの引き渡しも含めてできます\n--expires-days トークンの有効日数。1〜365（省略すると 90）。期限のないトークンはありません\n--repos        トークンを、指定したリポジトリ（20 個まで）に限ります。指定しなければ、アカウントがアクセスできるすべてのリポジトリが対象です\n--out          トークンを表示せず、新しいファイル（モード 0600、上書きしません）に書きます。そのファイルを planeter-client --token-file に渡します\nlist           アカウントのトークンを新しい順に表示します: ID、名前、スコープ、リポジトリ、作成日、最後に使った日、期限。秘密は表示しません\nrevoke         指定した ID のトークンを、次のリクエストから受け付けなくします",
     ),
@@ -2822,6 +2834,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "provider.line.schema_busy",
         "別のプログラムがこのデータベースを最新の状態にしています。しばらくしてから、もう一度お試しください。何も変えていません。",
+    ),
+    msg(
+        "provider.line.schema_needs_upgrade",
+        "このデータベースには、古い planeter では元に戻せないアップグレードが必要です。先にデータベースのコピーを取ってから、次を実行してください: planeter operator database upgrade --yes。何も変えていません。",
     ),
     msg(
         "provider.error.local_passwords_value",

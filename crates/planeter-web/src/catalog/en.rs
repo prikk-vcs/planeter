@@ -2274,6 +2274,18 @@ pub const CATALOG: &[Entry] = &[
         "token …        make, list and revoke the access tokens of an account (create, list, revoke); these run beside a running server. Run planeter operator token --help for them.",
     ),
     msg(
+        "operator.database.help.summary",
+        "database upgrade [--yes]   bring the database up to date when it needs an upgrade that an older planeter cannot undo; without --yes it only says what it would do and changes nothing. Stop the server first.",
+    ),
+    msg(
+        "operator.database.preview",
+        "These upgrades are waiting for this database:\n{migrations}\nAn older planeter cannot undo this.\nThe database {path} is {size}; the upgrade needs {needed} of free room in {place}; {found} is free.\nNothing was changed. Take a copy of the database first, then run: planeter operator database upgrade --yes.",
+    ),
+    msg(
+        "operator.database.nothing_to_do",
+        "The database is already up to date (schema version {version}). There is nothing to do.",
+    ),
+    msg(
         "operator.token.help.usage",
         "usage: planeter operator token create HANDLE --name TEXT --scope read-only|write|full [--expires-days N] [--repos OWNER/NAME[,OWNER/NAME…]] [--out FILE]\n       planeter operator token list HANDLE\n       planeter operator token revoke HANDLE ID\n       (each also takes [--lang en|ja])\n\ncreate         make a token for an account; it is shown once and only its hash is kept\n--name         what the token is for, 1 to 60 characters, so that its holder can tell their tokens apart\n--scope        read-only: look at repositories and clone them; write: also propose work, but not deliver a branch; full: everything the account can do, including delivering a branch\n--expires-days how many days the token lasts, 1 to 365 (default 90); there is no token without an end\n--repos        limit the token to these repositories, at most 20; without it the token reaches every repository the account can\n--out          write the token to this new file (mode 0600, never overwritten) instead of printing it; give the file to planeter-client --token-file\nlist           the account's tokens, newest first: id, name, scope, repositories, created, last used, expires; never a secret\nrevoke         refuse the token with this id from the next request",
     ),
@@ -2794,6 +2806,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "provider.line.schema_busy",
         "Another program is bringing this database up to date. Try again in a moment. Nothing was changed.",
+    ),
+    msg(
+        "provider.line.schema_needs_upgrade",
+        "This database needs an upgrade that an older planeter cannot undo. Take a copy of it first, then run: planeter operator database upgrade --yes. Nothing was changed.",
     ),
     msg(
         "provider.error.local_passwords_value",

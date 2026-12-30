@@ -122,7 +122,7 @@ pub fn old_sign_ins_line(removed: usize, t: &T) -> Option<String> {
 
 /// A size for the operator, in whole MiB or GiB (`round_up`: the room a rewrite needs is never said smaller than it is, and the room found
 /// is never said larger).
-fn room(bytes: u64, round_up: bool) -> String {
+pub(crate) fn room(bytes: u64, round_up: bool) -> String {
     const MIB: u64 = 1 << 20;
     const GIB: u64 = 1 << 30;
     let whole = |unit: u64| {
@@ -192,8 +192,9 @@ pub fn schema_migrated_line(m: &planeter_store_sqlite::Migrated, t: &T) -> Strin
         .text()
 }
 
-/// The catalog's sentence for the three refusals of the schema version that have one: the file is **too new** for this program (the engine has
-/// validated `applied_by`, so it is printed as it is), **no room** to bring it up to date, or **another program is doing it** (RFC 016 Amendment 2 §6).
+/// The catalog's sentence for the four refusals of the schema version that have one: the file is **too new** for this program (the engine has
+/// validated `applied_by`, so it is printed as it is), **no room** to bring it up to date, **another program is doing it** (RFC 016 Amendment 2 §6), or
+/// it **needs the upgrade** that only the operator's act runs (Amendment 3, S-4).
 /// `None` for every other `OpenError`: those use the generic "cannot open the database" line with the engine's own `Display`.
 pub fn schema_refusal(e: &planeter_store_sqlite::OpenError, t: &T) -> Option<String> {
     use planeter_store_sqlite::OpenError;
@@ -221,6 +222,8 @@ pub fn schema_refusal(e: &planeter_store_sqlite::OpenError, t: &T) -> Option<Str
                 .text(),
         ),
         OpenError::Busy => Some(t.msg(Key::ProviderLineSchemaBusy).text()),
+        // A pending migration that an older planeter could not undo (RFC 016 Amendment 3, S-4): no program's open runs it; the act does.
+        OpenError::NeedsUpgrade { .. } => Some(t.msg(Key::ProviderLineSchemaNeedsUpgrade).text()),
         _ => None,
     }
 }
