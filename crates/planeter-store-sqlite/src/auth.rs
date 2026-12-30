@@ -199,7 +199,7 @@ fn check_room(db: &SqliteDb) -> Result<()> {
 /// as the delivery engine's hook does: it writes the file and then stops there for good, so that the process can be killed exactly there;
 /// a point whose name ends in `_error` makes the step fail instead). The release build has no such code (ENF-2 greps for the name).
 #[cfg(debug_assertions)]
-fn failpoint(point: &str) -> Result<()> {
+pub(crate) fn failpoint(point: &str) -> Result<()> {
     if let Ok(spec) = std::env::var("PLANETER_FAILPOINT")
         && let Some((name, file)) = spec.split_once('=')
         && name == point
@@ -216,7 +216,7 @@ fn failpoint(point: &str) -> Result<()> {
 }
 
 #[cfg(not(debug_assertions))]
-fn failpoint(_point: &str) -> Result<()> {
+pub(crate) fn failpoint(_point: &str) -> Result<()> {
     Ok(())
 }
 

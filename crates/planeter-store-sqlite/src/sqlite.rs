@@ -36,6 +36,16 @@ pub struct SqliteDb {
     opened: Arc<Opened>,
 }
 
+/// The registry an open uses: **production's, always, unless a test chose another** (`testing`, the `test-support` feature: a thread's choice, or a
+/// debug build's `PLANETER_TEST_REGISTRY`). A release build has no such code.
+pub(crate) fn registry_in_use() -> &'static [migrate::Migration] {
+    #[cfg(feature = "test-support")]
+    if let Some(chosen) = crate::testing::chosen() {
+        return chosen;
+    }
+    baseline::REGISTRY
+}
+
 /// How long a program waits for another's write lock before it says so ([`OpenError::Busy`]): the connection's busy timeout.
 const BUSY_TIMEOUT_MS: u64 = 5000;
 
@@ -61,7 +71,7 @@ impl SqliteDb {
             for_server,
             BUSY_TIMEOUT_MS,
             &migrate::free_space,
-            baseline::REGISTRY,
+            registry_in_use(),
         )
     }
 
@@ -74,7 +84,7 @@ impl SqliteDb {
         busy_ms: u64,
         free: &dyn Fn(&Path) -> Option<u64>,
     ) -> std::result::Result<Self, OpenError> {
-        Self::open_with(path.as_ref(), for_server, busy_ms, free, baseline::REGISTRY)
+        Self::open_with(path.as_ref(), for_server, busy_ms, free, registry_in_use())
     }
 
     pub(crate) fn open_with(
@@ -248,7 +258,7 @@ pub fn backend(e: rusqlite::Error) -> StoreError {
 }
 
 /// An error of the first calls of an open: another program's lock is `Busy` (the waiter that gave up), anything else is the database's own.
-fn open_error(e: rusqlite::Error) -> OpenError {
+pub(crate) fn open_error(e: rusqlite::Error) -> OpenError {
     match e.sqlite_error_code() {
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
             OpenError::Busy

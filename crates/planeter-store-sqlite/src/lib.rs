@@ -24,6 +24,8 @@ mod session_behaviour;
 mod sqlite;
 mod stage;
 mod stores;
+#[cfg(feature = "test-support")]
+pub mod testing;
 
 pub use account_ops::SqliteAccountOps;
 pub use auth::{
@@ -47,3 +49,4 @@ pub use stage::SqliteStageStore;
 #[cfg(feature = "test-support")]
 pub use stores::{AccountSetup, EventSetup, SessionSetup};
 pub use stores::{OpenError, Part, Stores, Transport};
+
