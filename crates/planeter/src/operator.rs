@@ -81,8 +81,9 @@ enum Refusal {
     KeyIdMismatch { given: String, derived: String },
 }
 
-/// The options that take **no value** (`--check`, `--password-prompt`, `--allow-no-admin`: the account commands, RFC 014).
-const FLAGS: [&str; 3] = ["password-prompt", "check", "allow-no-admin"];
+/// The options that take **no value** (`--check`, `--password-prompt`, `--allow-no-admin`: the account commands, RFC 014; `--yes`: `database upgrade`,
+/// RFC 016 Amendment 3).
+const FLAGS: [&str; 4] = ["password-prompt", "check", "allow-no-admin", "yes"];
 
 /// Everything `--lang` and the word list of one command line.
 pub(crate) struct Line {
@@ -226,15 +227,23 @@ fn language(line: &Line) -> Option<Lang> {
     }
 }
 
-fn help(t: &T) -> String {
+pub(crate) fn help(t: &T) -> String {
     format!(
-        "{}\n\n{}\n\n{}\n{}\n\n{}\n",
+        "{}\n\n{}\n\n{}\n{}\n{}\n\n{}\n",
         t.get(Key::OperatorHelpPurpose),
         t.get(Key::OperatorHelpUsage),
         t.get(Key::OperatorAccountHelpSummary),
         t.get(Key::OperatorTokenHelpSummary),
+        t.get(Key::OperatorDatabaseHelpSummary),
         t.get(Key::OperatorHelpExitCodes)
     )
+}
+
+/// A command line that is not understood: the sentence and the help on the error stream, exit 2.
+pub(crate) fn usage_refusal(t: &T) -> i32 {
+    eprintln!("planeter operator: {}", t.msg(Key::OperatorErrorUsage).text());
+    eprint!("{}", help(t));
+    exit::COMMAND_LINE
 }
 
 /// Run `planeter operator …`; the exit code.
@@ -255,6 +264,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
     // ... and `planeter operator token …` (RFC 014 D-3): the same frame, the same rules, beside a running server.
     if line.words.first().map(String::as_str) == Some("token") {
         return crate::operator_token::run(&t, &line);
+    }
+    // ... and `planeter operator database upgrade [--yes]` (RFC 016 Amendment 3): the act of the upgrade; it needs the server stopped.
+    if line.words.first().map(String::as_str) == Some("database") {
+        return crate::operator_database::run(&t, &line);
     }
     match parse(&line) {
         Ok(Parsed::Help) => {

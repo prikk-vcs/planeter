@@ -111,7 +111,7 @@ fn the_production_registry_has_nothing_pending_on_any_file_of_the_corpus_and_the
         );
         assert_eq!(
             upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION).unwrap(),
-            Upgraded::NothingToDo,
+            Upgraded::NothingToDo { at: 1 },
             "{name}"
         );
         assert_eq!(
@@ -279,7 +279,7 @@ fn the_act_runs_the_exclusive_migration_once_and_a_second_act_writes_nothing() {
     let again = with_registry(TestRegistry::PendingExclusive, || {
         upgrade_probing(&one.path, 5000, &|_| Some(10_000_000_000)).unwrap()
     });
-    assert_eq!(again, Upgraded::NothingToDo);
+    assert_eq!(again, Upgraded::NothingToDo { at: 2 });
     assert_eq!(Snapshot::of(&one.path), after, "a second act on a current file wrote");
     // the program that knows version 2 opens it and says nothing
     with_registry(TestRegistry::PendingExclusive, || {
@@ -354,7 +354,7 @@ fn two_acts_at_once_make_one_migration_and_never_say_the_database_is_locked() {
         for r in &results {
             match r {
                 Ok(Upgraded::Done(_)) => did += 1,
-                Ok(Upgraded::NothingToDo) | Err(OpenError::Busy) => {}
+                Ok(Upgraded::NothingToDo { .. }) | Err(OpenError::Busy) => {}
                 Err(e) => panic!("round {round}: {e:?} ({e})"),
             }
         }

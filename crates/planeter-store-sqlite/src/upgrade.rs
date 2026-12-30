@@ -23,8 +23,8 @@ const BUSY_TIMEOUT_MS: u64 = 5000;
 /// What [`upgrade`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upgraded {
-    /// The file was current: nothing was written.
-    NothingToDo,
+    /// The file was current, at schema version `at`: nothing was written.
+    NothingToDo { at: u64 },
     /// The file was brought up to date: the schema version it is at now and the seconds it took.
     Done(Migrated),
 }
@@ -102,8 +102,10 @@ fn upgrade_with(
             for_server: false,
         },
     )?;
-    Ok(match opened.migrated {
-        Some(m) => Upgraded::Done(m),
-        None => Upgraded::NothingToDo,
-    })
+    match opened.migrated {
+        Some(m) => Ok(Upgraded::Done(m)),
+        None => Ok(Upgraded::NothingToDo {
+            at: migrate::read_version(&conn, registry_in_use())? as u64,
+        }),
+    }
 }

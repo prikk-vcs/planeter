@@ -13,6 +13,7 @@ mod args;
 mod config;
 mod operator;
 mod operator_account;
+mod operator_database;
 mod operator_token;
 mod password_input;
 mod provider_env;
