@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Document | The security pass before 0.16.0, for what changed since 0.15.0 (the earlier reviews stay as the records of those releases). A **review by the architect of the design, the code paths and the evidence**, not an external audit. 0.16.0 is **a compatibility release**: the prikk floor moves to 0.71.0, one admission constant moves, and what the measuring found is fixed. **No database change, no new message, no new route, setting, token or cookie.** |
-| Date | 2026-12-30 (the system date, as the last step of preparation; **written at the tag commit**). |
+| Date | 2026-12-30 (the system date, as the last step of preparation). |
 | Basis | threat model v0.16.0 (C-23p, C-23q, RR-30), the ledger (PK-119 to PK-123), SCHEDULE D-252 to D-266, STATUS IS-143 to IS-153, the packages: the floor, T6, T7, T8, K, the 0.72.0 look, the torn containers (N0 to N6), the unlock line (P1, P2) and the candidate; the reviews in `.git-exclude/reviewed/` of each. |
-| Verdict | **No open finding blocks 0.16.0 (pending: CI on the tag commit, the owner's authorization).** *(Where this review says "shown", it is a logged run of the dev team's, which I read; where it says "read", it is my own reading of the code.)* |
+| Verdict | **No open finding blocks 0.16.0. The owner authorized the tag and the publication on 2026-12-30; CI on the tag commit and the Release run are read after this commit and recorded in the release log of `docs/RELEASING.md`.** *(Where this review says "shown", it is a logged run of the dev team's, which I read; where it says "read", it is my own reading of the code.)* |
 
 **What this release does.** (1) **The prikk it needs is 0.71.0** (the digests in `prikk.sha256` equal the four GitHub reports for the release; read). (2) **The import's cost constant is 7.0 ×**, not 6.0 ×: the admission asks for more memory per import (`IMPORT_TENTHS` 70), never less. (3) **The server deletes five lock files of prikk's storage after a failed archive export**, under conditions listed below. (4) **The recovery reads two warnings of prikk's `doctor` as no problem, by their codes**, and **refuses a report that names another prikk command**. (5) **The parser of `prikk unlock` drops one line of 0.72.0's text**. (6) CI runs five more self-tests. A host with prikk 0.72.0 is admitted and was measured.
 

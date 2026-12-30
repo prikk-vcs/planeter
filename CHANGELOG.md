@@ -3,7 +3,7 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
-## [0.16.0] — unreleased until tagged — the prikk floor is 0.71.0
+## [0.16.0] — 2026-12-30 — the prikk floor is 0.71.0
 
 0.16.0 is **a compatibility release in the manner of 0.11.0 and 0.14.0**, and it is **not a feature release**. **The prikk it needs moves from 0.70.0 to 0.71.0**, the version whose `archive export` holds about 3.0 × the largest stored file where 0.70.0 held more, and whose import waits for the disk once per chunk instead of once per object. The cost tables were measured again on 0.71.0 and on 0.72.0, and **one constant moves: the import's, from 6.0 × to 7.0 ×**. What the measuring found is fixed: **a failed archive export leaves five lock files that nothing cleared, and the server now clears them itself; the recovery no longer waits for a person at a harmless incomplete end of an object container; and prikk 0.72.0's one extra line in the listing of `unlock` is read.** A host with prikk 0.72.0 is admitted and was measured. **No database change, no new message, no new setting or route.**
 
