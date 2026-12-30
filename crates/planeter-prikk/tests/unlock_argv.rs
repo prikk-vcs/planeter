@@ -137,3 +137,18 @@ fn the_exemption_for_the_clients_own_yes_option_is_one_exact_line_in_one_file() 
     // a comment is not code
     assert!(yes_findings(client_cli, "    // the option \"--yes\" is the client's\n").is_empty());
 }
+
+/// The upgrade command's source (RFC 016 Amendment 3) holds no `"--yes"` and no exemption: the command's own option is parsed as `"yes"` (the flag list
+/// of `operator.rs`, names without dashes) and its tests type command lines as text. A real `unlock --yes` planted in that file is a finding like anywhere.
+#[test]
+fn the_upgrade_commands_file_has_no_yes_literal_and_a_planted_one_is_found() {
+    let ours = Path::new("crates/planeter/src/operator_database.rs");
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../planeter/src/operator_database.rs");
+    assert!(yes_findings(ours, &std::fs::read_to_string(real).unwrap()).is_empty());
+    for planted in [
+        "    run(&[\"unlock\", \"--lock\", p, \"--yes\"]);\n",
+        "    let a = [\"-y\"];\n",
+    ] {
+        assert_eq!(yes_findings(ours, planted).len(), 1, "{planted:?}");
+    }
+}

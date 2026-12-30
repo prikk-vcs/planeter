@@ -182,11 +182,19 @@ fn sources() -> Vec<(PathBuf, String)> {
     out
 }
 
-/// The lines of `text` (outside a `//` comment) that name `"upgrade"` as a string.
+/// The lines of `text` (outside a `//` comment) that name `"upgrade"` as a string, **but** the one legitimate line: `planeter operator database upgrade`
+/// (RFC 016 Amendment 3, S-4) is the operator's own command, and its parser compares the word the person typed, exactly
+/// `|| line.words[1] != "upgrade"`, **in `crates/planeter/src/operator_database.rs`** (a file that spawns no process: `the_upgrade_command_spawns_no_process`).
+/// An exact-line match in one file: a second `"upgrade"` there (an argv for prikk, say) and the same line in any other file are findings.
 fn upgrade_findings(path: &Path, text: &str) -> Vec<String> {
     text.lines()
         .enumerate()
-        .filter(|(_, l)| l.split("//").next().unwrap_or("").contains("\"upgrade\""))
+        .filter(|(_, l)| {
+            let code = l.split("//").next().unwrap_or("");
+            let operators_own_word = path.ends_with("planeter/src/operator_database.rs")
+                && code.trim() == "|| line.words[1] != \"upgrade\"";
+            !operators_own_word && code.contains("\"upgrade\"")
+        })
         .map(|(i, l)| format!("{}:{}: {}", path.display(), i + 1, l.trim()))
         .collect()
 }
@@ -208,6 +216,65 @@ fn no_source_of_the_workspace_runs_format_upgrade() {
         .len(),
         1
     );
+}
+
+/// The exemption is **one exact line in one file**: the operator command's own parser line is no finding there; a second `"upgrade"` in that file
+/// (a real argv for prikk, on one line or on several), the same line in any other file, and a changed line are findings.
+#[test]
+fn the_exemption_for_the_operators_own_upgrade_word_is_one_exact_line_in_one_file() {
+    let ours = Path::new("crates/planeter/src/operator_database.rs");
+    let the_line = "        || line.words[1] != \"upgrade\"\n";
+    assert!(upgrade_findings(ours, the_line).is_empty());
+    for planted in [
+        "    repo.run(&[\"format\", \"upgrade\"])?;\n",
+        "    let argv = [\n        \"format\",\n        \"upgrade\",\n    ];\n",
+        "        || line.words[2] != \"upgrade\"\n",
+    ] {
+        let found = upgrade_findings(ours, &format!("{the_line}{planted}"));
+        assert!(!found.is_empty(), "{planted:?}");
+        assert!(found.iter().all(|f| !f.contains(":1:")), "{found:?}");
+    }
+    assert_eq!(
+        upgrade_findings(Path::new("crates/planeter-prikk/src/cli.rs"), the_line).len(),
+        1
+    );
+    assert_eq!(
+        upgrade_findings(Path::new("crates/planeter/src/operator.rs"), the_line).len(),
+        1
+    );
+}
+
+/// What makes the exemption safe: **the upgrade command's file runs no process at all.** It names no `Command`, no `CliPrikkRepo` and no `run(&[` (outside
+/// comments); the scan that finds them sees a planted one.
+fn spawns(text: &str) -> Vec<&'static str> {
+    let code: String = text
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ["Command", "CliPrikkRepo", "run(&["]
+        .into_iter()
+        .filter(|n| code.contains(n))
+        .collect()
+}
+
+#[test]
+fn the_upgrade_command_spawns_no_process() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../planeter/src/operator_database.rs");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("|| line.words[1] != \"upgrade\""),
+        "the exempted line is not there: the exemption is stale"
+    );
+    assert_eq!(spawns(&text), Vec::<&str>::new(), "{}", path.display());
+    for planted in [
+        "    let out = std::process::Command::new(\"prikk\");\n",
+        "    let r = CliPrikkRepo::new(p);\n",
+        "    repo.run(&[\"format\", \"x\"])?;\n",
+    ] {
+        assert_eq!(spawns(planted).len(), 1, "{planted:?}");
+    }
+    assert!(spawns("    // a Command in a comment\n").is_empty());
 }
 
 /// The one place that builds an `init` argv for what a **server** hosts is the driver, and it names the format: no source of the server runs `init` with

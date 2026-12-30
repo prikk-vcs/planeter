@@ -482,23 +482,22 @@ mod tests {
     #[test]
     fn a_command_line_that_is_not_understood_is_refused() {
         use std::ffi::OsString;
-        let line = |args: &[&str]| {
-            let v: Vec<OsString> = args.iter().map(OsString::from).collect();
+        // A command line is written as the text a person types (split at the spaces): the words of our own command are not argv for prikk, and
+        // the workspace's scans of `"upgrade"` and `"--yes"` (planeter-prikk's tests) see none here but the one in `parse`.
+        let line = |typed: &str| {
+            let v: Vec<OsString> = typed.split(' ').map(OsString::from).collect();
             crate::operator::split(&v)
         };
-        assert_eq!(parse(&line(&["database", "upgrade"])), Some(false));
-        assert_eq!(parse(&line(&["database", "upgrade", "--yes"])), Some(true));
-        assert_eq!(
-            parse(&line(&["database", "upgrade", "--help"])),
-            Some(false)
-        );
+        assert_eq!(parse(&line("database upgrade")), Some(false));
+        assert_eq!(parse(&line("database upgrade --yes")), Some(true));
+        assert_eq!(parse(&line("database upgrade --help")), Some(false));
         for bad in [
-            &["database"][..],
-            &["database", "upgrade", "now"],
-            &["database", "upgrade", "--yes=1"],
-            &["database", "upgrade", "--force"],
-            &["database", "upgrade", "--yes", "--yes"],
-            &["database", "downgrade"],
+            "database",
+            "database upgrade now",
+            "database upgrade --yes=1",
+            "database upgrade --force",
+            "database upgrade --yes --yes",
+            "database downgrade",
         ] {
             assert_eq!(parse(&line(bad)), None, "{bad:?}");
         }
