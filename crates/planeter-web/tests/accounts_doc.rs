@@ -108,6 +108,12 @@ const QUOTED_FAMILIES: &[&str] = &[
 
 /// Not quoted, with the reason.
 const NOT_QUOTED: &[(&str, &str)] = &[
+    // RFC 016 Amendment 3, package G1 adds this sentence and writes no document (the documents are package H's): H quotes it in `docs/accounts.md`
+    // and **removes this entry**.
+    (
+        "provider.line.schema_needs_upgrade",
+        "added by G1, which writes no document; quoted by package H (then this entry goes)",
+    ),
     (
         "account.event.then",
         "two sentences joined; the page shows the joined result",

@@ -225,7 +225,7 @@ mod tests {
     }
 
     fn ja() -> T {
-        T::new(Lang::from_tag("ja").expect("ja is offered").clone())
+        T::new(Lang::from_tag("ja").expect("ja is offered"))
     }
 
     /// A version-1 file of a scratch directory of this test (removed when the guard drops).
