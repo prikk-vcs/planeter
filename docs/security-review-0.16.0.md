@@ -31,4 +31,4 @@
 - **Not tried:** prikk 0.73.0, format 11 and 12 as hosted formats, a second server instance, PostgreSQL, MariaDB.
 
 ## Evidence
-*(filled when CI on the tag commit is read.)*
+CI on the candidate `08a5b69` (which is `59af205` and my records on top; no code differs): the push run `52674511217`, the dispatched run with the publish dry run `52674535123` (twelve crates uploaded as dry runs at 0.16.0) and the dry run of `release.yml` `52674538328` (gates, both builds, both images: success; the publication steps skipped by design): **every job green** (the macOS client was cancelled once for want of a runner on an earlier run of the same kind and passed on rerun; on these three runs it passed at once). The dev team's own evidence (the release tier's steps one at a time, the looks, the kill matrix) is in `.git-exclude/review-requests/release-0-16-0-candidate-review-request.md` and is read in `.git-exclude/reviewed/release-0-16-0-candidate-review-v1.md`. *(To be completed at the tag commit: the CI run of that commit and the Release run.)*
