@@ -13,7 +13,9 @@ use planeter_store_sqlite::testing::{
     Snapshot, TestRegistry, open_with, set_test_migration_failpoint, use_test_registry,
     version_one_file,
 };
-use planeter_store_sqlite::{OpenError, Part, Stores, Transport, Upgraded, preview_probing, upgrade_probing};
+use planeter_store_sqlite::{
+    OpenError, Part, Stores, Transport, Upgraded, preview_probing, upgrade_probing,
+};
 use rusqlite::Connection;
 use support::*;
 
@@ -97,7 +99,8 @@ fn with_registry<T>(r: TestRegistry, body: impl FnOnce() -> T) -> T {
 /// holds that the production registry has nothing a test registry has: on every file of the corpus, with nothing named, there is **nothing pending**
 /// after the baseline, and the act says so and writes nothing.
 #[test]
-fn the_production_registry_has_nothing_pending_on_any_file_of_the_corpus_and_the_act_writes_nothing() {
+fn the_production_registry_has_nothing_pending_on_any_file_of_the_corpus_and_the_act_writes_nothing()
+ {
     for (name, dump) in dumps() {
         let dir = scratch(&format!("upgrade-prod-{}", name.replace('/', "-")));
         let one = version_one_file(&dump, &dir);
@@ -119,7 +122,11 @@ fn the_production_registry_has_nothing_pending_on_any_file_of_the_corpus_and_the
             one.snapshot,
             "{name}: a second act on a current file wrote (M-7)"
         );
-        assert_eq!(versions(&one.path), vec![(1, "baseline".to_owned())], "{name}");
+        assert_eq!(
+            versions(&one.path),
+            vec![(1, "baseline".to_owned())],
+            "{name}"
+        );
     }
 }
 
@@ -186,7 +193,11 @@ fn a_file_below_the_baseline_with_an_exclusive_migration_behind_it_names_every_p
         matches!(&e, OpenError::NeedsUpgrade { pending } if pending == &[1, 2]),
         "{e:?}"
     );
-    assert_eq!(Snapshot::of(&db), snapshot, "nothing was written, not even the baseline");
+    assert_eq!(
+        Snapshot::of(&db),
+        snapshot,
+        "nothing was written, not even the baseline"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the preview
@@ -202,7 +213,11 @@ fn the_preview_lists_what_is_pending_and_writes_nothing() {
     assert_eq!(plan.from, 1);
     assert_eq!(plan.pending.len(), 1);
     assert_eq!(
-        (plan.pending[0].version, plan.pending[0].name, plan.pending[0].additive),
+        (
+            plan.pending[0].version,
+            plan.pending[0].name,
+            plan.pending[0].additive
+        ),
         (2, "test-exclusive", false)
     );
     assert_eq!(plan.db_bytes, one.snapshot.file.len() as u64);
@@ -218,7 +233,10 @@ fn the_preview_lists_what_is_pending_and_writes_nothing() {
     let missing = scratch("upgrade-preview-missing").join("nothing.db");
     assert!(preview_probing(&missing, NO_ROOM_QUESTION).is_err());
     assert!(upgrade_probing(&missing, 5000, NO_ROOM_QUESTION).is_err());
-    assert!(!missing.exists(), "an act on a path that is not a database made one");
+    assert!(
+        !missing.exists(),
+        "an act on a path that is not a database made one"
+    );
 }
 
 /// A file made by a newer program is refused by the preview and the act with the same typed error as the open's, and nothing is written.
@@ -238,7 +256,11 @@ fn the_preview_and_the_act_refuse_a_file_that_is_too_new_or_damaged_as_the_open_
     let snapshot = Snapshot::of(&one.path);
     assert!(matches!(
         preview_probing(&one.path, NO_ROOM_QUESTION),
-        Err(OpenError::TooNew { found: 2, known: 1, .. })
+        Err(OpenError::TooNew {
+            found: 2,
+            known: 1,
+            ..
+        })
     ));
     assert!(matches!(
         upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION),
@@ -275,19 +297,38 @@ fn the_act_runs_the_exclusive_migration_once_and_a_second_act_writes_nothing() {
     );
     // a second act: nothing to do, not a byte written (M-7); and the instrument sees a write when there is one
     let after = Snapshot::of(&one.path);
-    assert_ne!(after, one.snapshot, "the snapshot did not see the act's own writes");
+    assert_ne!(
+        after, one.snapshot,
+        "the snapshot did not see the act's own writes"
+    );
     let again = with_registry(TestRegistry::PendingExclusive, || {
         upgrade_probing(&one.path, 5000, &|_| Some(10_000_000_000)).unwrap()
     });
     assert_eq!(again, Upgraded::NothingToDo { at: 2 });
-    assert_eq!(Snapshot::of(&one.path), after, "a second act on a current file wrote");
+    assert_eq!(
+        Snapshot::of(&one.path),
+        after,
+        "a second act on a current file wrote"
+    );
     // the program that knows version 2 opens it and says nothing
     with_registry(TestRegistry::PendingExclusive, || {
-        let opened =
-            open_with(&one.path, Some(TestRegistry::PendingExclusive), false, NO_ROOM_QUESTION).unwrap();
-        assert!(opened.migrated().is_none(), "an open of a current file says nothing");
+        let opened = open_with(
+            &one.path,
+            Some(TestRegistry::PendingExclusive),
+            false,
+            NO_ROOM_QUESTION,
+        )
+        .unwrap();
+        assert!(
+            opened.migrated().is_none(),
+            "an open of a current file says nothing"
+        );
     });
-    assert_eq!(Snapshot::of(&one.path), after, "the open of a current file wrote (M-7)");
+    assert_eq!(
+        Snapshot::of(&one.path),
+        after,
+        "the open of a current file wrote (M-7)"
+    );
 }
 
 /// **A failure at each of the four statements of the rebuild leaves the file as it was**, the preview still lists the migration, and the next act
@@ -376,10 +417,16 @@ fn a_short_disk_is_no_room_with_nothing_changed_and_the_boundary_is_exact() {
         let needed = preview_probing(&one.path, NO_ROOM_QUESTION).unwrap().needed;
         let e = upgrade_probing(&one.path, 5000, &|_| Some(needed - 1)).unwrap_err();
         match e {
-            OpenError::NoRoom { needed: n, free, .. } => assert_eq!((n, free), (needed, needed - 1)),
+            OpenError::NoRoom {
+                needed: n, free, ..
+            } => assert_eq!((n, free), (needed, needed - 1)),
             other => panic!("{other:?}"),
         }
-        assert_eq!(Snapshot::of(&one.path), one.snapshot, "a refusal for room wrote");
+        assert_eq!(
+            Snapshot::of(&one.path),
+            one.snapshot,
+            "a refusal for room wrote"
+        );
         let e = upgrade_probing(&one.path, 5000, &|_| Some(0)).unwrap_err();
         assert!(matches!(e, OpenError::NoRoom { free: 0, .. }), "{e:?}");
         assert_eq!(Snapshot::of(&one.path), one.snapshot);

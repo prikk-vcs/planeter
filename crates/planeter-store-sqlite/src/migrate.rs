@@ -563,7 +563,11 @@ pub(crate) fn plan(conn: &Connection, s: &Settings<'_>) -> Result<Plan, OpenErro
         db_bytes: foot.db_bytes,
         log_bytes: foot.log_bytes,
         needed: need.here,
-        free: if s.path.is_some() { (s.free)(here) } else { None },
+        free: if s.path.is_some() {
+            (s.free)(here)
+        } else {
+            None
+        },
         place: here.display().to_string(),
     })
 }
@@ -662,7 +666,8 @@ mod tests {
     }
 
     fn foreign_keys(c: &Connection) -> i64 {
-        c.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap()
+        c.query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap()
     }
 
     #[test]
@@ -689,10 +694,18 @@ mod tests {
         let left: i64 = c
             .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(left, 0, "nothing of the migration, not even the record, was kept");
+        assert_eq!(
+            left, 0,
+            "nothing of the migration, not even the record, was kept"
+        );
         // no violation: runs, and the pragma is still on
         let good = one(nothing);
-        assert!(bring_up_exclusive(&c, &settings(&good)).unwrap().migrated.is_some());
+        assert!(
+            bring_up_exclusive(&c, &settings(&good))
+                .unwrap()
+                .migrated
+                .is_some()
+        );
         assert_eq!(foreign_keys(&c), 1, "the pragma is on after a success");
         // and the open's gate does not run it, whatever the pragma
         let c2 = conn();

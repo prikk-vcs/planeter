@@ -241,7 +241,10 @@ pub(crate) fn help(t: &T) -> String {
 
 /// A command line that is not understood: the sentence and the help on the error stream, exit 2.
 pub(crate) fn usage_refusal(t: &T) -> i32 {
-    eprintln!("planeter operator: {}", t.msg(Key::OperatorErrorUsage).text());
+    eprintln!(
+        "planeter operator: {}",
+        t.msg(Key::OperatorErrorUsage).text()
+    );
     eprint!("{}", help(t));
     exit::COMMAND_LINE
 }

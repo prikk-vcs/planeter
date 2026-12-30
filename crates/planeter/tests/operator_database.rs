@@ -128,7 +128,11 @@ fn the_help_lists_the_command_in_both_languages_and_a_wrong_command_line_is_refu
     let w = world("help");
     for (args, lang, needle) in [
         (&["--help"][..], "en", "database upgrade [--yes]"),
-        (&["database", "--help"][..], "en", "database upgrade [--yes]"),
+        (
+            &["database", "--help"][..],
+            "en",
+            "database upgrade [--yes]",
+        ),
         (&["--help"][..], "ja", "database upgrade [--yes]"),
     ] {
         let o = w.op_with(None, &[], &[&["--lang", lang][..], args].concat());
@@ -146,7 +150,10 @@ fn the_help_lists_the_command_in_both_languages_and_a_wrong_command_line_is_refu
                 "{text}"
             );
         }
-        assert!(text.contains("exit codes:") || text.contains("終了コード"), "{text}");
+        assert!(
+            text.contains("exit codes:") || text.contains("終了コード"),
+            "{text}"
+        );
     }
     let before = w.snapshot();
     for bad in [
@@ -172,7 +179,10 @@ fn the_help_lists_the_command_in_both_languages_and_a_wrong_command_line_is_refu
 fn without_a_database_it_says_so_and_makes_none() {
     let w = world("no-db");
     std::fs::remove_file(w.db()).unwrap();
-    for args in [&["database", "upgrade"][..], &["database", "upgrade", "--yes"]] {
+    for args in [
+        &["database", "upgrade"][..],
+        &["database", "upgrade", "--yes"],
+    ] {
         let o = w.op_with(None, &[], args);
         assert_eq!(code(&o), 5, "{}", err(&o));
         assert!(
@@ -192,7 +202,10 @@ fn without_a_database_it_says_so_and_makes_none() {
 fn on_a_current_file_both_forms_say_there_is_nothing_to_do_and_write_nothing() {
     let w = world("current");
     let before = w.snapshot();
-    for args in [&["database", "upgrade"][..], &["database", "upgrade", "--yes"]] {
+    for args in [
+        &["database", "upgrade"][..],
+        &["database", "upgrade", "--yes"],
+    ] {
         let o = w.op_with(None, &[], args);
         assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
         assert_eq!(
@@ -237,7 +250,8 @@ fn the_preview_prints_what_is_waiting_ends_with_what_to_do_and_changes_nothing()
     assert_eq!(code(&o), 0);
     let ja = out(&o);
     assert!(
-        ja.trim_end().ends_with("次を実行してください: planeter operator database upgrade --yes。"),
+        ja.trim_end()
+            .ends_with("次を実行してください: planeter operator database upgrade --yes。"),
         "{ja}"
     );
     assert_eq!(w.snapshot(), before);
@@ -277,7 +291,11 @@ fn every_operator_command_refuses_with_the_one_sentence_and_changes_nothing() {
             "{args:?}"
         );
         assert_eq!(out(&o), "", "{args:?}");
-        assert_eq!(w.snapshot(), before, "{args:?}: the file or its log was written");
+        assert_eq!(
+            w.snapshot(),
+            before,
+            "{args:?}: the file or its log was written"
+        );
     }
     // in Japanese too
     let o = w.op_with(
@@ -316,7 +334,9 @@ fn the_servers_start_refuses_with_the_same_sentence_exit_1_and_changes_nothing()
     let o = cmd.output().expect("run planeter");
     assert_eq!(code(&o), 1, "{}", err(&o));
     assert!(
-        err(&o).lines().any(|l| l == format!("planeter: {REFUSAL_EN}")),
+        err(&o)
+            .lines()
+            .any(|l| l == format!("planeter: {REFUSAL_EN}")),
         "{}",
         err(&o)
     );
@@ -328,7 +348,8 @@ fn the_servers_start_refuses_with_the_same_sentence_exit_1_and_changes_nothing()
 // ------------------------------------------------------------------------------------------------------------------------ the act
 
 #[test]
-fn yes_runs_the_migration_a_second_yes_does_nothing_and_a_program_that_does_not_know_it_refuses_the_file() {
+fn yes_runs_the_migration_a_second_yes_does_nothing_and_a_program_that_does_not_know_it_refuses_the_file()
+ {
     let w = world("yes");
     let o = w.op(&["database", "upgrade", "--yes"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
@@ -377,10 +398,16 @@ fn a_running_server_is_exit_3_for_the_preview_and_for_yes_and_nothing_changes() 
     let w = world("running");
     let before = w.snapshot();
     let lock = ProcessLock::acquire(w.dir.join("state.db.lock")).expect("the lock is free");
-    for args in [&["database", "upgrade"][..], &["database", "upgrade", "--yes"]] {
+    for args in [
+        &["database", "upgrade"][..],
+        &["database", "upgrade", "--yes"],
+    ] {
         let o = w.op(args);
         assert_eq!(code(&o), 3, "{args:?}: {}", err(&o));
-        assert_eq!(err(&o).trim_end(), format!("planeter operator: {RUNNING_EN}"));
+        assert_eq!(
+            err(&o).trim_end(),
+            format!("planeter operator: {RUNNING_EN}")
+        );
         assert_eq!(out(&o), "");
         assert_eq!(w.snapshot(), before, "{args:?}");
     }
@@ -478,7 +505,10 @@ fn a_kill_at_every_statement_leaves_the_file_as_it_was_and_a_second_yes_complete
         let reached = w.dir.join("reached");
         let mut cmd = w.command(
             Some("pending-exclusive"),
-            &[("PLANETER_FAILPOINT", &format!("{point}={}", reached.display()))],
+            &[(
+                "PLANETER_FAILPOINT",
+                &format!("{point}={}", reached.display()),
+            )],
         );
         cmd.args(["operator", "database", "upgrade", "--yes"])
             .stdout(Stdio::null())
@@ -507,7 +537,11 @@ fn a_kill_at_every_statement_leaves_the_file_as_it_was_and_a_second_yes_complete
         // the preview still lists it (the stale lock of the dead process is replaced)
         let o = w.op(&["database", "upgrade"]);
         assert_eq!(code(&o), 0, "{point}: {}", err(&o));
-        assert!(out(&o).contains("2. test-exclusive"), "{point}: {}", out(&o));
+        assert!(
+            out(&o).contains("2. test-exclusive"),
+            "{point}: {}",
+            out(&o)
+        );
         assert_eq!(w.snapshot(), before, "{point}: the preview wrote");
         // a second run completes it
         let o = w.op(&["database", "upgrade", "--yes"]);

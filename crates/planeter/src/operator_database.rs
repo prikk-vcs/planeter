@@ -232,10 +232,8 @@ mod tests {
     struct Scratch(std::path::PathBuf);
     impl Scratch {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "planeter-opdb-{}-{name}",
-                std::process::id()
-            ));
+            let dir =
+                std::env::temp_dir().join(format!("planeter-opdb-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -296,7 +294,10 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "These upgrades are waiting for this database:");
-        assert_eq!(lines[1], "2. test-exclusive", "the migration's number and name");
+        assert_eq!(
+            lines[1], "2. test-exclusive",
+            "the migration's number and name"
+        );
         assert_eq!(lines[2], "An older planeter cannot undo this.");
         assert!(
             lines[3].starts_with(&format!("The database {} is ", s.db()))
@@ -311,23 +312,31 @@ mod tests {
             "the last line"
         );
         assert_eq!(lines.len(), 5, "{out}");
-        assert_eq!(Snapshot::of(Path::new(&s.db())), before, "the preview wrote");
+        assert_eq!(
+            Snapshot::of(Path::new(&s.db())),
+            before,
+            "the preview wrote"
+        );
         // the same, in Japanese, last line included
         use_test_registry(Some(TestRegistry::PendingExclusive));
         let (code, out, _) = run_act(&ja(), &s, false, PLENTY);
         use_test_registry(None);
         assert_eq!(code, 0);
         assert!(
-            out.trim_end().ends_with("次を実行してください: planeter operator database upgrade --yes。"),
+            out.trim_end()
+                .ends_with("次を実行してください: planeter operator database upgrade --yes。"),
             "{out}"
         );
         assert_eq!(Snapshot::of(Path::new(&s.db())), before);
-        eprintln!("--- the preview, English ---\n{}--- the preview, Japanese ---\n{out}", {
-            use_test_registry(Some(TestRegistry::PendingExclusive));
-            let (_, o, _) = run_act(&en(), &s, false, PLENTY);
-            use_test_registry(None);
-            o
-        });
+        eprintln!(
+            "--- the preview, English ---\n{}--- the preview, Japanese ---\n{out}",
+            {
+                use_test_registry(Some(TestRegistry::PendingExclusive));
+                let (_, o, _) = run_act(&en(), &s, false, PLENTY);
+                use_test_registry(None);
+                o
+            }
+        );
     }
 
     #[test]
@@ -349,7 +358,10 @@ mod tests {
             (v == 2).then(|| "stores the keys".to_owned())
         });
         assert!(text.contains("\n2. stores the keys\n"), "{text}");
-        assert!(text.contains("is 3 MiB; the upgrade needs 7 MiB of free room in /data; ? is free."), "{text}");
+        assert!(
+            text.contains("is 3 MiB; the upgrade needs 7 MiB of free room in /data; ? is free."),
+            "{text}"
+        );
     }
 
     #[test]
@@ -425,7 +437,9 @@ mod tests {
         assert!(
             err.starts_with("planeter operator: Bringing the database up to date needs ")
                 && err.contains("of free room in")
-                && err.trim_end().ends_with("Free some room and try again. Nothing was changed."),
+                && err
+                    .trim_end()
+                    .ends_with("Free some room and try again. Nothing was changed."),
             "{err}"
         );
         assert_eq!(Snapshot::of(Path::new(&s.db())), before);
@@ -458,7 +472,11 @@ mod tests {
             out,
             "The database is already up to date (schema version 2). There is nothing to do.\n"
         );
-        assert_eq!(Snapshot::of(Path::new(&s.db())), after, "a second --yes wrote");
+        assert_eq!(
+            Snapshot::of(Path::new(&s.db())),
+            after,
+            "a second --yes wrote"
+        );
     }
 
     #[test]
@@ -470,7 +488,10 @@ mod tests {
         };
         assert_eq!(parse(&line(&["database", "upgrade"])), Some(false));
         assert_eq!(parse(&line(&["database", "upgrade", "--yes"])), Some(true));
-        assert_eq!(parse(&line(&["database", "upgrade", "--help"])), Some(false));
+        assert_eq!(
+            parse(&line(&["database", "upgrade", "--help"])),
+            Some(false)
+        );
         for bad in [
             &["database"][..],
             &["database", "upgrade", "now"],
