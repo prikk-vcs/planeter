@@ -467,7 +467,7 @@ fn is_one_holder_hint(line: &str) -> bool {
 }
 
 /// Read the stdout of `prikk unlock` (the listing; it clears nothing).
-/// A line of prikk 0.72.0 that points to `unlock --pid` is read and dropped (see [`is_one_holder_hint`] for its exact shape); any other unknown line is unreadable.
+/// A line of prikk 0.72.0 that points to `unlock --pid` is read and dropped (only in the exact shape of the real line: a count, a pid, and the span `prikk unlock --pid` with the same pid); any other unknown line is unreadable.
 pub fn parse_unlock_output(stdout: &str) -> Result<Vec<LockInfo>> {
     let mut out: Vec<LockInfo> = Vec::new();
     let mut lines = stdout.lines().peekable();
