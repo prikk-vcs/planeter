@@ -3,6 +3,65 @@
 Releases are bare version tags; each section is the release's notes (assembled into the GitHub
 release by `release.yml`). Kept by hand, per release, so nothing here goes stale by templating.
 
+## [0.17.0] — unreleased until tagged — handle keys and the account log
+
+0.17.0 is **the first release whose database change an older program cannot undo: schema version 2.** What it changes is one rule made true in the engine: **a handle is one name in one namespace.** An organization, a team or a repository owner cannot take a name that an account holds, whatever its case (until now only the accounts checked, and only in Rust). **Nothing a person can do today breaks that rule** (a repository's owner is always an account, and organizations and teams have no lifecycle yet), so no person sees a difference; the rule is in place before the organization lifecycle needs it. The lower-case form of the name is **stored** (`org_roles.org_key`, `teams.org_key`, `repositories.owner_key`), so the database itself holds the rule's other half; and the account log is **append-only in the engine**: two triggers refuse an `UPDATE` or a `DELETE` of a row of `account_events`. **A start on an old file does not run the change.** The server refuses a file that needs it, with one sentence, and changes nothing; the operator stops the server, **takes a copy of the database**, and runs **`planeter operator database upgrade --yes`** (without `--yes` it only says what it would do). **The way back is the copy**: the program makes none. Nothing else changes for a person: no page, route, API field or message of a page differs.
+
+### Before you upgrade (an operator)
+
+1. **Stop the server.** The command takes the same lock the server does and refuses while a server runs.
+2. **Take a copy of the database file** (`planeter.db` in the container, or the file `PLANETER_DB` names, with its `-wal` and `-shm` files if they are there). **The program makes no copy; the copy is the only way back.**
+3. **Look first:** `planeter operator database upgrade`. It says which upgrades are waiting, how big the database is, **how much free room the upgrade needs and how much is free**, and ends *Nothing was changed. Take a copy of the database first, then run: planeter operator database upgrade --yes.* It writes nothing.
+4. **Then do it:** `planeter operator database upgrade --yes`. It says `The database was brought up to date, to schema version 2, in {seconds} s.` A second `--yes` says that there is nothing to do.
+5. **Start the server.**
+6. **In the container** the same command runs in the image against the volume, with the server's container stopped (the image's entry point is `planeter`; the volume is `/var/lib/planeter`). The exact commands, with the copy, are in [`docs/container.md`](docs/container.md), *Upgrading the database*.
+7. **If you skip it:** the server refuses to start and says what to do, in one sentence and in the language of the environment: *This database needs an upgrade that an older planeter cannot undo. Take a copy of it first, then run: planeter operator database upgrade --yes. Nothing was changed.* (Japanese: *このデータベースには、古い planeter では元に戻せないアップグレードが必要です。先にデータベースのコピーを取ってから、次を実行してください: planeter operator database upgrade --yes。何も変えていません。*) The file is as it was. Every `planeter operator` command that opens the database says the same and exits 5.
+8. **A new database file** (no table yet) takes the change at its first open, in the same transaction as the rest; nothing to run.
+9. **The prikk floor is unchanged: 0.71.0 or later.** 0.17.0 was tried with 0.71.0 (the floor) and 0.72.0.
+
+### If you must go back
+
+**Restore the copy.** Do not try to use the new file with an older program:
+
+- **0.15.0 and 0.16.0 refuse a version-2 file** and name the program that made it: *This database was made by planeter 0.17.0 (schema version 2); this planeter knows schema version 1. Use planeter 0.17.0 or a later one, or restore a backup taken before this database was used with it. Nothing was changed.* They write nothing.
+- **0.14.0 opens it, and is not supported on it.** It has no record of versions, so it sees nothing wrong at its open: `account list`, `token list` and the server's start work. **At the first write to a repository it fails**: the person gets `HTTP 500` and nothing is stored; the server's log says `planeter: creation: cannot reserve the repository: store: store backend error: NOT NULL constraint failed: repositories.owner_key`. (Shown on the released 0.14.0 binary; the page and the file are in the candidate's evidence.) **Do not run 0.14.0 on a version-2 file.**
+
+### What the command prints, and what it does not
+
+- **It prints the one sentence above** (`…brought up to date, to schema version 2…`). **It does not print the counts** (keys given, identifiers made, sign-ins ended) that the first start of 0.16.0 and before used to print for the account steps: the account steps of 0.12.0 to 0.14.0 are done by the baseline at the first open of a file from before 0.15.0, and migration 2 touches only the three tables below, the log's two triggers and the record.
+- **A file of the 0.11.0 shape** (it still has the `sessions` table): the command brings it up, and **the first start of the server after it rewrites the file once, as it did before** (two lines, begin and end; the old sign-in values leave the file then). **The command asks for the room of both**: its own, and the rewrite's after it, so that a disk that is too short is refused by the command, before the old table is dropped.
+
+### What an operator sees
+
+- **The upgrade, as written above.** Its room: the migration needs about twice the three tables' rows and a margin, far less than the file; **on a file of the 0.11.0 shape** the command also asks for the rewrite's room (a little more than twice the file and its log, and the file's size in SQLite's temporary directory when that is another filesystem). When the room is short the command says so with the sentence that already existed (*Bringing the database up to date needs {needed} of free room in {place}; {found} is free. Free some room and try again. Nothing was changed.*) and changes nothing.
+- **A handle held twice.** At the start, and in `planeter operator account list --check`, a line says when the lower-case form of a handle is held by more than one account, organization or repository owner. They keep working and **are not renamed**. At the start (English only; it is not a catalog message): `planeter: accounts: {n} handle key(s) are held by more than one account, organization or repository owner (the same when case is ignored); they keep working and are not renamed; `planeter operator account list --check` lists them`. In `--check`: the sentence *These handles are held by more than one account, organization or repository owner, and are the same when case is ignored. They keep working and were not renamed:* and one line per key.
+- **Six messages are new** (English and Japanese, in the catalog of `planeter-web`): `operator.database.help.summary` (the line `planeter operator` lists for the command), `operator.database.preview` (what the command says without `--yes`), `operator.database.migration_2` (the name of the upgrade in that list), `operator.database.nothing_to_do` (a second `--yes`), `operator.account.check.explain_keys` (the sentence above `--check`'s key lines) and `provider.line.schema_needs_upgrade` (the refusal of a start or a command). The sentence of the act's success is the 0.15.0 one (`provider.line.schema_migrated`), and the room sentence the 0.15.0 one (`provider.line.schema_no_room`).
+- **The rule, for writers:** an account whose handle's lower-case form an organization, a team or a repository owner holds is refused (a repository owner, a team or an organization whose key another principal holds gets the existing answer for a name that is taken, **in the store; no page or command makes an organization or a team yet, and a repository's owner is always an account**), with the sentence that already says a handle is taken (*The handle {handle} is already in use (handles are compared without regard to case, and organizations and repository owners count). Choose another.*). A principal is `(kind, spelling)`: an account is `('user', its handle)`; a role or a team, `('org', its spelling)`; a repository's owner, `(its kind, its spelling)`; a repository owned by a person is the account's own, so an account may place a repository under its own name.
+- **The log's triggers:** an `UPDATE` or `DELETE` of a row of `account_events` is refused by the engine (`account_events is append-only`). **Someone who holds the file can still drop a trigger**; the triggers are the engine's refusal for the program, not a guard against the file's owner.
+- **A start or a command on a current file writes nothing**, as in 0.15.0 and 0.16.0.
+
+### What a person sees
+
+Nothing new. No page, route, API field, token, cookie or setting changes (the equality look is in the candidate's evidence). The version string of the server and of the OpenAPI document is the one thing that differs.
+
+### Japanese
+
+**Six messages are new** (the six above); none was changed. Their English and Japanese texts are in the candidate's review request, as a table, for the architect to read and sign off at the tag commit. `planeter-i18n-sheet --status` before this package's last commit and after it is in the same request.
+
+### If you build on the `planeter-*` crates
+
+Every crate moves to 0.17.0. In 0.x a breaking change is a minor bump; **these are the breaking ones**: **`AccountOps` (planeter-auth) has a new required method, `key_collisions`** (an engine that implements the trait must write it; `planeter-store-sqlite` does), **`planeter_store_sqlite::OpenError` has a new variant, `NeedsUpgrade { pending }`**, and **`planeter_web::catalog::Key` has six new variants**; none of the two enums is `#[non_exhaustive]` (a `match` without a wildcard stops compiling). Everything else is an addition.
+
+- **`planeter-auth`:** **breaking:** `AccountOps::key_collisions`. New: `AccountService::key_collisions` (a state, read and never written: the keys held by more than one principal across the four tables) and `conformance::a_handle_is_held_by_one_principal_across_the_tables` (the check an engine's own test runs). The doc of the fold says every table that holds a handle stores its key, made by one function.
+- **`planeter-store-sqlite`:** **breaking:** `OpenError::NeedsUpgrade { pending }`. New: `preview(path) -> Result<Plan, OpenError>`, `upgrade(path) -> Result<Upgraded, OpenError>` (the act's two calls) and the types `Plan`, `Pending` and `Upgraded` they use (re-exported). **Under the `test-support` feature only:** the module `testing` (`TestRegistry`, `use_test_registry`, `set_test_migration_failpoint`, `Snapshot`, `VersionOne`, `version_one_file`, `production_migrations`, `bring_to_current`, `bring_to_current_reporting`, `migrations_own_need`, `open_with`, `MIGRATION_2_POINTS`) and `preview_probing` and `upgrade_probing`: **not part of the public API**. The migration, the runner and the room are private.
+- **`planeter-web`:** **breaking:** `catalog::Key` has six new variants (`OperatorDatabaseHelpSummary`, `OperatorDatabasePreview`, `OperatorDatabaseNothingToDo`, `OperatorDatabaseMigration2`, `OperatorAccountCheckExplainKeys`, `ProviderLineSchemaNeedsUpgrade`). The OpenAPI document differs only in `info.version`.
+- **`planeter`** (the binary): the command `operator database upgrade` and its module; the crate is not a library API.
+- **`planeter-ci`, `planeter-registry`, `planeter-store`, `planeter-core`, `planeter-prikk`, `planeter-transport`, `planeter-client`, `planeter-i18n`:** no public item changed.
+
+### What is not in this release
+
+**The reader of prikk's `log` version 2 and the 0.73.0 floor** (planned for 0.18.0), **organization lifecycle**, **a second connection** to the database, **PostgreSQL and MariaDB**, and **several server instances** on one database. The prikk floor is **0.71.0**; the minimum compiler is **1.89.0** and the pin **1.99.1**.
+
 ## [0.16.0] — 2026-12-30 — the prikk floor is 0.71.0
 
 0.16.0 is **a compatibility release in the manner of 0.11.0 and 0.14.0**, and it is **not a feature release**. **The prikk it needs moves from 0.70.0 to 0.71.0**, the version whose `archive export` holds about 3.0 × the largest stored file where 0.70.0 held more, and whose import waits for the disk once per chunk instead of once per object. The cost tables were measured again on 0.71.0 and on 0.72.0, and **one constant moves: the import's, from 6.0 × to 7.0 ×**. What the measuring found is fixed: **a failed archive export leaves five lock files that nothing cleared, and the server now clears them itself; the recovery no longer waits for a person at a harmless incomplete end of an object container; and prikk 0.72.0's one extra line in the listing of `unlock` is read.** A host with prikk 0.72.0 is admitted and was measured. **No database change, no new message, no new setting or route.**

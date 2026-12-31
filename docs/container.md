@@ -74,6 +74,33 @@ podman run -d --name planeter \
   ghcr.io/prikk-vcs/planeter:<version>
 ```
 
+## Upgrading the database
+
+A release can carry **a database upgrade that an older planeter cannot undo** (0.17.0, schema version 2, is the first). The server does not run it at its start: **it refuses the file and says what to do**, and changes nothing. The command is `planeter operator database upgrade`, and **the image's entry point is `planeter`**, so the command is what follows the image's name. Run it with the server's container **stopped**, against the volume, **after a copy**: the program makes none, and the copy is the only way back.
+
+```sh
+# 1. stop the server (the container keeps its name and its volume)
+docker stop planeter
+
+# 2. the copy: the whole volume, into a volume of its own
+docker run --rm --user root --entrypoint cp \
+  -v planeter-data:/from:ro -v planeter-data-copy:/to \
+  ghcr.io/prikk-vcs/planeter:<version> -a /from/. /to/
+
+# 3. look first (it writes nothing): the upgrades waiting, the room it needs and what is free
+docker run --rm -v planeter-data:/var/lib/planeter \
+  ghcr.io/prikk-vcs/planeter:<version> operator database upgrade
+
+# 4. then do it
+docker run --rm -v planeter-data:/var/lib/planeter \
+  ghcr.io/prikk-vcs/planeter:<version> operator database upgrade --yes
+
+# 5. start the new version on the same volume: replace the container (`docker rm planeter`), then the `docker run -d --name planeter …` of
+#    the section above, with the new <version>
+```
+
+With Podman, the same commands (`podman` for `docker`). **The command opens the database only: it needs none of the security options of the server** (it starts no `prikk` and no sandbox), and **it takes the same lock the server does**, so it refuses while a server is running on the volume. Replace `planeter-data` with the name of your volume; if you set `PLANETER_DB` in the server's container, give the same `-e PLANETER_DB=…` to these commands. **The way back is the volume `planeter-data-copy`**: stop the new container and run the old image on a volume made from it; do not run 0.14.0, 0.15.0 or 0.16.0 on the upgraded volume (0.15.0 and 0.16.0 refuse it, 0.14.0 fails at the first write to a repository). If the volume is short of room, the command says how much it needs and how much is free (*Bringing the database up to date needs … of free room in …*) and changes nothing.
+
 ## What each option loosens, and why it is needed
 
 These options loosen **the container's own confinement around planeter**. planeter's sandbox around each `prikk` and `curl` call is the same
