@@ -24,6 +24,23 @@ cp "$repo/tools/package-keys/check.sh" "$r/tools/package-keys/"
 printf '[workspace]\nrust-version = "1.89.0"\n' > "$r/Cargo.toml"
 echo "lock 1" > "$r/Cargo.lock"
 echo "doc" > "$r/docs/a.md"
+# IS-155 (A3.1): crates with tests that read outside their own crate, in every form the derivation knows, and the false positive it must not take.
+plant() { # plant NAME TESTFILE-BODY
+  mkdir -p "$r/crates/$1/src" "$r/crates/$1/tests"
+  printf '[package]\nname = "%s"\n' "$1" > "$r/crates/$1/Cargo.toml"
+  echo "pub fn x() {}" > "$r/crates/$1/src/lib.rs"
+  [ -n "${2:-}" ] && printf '%s\n' "$2" > "$r/crates/$1/tests/t.rs"
+  return 0
+}
+plant rdb "fn own() { let _ = std::fs::read_to_string(\"data.txt\"); }"
+plant rda 'fn a() { let _ = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rdb/data.txt"); }'
+plant rdf 'static T: &str = include_str!("../../rdb/data.txt");'
+plant rdc 'fn c() { let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join(".."); for k in std::fs::read_dir(&crates).unwrap() { let _ = k; } }'
+plant rdd 'fn d() { let d = tempdir(); std::fs::write(d.join("..").join("transcript.txt"), b"x").unwrap(); let _ = env!("CARGO_MANIFEST_DIR"); for e in std::fs::read_dir(&d).unwrap() { let _ = e; } }'
+plant rde 'fn e() { let _ = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."); }'
+plant rdg 'fn g() { let _ = format!("{}/../../docs/a.md", env!("CARGO_MANIFEST_DIR")); }'
+plant rdh 'fn h() { let _ = Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(Path::parent); }'
+echo "plain" > "$r/crates/rdb/data.txt"
 cat > "$r/.github/workflows/ci.yml" <<'YML'
       - run: rustup toolchain install 1.99.1 --profile minimal --no-self-update
       - run: rustup toolchain install 1.89.0 --profile minimal --no-self-update
@@ -119,6 +136,86 @@ if rustup toolchain list 2> /dev/null | grep -q "^$pin-"; then
   out=$(gates --tier commit --plan)
   contains "commit plan (IS-82): the sheet's data with the gate script is the whole workspace" "cargo test --workspace --locked --no-fail-fast" "$out"
   git -C "$r" checkout -q -- tools/gates.sh; rm -rf "$r/tools/i18n-sheet"
+
+  # --- IS-155 (A3.1): the readers. A test that reads outside its own crate belongs to the tier of every crate it reads; DERIVED from the test sources.
+  out=$(gates --tier commit --plan)
+  contains "readers (IS-155): the derived set is printed before the steps" "readers (a test that reads outside its own crate runs with what it reads)" "$out"
+  contains "readers: a literal ../<crate>/ names the crate" "rda reads: rdb" "$out"
+  contains "readers: include_str!(\"../../<crate>/..\") names the crate too" "rdf reads: rdb" "$out"
+  contains "readers: CARGO_MANIFEST_DIR + join(\"..\") + a read_dir of it reads every crate's src" "rdc reads: every crate's src" "$out"
+  contains "readers: join(\"../..\") reads the repository root" "rde reads: the repository root" "$out"
+  contains "readers: a \"/../../\" literal reads the repository root" "rdg reads: the repository root" "$out"
+  contains "readers: parent().and_then(Path::parent) reads the repository root" "rdh reads: the repository root" "$out"
+  absent "readers: a crate whose tests read only its own files is no reader" "rdb reads" "$out"
+  absent "readers: THE FALSE POSITIVE (a scratch directory's d.join(\"..\") with a read_dir of the scratch) is not a reader" "rdd reads" "$out"
+  # a reader is added when the crate it reads is in the diff (and the crates that read every src, because a src file is)
+  echo "pub fn y() {}" >> "$r/crates/rdb/src/lib.rs"
+  out=$(gates --tier commit --plan)
+  contains "readers: the crate itself and the two readers of it are in the test step" "-p rdb -p rda -p rdc -p rdf" "$out"
+  contains "readers: the added reader says why" "rda reads: rdb   <- ADDED: rdb changed;" "$out"
+  contains "readers: a src reader says a crate's src changed" "rdc reads: every crate's src   <- ADDED: a crate's src changed;" "$out"
+  absent "readers: the root readers are not added by a source change" "-p rde" "$out"
+  absent "readers: ...nor the false positive" "-p rdd" "$out"
+  git -C "$r" checkout -q -- crates/rdb/src/lib.rs
+  # a diff of documents only adds the root readers and nothing else
+  echo "doc 3" >> "$r/docs/a.md"
+  out=$(gates --tier commit --plan)
+  contains "readers: a document adds the root readers" "-p rde -p rdg -p rdh" "$out"
+  absent "readers: ...and not a crate's readers" "-p rda" "$out"
+  absent "readers: ...nor the src readers" "-p rdc" "$out"
+  absent "readers: ...and the plan no longer says no crate changed" "no crate changed" "$out"
+  git -C "$r" checkout -q -- docs/a.md
+  echo "x" > "$r/NOTES.md"
+  out=$(gates --tier commit --plan)
+  contains "readers: a file of the repository root adds the root readers" "-p rde -p rdg -p rdh" "$out"
+  rm "$r/NOTES.md"
+  # a change of a reader's own crate adds nothing but itself (and the src readers: it is a src file)
+  echo "pub fn z() {}" >> "$r/crates/rda/src/lib.rs"
+  out=$(gates --tier commit --plan)
+  contains "readers: a reader's own change runs it" "-p rda" "$out"
+  absent "readers: ...and not what it reads" "-p rdb" "$out"
+  git -C "$r" checkout -q -- crates/rda/src/lib.rs
+  # an empty derived set is a failure (the derivation is then broken); nothing is run
+  mkdir -p "$tmp/held"
+  for d in "$r"/crates/rd*/tests; do mv "$d" "$tmp/held/$(basename "$(dirname "$d")")"; done
+  out=$(gates --tier commit --plan); rc=$?
+  check "readers: an empty derived set is a failure (exit 2)" "2" "$rc"
+  contains "readers: ...and says the derivation is broken" "the derived set of test readers is empty" "$out"
+  for d in "$tmp"/held/*; do mv "$d" "$r/crates/$(basename "$d")/tests"; done
+  git -C "$r" status --short | grep -q . && { echo "FAIL readers: the fixture is not as it was"; fails=$((fails + 1)); }
+  # the real tree: the derivation finds what it must (prikk's scans, the web crate's reading of the binary's sources, the client's of the web crate's)
+  real=$(cd "$repo" && GATES_CAPPED=1 sh tools/gates.sh --tier commit --plan 2> /dev/null)
+  contains "readers (the real tree): planeter-prikk reads every crate's src and planeter" "planeter-prikk reads: planeter, planeter-client, the repository root, every crate's src" "$real"
+  contains "readers (the real tree): planeter-web reads planeter" "planeter-web reads: planeter," "$real"
+  contains "readers (the real tree): planeter-client reads planeter-web" "planeter-client reads: planeter-web" "$real"
+  absent "readers (the real tree): planeter-auth's oidc_curl_arguments (d.join(\"..\") in a scratch directory) is not a reader" "planeter-auth reads" "$real"
+
+  # --- A3.0: the rewrite look is in the commit tier's plan when a diff can break it (the migrations, the act's command, the look itself, or any source that
+  # names what the look drives), and in no other plan
+  out=$(gates --tier commit --plan)
+  absent "rewrite look: not in a plan for no diff" "rewrite-look" "$out"
+  for f in crates/planeter-store-sqlite/src/migrate.rs crates/planeter-store-sqlite/src/baseline.rs crates/planeter-store-sqlite/src/sqlite.rs crates/planeter-store-sqlite/src/upgrade.rs crates/planeter-store-sqlite/src/handle_keys.rs crates/planeter/src/operator_database.rs tools/rewrite-look/README.md; do
+    mkdir -p "$r/$(dirname "$f")"; echo "x" > "$r/$f"
+    out=$(gates --tier commit --plan)
+    contains "rewrite look: a diff of $f adds the look" "rewrite-look         sh tools/rewrite-look/gate.sh" "$out"
+    rm "$r/$f"
+  done
+  rm -rf "$r/crates/planeter-store-sqlite" "$r/crates/planeter" "$r/tools/rewrite-look"
+  echo "// the marker pending_rewrite" >> "$r/crates/rdb/src/lib.rs"
+  out=$(gates --tier commit --plan)
+  contains "rewrite look (derived): a source that names the marker adds the look" "rewrite-look         sh tools/rewrite-look/gate.sh" "$out"
+  git -C "$r" checkout -q -- crates/rdb/src/lib.rs
+  echo "pub fn q() {}" >> "$r/crates/rdb/src/lib.rs"
+  out=$(gates --tier commit --plan)
+  absent "rewrite look: an unrelated source does not" "rewrite-look" "$out"
+  git -C "$r" checkout -q -- crates/rdb/src/lib.rs
+  out=$(gates --tier review --commit "$docs_only" --plan)
+  absent "rewrite look: the review tier's plan is not changed by it (CI and the whole suite are its)" "rewrite-look" "$out"
+  # the step is skipped, with its reason, where the look cannot run: never silently
+  skipped=$(cd "$repo" && GATES_REWRITE_LOOK_PROBE=false sh tools/rewrite-look/gate.sh 2>&1); rc=$?
+  check "rewrite look: a skip is exit 0" "0" "$rc"
+  contains "rewrite look: ...and says SKIPPED and why" "rewrite-look: SKIPPED here: user namespaces are not available to you" "$skipped"
+  contains "rewrite look: ...and that CI runs it" "CI runs it on the pushed commit" "$skipped"
   # --- the docs tier (RFC 010 Amendment 2, principle 7): only for a diff of documents, on the evidence of a commit; a fourth tier that is not a release
   (cd "$r" && mkdir -p rfcs && echo r > rfcs/x.md && echo c > CHANGELOG.md && echo m > README.md && echo o > ROADMAP.md && git add -A && git commit -qm docs-more)
   docs_more=$(git -C "$r" rev-parse HEAD)
