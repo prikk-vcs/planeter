@@ -61,6 +61,28 @@ pub fn golden_of(dump: &str) -> String {
     std::fs::read_to_string(corpus_dir().join(file)).unwrap()
 }
 
+/// **A thread's registry of the baseline alone** (what 0.15.0 and 0.16.0 knew) for as long as the value lives: the tests of the machinery's own contract
+/// (a failure half way, two openers, the room, a damaged record) hold it on a registry of one migration, so that they are about the machinery and
+/// the baseline, not about whatever migration comes after. The proofs of migration 2 are in `handle_keys.rs` and `version_2.rs`.
+#[allow(dead_code)]
+pub struct OnlyTheBaseline;
+
+#[allow(dead_code)]
+impl OnlyTheBaseline {
+    pub fn on() -> Self {
+        planeter_store_sqlite::testing::use_test_registry(Some(
+            planeter_store_sqlite::testing::TestRegistry::BaselineOnly,
+        ));
+        Self
+    }
+}
+
+impl Drop for OnlyTheBaseline {
+    fn drop(&mut self) {
+        planeter_store_sqlite::testing::use_test_registry(None);
+    }
+}
+
 /// A scratch directory of one test, empty.
 pub fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("migrations-{name}"));
@@ -759,12 +781,23 @@ pub fn table_entry(fp: &str, table: &str) -> String {
     fp[start..end].to_owned()
 }
 
-/// **What a file the new code made looks like, in the fingerprint's terms:** the fresh 0.14.0 golden and **one table more**, the record
-/// `schema_migrations` (Amendment 2: "one table more"), whose shape `the_record_is_the_one_table_more` holds. The fingerprint of an adopted file
-/// without that table is the golden of the corpus, byte for byte.
+/// The golden of **schema version 2** (the corpus' `corpus-v2/fingerprints/schema-version-2.json`: fresh 0.15.0 plus migration 2's shapes, made by
+/// `tools/schema-corpus/version2.py` from the amendment's text, not from this program).
+pub fn golden_v2() -> String {
+    std::fs::read_to_string(corpus_dir().join("../corpus-v2/fingerprints/schema-version-2.json"))
+        .unwrap()
+}
+
+/// **What a file the new code made looks like, in the fingerprint's terms:** the golden of schema version 2, complete (the record `schema_migrations`
+/// is part of it). A file may also hold the rewrite's marker `pending_rewrite` (a first start that has not run yet), which the golden does not: it is
+/// taken out before the comparison.
 pub fn is_fresh_plus_the_record(fp: &str) -> Result<(), String> {
-    let stripped = without_table(fp, "schema_migrations");
-    let want = golden_of(FRESH);
+    let stripped = if fp.contains("    \"pending_rewrite\": {") {
+        without_table(fp, "pending_rewrite")
+    } else {
+        fp.to_owned()
+    };
+    let want = golden_v2();
     if stripped == want {
         return Ok(());
     }
@@ -783,7 +816,7 @@ pub fn is_fresh_plus_the_record(fp: &str) -> Result<(), String> {
     ))
 }
 
-/// Assert the fingerprint of an adopted file is the fresh golden plus the record.
+/// Assert the fingerprint of a file the program made or brought up is the golden of version 2.
 pub fn assert_fresh(fp: &str, what: &str) {
     if let Err(e) = is_fresh_plus_the_record(fp) {
         panic!("{what}: {e}");

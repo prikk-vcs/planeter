@@ -358,8 +358,8 @@ pub(crate) const BASELINE: Migration = Migration {
     run,
 };
 
-/// Every migration this program knows, in order.
-pub(crate) const REGISTRY: &[Migration] = &[BASELINE];
+/// Every migration this program knows, in order: **the baseline (additive) and migration 2 (exclusive: the act runs it on a file that has tables).**
+pub(crate) const REGISTRY: &[Migration] = &[BASELINE, crate::handle_keys::HANDLE_KEYS];
 
 #[cfg(test)]
 mod frozen {

@@ -102,8 +102,9 @@ fn a_database_made_before_the_column_existed_gets_it_once_and_keeps_its_rows() {
         )
         .unwrap();
     }
+    planeter_store_sqlite::testing::bring_to_current(&path);
     for round in 0..3 {
-        // Opening applies the schema and the migration; a second and third open change nothing.
+        // The act applies the migration; the opens that follow, a second and third, change nothing.
         let db = SqliteDb::open(&path).unwrap();
         let s = SqliteRepositoryStore::new(db);
         let got = s.get(&RepoId::new("old1")).unwrap().unwrap();

@@ -87,6 +87,16 @@ fn upgrade_with(
     busy_ms: u64,
     free: migrate::FreeSpace<'_>,
 ) -> Result<Upgraded, OpenError> {
+    act(path, busy_ms, free).map(|(done, _)| done)
+}
+
+/// The act, and what its migrations counted for the accounts (the counts the server's start-up line used to say; **tests** read them through
+/// [`crate::testing::bring_to_current_reporting`]).
+fn act(
+    path: &Path,
+    busy_ms: u64,
+    free: migrate::FreeSpace<'_>,
+) -> Result<(Upgraded, crate::AccountsMigration), OpenError> {
     let conn = open_existing(path)?;
     // The wait first, so that no later statement fails at once on another program's lock; then the modes every program's open sets.
     conn.execute_batch(&format!(
@@ -102,10 +112,20 @@ fn upgrade_with(
             for_server: false,
         },
     )?;
+    let accounts = opened.accounts;
     match opened.migrated {
-        Some(m) => Ok(Upgraded::Done(m)),
-        None => Ok(Upgraded::NothingToDo {
-            at: migrate::read_version(&conn, registry_in_use())? as u64,
-        }),
+        Some(m) => Ok((Upgraded::Done(m), accounts)),
+        None => Ok((
+            Upgraded::NothingToDo {
+                at: migrate::read_version(&conn, registry_in_use())? as u64,
+            },
+            accounts,
+        )),
     }
+}
+
+/// **Tests only:** the act, with the counts it made for the accounts (keys given, tokens identified, sign-ins ended).
+#[cfg(feature = "test-support")]
+pub(crate) fn act_reporting(path: &Path) -> Result<crate::AccountsMigration, OpenError> {
+    act(path, BUSY_TIMEOUT_MS, &migrate::free_space).map(|(_, accounts)| accounts)
 }

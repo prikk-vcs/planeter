@@ -115,7 +115,25 @@ fn tables(path: &Path) -> Vec<String> {
         .collect()
 }
 
+thread_local! {
+    /// What the act of the last `open_all` counted (an open of a current file counts nothing: the work is the act's).
+    static ACT: std::cell::Cell<planeter_store_sqlite::AccountsMigration> = std::cell::Cell::new(Default::default());
+}
+
+/// The report of the last `open_all`: the counts of the act that brought the file up, and the state (`colliding_accounts`) the open read.
+fn report_of(accounts: &SqliteAccountStore) -> planeter_store_sqlite::AccountsMigration {
+    let mut r = ACT.with(std::cell::Cell::get);
+    r.colliding_accounts = accounts.migration().colliding_accounts;
+    r
+}
+
+/// **The act first** (the production registry: a file of an old release is refused by an open until it has been run), then the server's open.
 fn open_all(path: &Path) -> (SqliteAccountStore, SqliteCredentialStore) {
+    ACT.with(|a| {
+        a.set(planeter_store_sqlite::testing::bring_to_current_reporting(
+            path,
+        ))
+    });
     let db = SqliteDb::open(path).unwrap();
     (
         // the server's constructor: it is the one that rewrites the file (IS-111)
@@ -135,7 +153,7 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
     let before_links = dump(&path, "oidc_links", "subject");
 
     let (accounts, creds) = open_all(&path);
-    let report = accounts.migration();
+    let report = report_of(&accounts);
     assert_eq!(report.handles_keyed, 3);
     assert_eq!(report.tokens_identified, 3);
     assert_eq!(report.colliding_accounts, 0);
@@ -292,7 +310,7 @@ fn a_0_9_0_database_is_migrated_once_and_nothing_existing_changes() {
     let snapshot = |p: &Path| all.map(|t| dump(p, t, "rowid"));
     let first = snapshot(&path);
     let (accounts2, _) = open_all(&path);
-    let r2 = accounts2.migration();
+    let r2 = report_of(&accounts2);
     assert_eq!(
         (
             r2.handles_keyed,
@@ -315,7 +333,7 @@ fn two_accounts_that_differ_only_by_case_do_not_stop_the_start_and_are_not_renam
     let path = scratch("collision");
     database_of_0_9_0(&path, &["Alice", "alice", "ALICE", "bob"]);
     let (accounts, _) = open_all(&path);
-    let report = accounts.migration();
+    let report = report_of(&accounts);
     assert_eq!(
         report.colliding_accounts, 3,
         "the three that share a key, and only those"
@@ -491,12 +509,13 @@ fn recent_is_newest_first_and_never_more_than_200() {
 
 /// IS-125 e: the files of the crate's `src/` that **can hold the SQL of a write of the events table**, by name. Since 0.15.0 the SQL of the schema is in
 /// `baseline.rs` (the table's `CREATE`, through `EVENTS_SCHEMA`, and the runner `migrate.rs` that runs it); the writes are `events.rs` (the store's own
-/// `INSERT`s) and the callers that name the table or its schema constant: `account_ops.rs`, `auth.rs`, and `stores.rs` (where the stores are built).
+/// `INSERT`s) and the callers that name the table or its schema constant: `account_ops.rs`, `auth.rs`, and `stores.rs` (where the stores are built); and, since migration 2, `handle_keys.rs`, which **names the table to refuse writes to it**: its two triggers.
 /// The scan reads **every** file of `src/` (so a new file is scanned without being named), **and** fails if one of these named files is missing, **and**
 /// fails if a file that mentions `account_events` is not in this list: the list is then to be read again.
-const FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE: [&str; 6] = [
+const FILES_THAT_CAN_HOLD_AN_EVENTS_WRITE: [&str; 7] = [
     "events.rs",
     "baseline.rs",
+    "handle_keys.rs",
     "migrate.rs",
     "account_ops.rs",
     "auth.rs",
@@ -649,7 +668,7 @@ fn no_id_of_the_old_table_is_left_in_any_file_after_the_first_start() {
         "the fixture does hold plain ids, live and deleted"
     );
     let (accounts, _creds) = open_all(&path);
-    assert_eq!(accounts.migration().old_sign_ins_ended, 200);
+    assert_eq!(report_of(&accounts).old_sign_ins_ended, 200);
     assert_eq!(
         occurrences_in_files(&path, "plain-cookie-value-"),
         0,
@@ -657,5 +676,5 @@ fn no_id_of_the_old_table_is_left_in_any_file_after_the_first_start() {
     );
     // A second start: nothing to remove, nothing said, nothing changed.
     let (again, _) = open_all(&path);
-    assert_eq!(again.migration().old_sign_ins_ended, 0);
+    assert_eq!(report_of(&again).old_sign_ins_ended, 0);
 }

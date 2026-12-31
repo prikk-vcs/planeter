@@ -339,9 +339,11 @@ fn a_negative_stored_value_is_a_backend_fault_never_zero() {
 
     // an event's time
     assert!(w.events.recent("alice", 5).is_ok());
+    // The log is append-only (migration 2's triggers refuse an UPDATE), so the bad value is a row **inserted** behind the store's back: never a
+    // `DROP TRIGGER`, which would test a file nobody has (D-254).
     raw(
         &w.db,
-        "UPDATE account_events SET at = -9 WHERE rowid = (SELECT MIN(rowid) FROM account_events)",
+        "INSERT INTO account_events (account, kind, \"by\", detail, at) VALUES ('alice', 'created', 'operator', '', -9)",
     );
     assert!(
         matches!(w.events.recent("alice", 50), Err(AuthError::Backend(_))),

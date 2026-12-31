@@ -200,6 +200,7 @@ fn a_database_made_before_the_state_column_gets_it_once_and_every_old_row_is_rea
         )
         .unwrap();
     }
+    planeter_store_sqlite::testing::bring_to_current(&file);
     for pass in 0..2 {
         let s = SqliteRepositoryStore::new(SqliteDb::open(&file).unwrap());
         let alice = Owner::User("alice".into());
@@ -218,8 +219,8 @@ fn the_database_refuses_a_state_it_does_not_know() {
     let _store = SqliteRepositoryStore::new(db.clone());
     let conn = db.lock().unwrap();
     let r = conn.execute(
-        "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, state) \
-         VALUES ('x', 'user', 'a', 'b', 'public', 1, '/x', 'half-made')",
+        "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, state, owner_key) \
+         VALUES ('x', 'user', 'a', 'b', 'public', 1, '/x', 'half-made', 'a')",
         [],
     );
     assert!(r.is_err(), "the CHECK constraint holds");

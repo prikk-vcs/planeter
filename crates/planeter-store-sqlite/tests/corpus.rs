@@ -64,8 +64,9 @@ fn the_fresh_golden_has_the_three_autoincrement_tables() {
 
 // ----------------------------------------------------------------------------------------------------------------- every file adopted
 
-/// Open every dump as the server does: the file lands on the fresh fingerprint, its rows change only by the steps' work, and **a second open writes
-/// nothing** (M-7): neither the file nor the log, and says nothing.
+/// Bring every dump up **through the act** (`planeter operator database upgrade --yes`, the production registry: migrations 1 and 2), then start the
+/// server on it: the file lands on the golden of version 2, its rows change only by the steps' work, and **a second open writes nothing** (M-7):
+/// neither the file nor the log, and says nothing. The open of a file with tables, before the act, is refused and writes nothing.
 #[test]
 fn every_dump_is_adopted_to_the_fresh_schema_and_a_second_open_writes_nothing() {
     for name in all_dumps() {
@@ -76,30 +77,40 @@ fn every_dump_is_adopted_to_the_fresh_schema_and_a_second_open_writes_nothing() 
         let had_tables = !before_rows.is_empty();
         let before = obs.measure();
 
-        let (first, events) = server_open(&db);
-        // (the control of the measure: the first open of a file does write, and the measure sees it)
+        if had_tables {
+            assert!(
+                matches!(
+                    Stores::open_server(&db, Transport::SpoolAndArtifacts),
+                    Err(planeter_store_sqlite::OpenError::NeedsUpgrade { .. })
+                ),
+                "{name}: a file with tables is refused by the open until the act has been run"
+            );
+            assert_eq!(
+                obs.measure(),
+                before,
+                "{name}: the refusal wrote to the file or the log"
+            );
+        }
+        planeter_store_sqlite::upgrade(&db).unwrap();
+        // (the control of the measure: the act does write, and the measure sees it)
         assert_ne!(
             obs.measure(),
             before,
-            "{name}: the first open of a dump changes the file or its log"
+            "{name}: the act on a dump changes the file or its log"
         );
-        assert_fresh(&fingerprint(&obs.conn), &format!("{name}: after one open"));
+        let (first, events) = server_open(&db);
+        assert_fresh(
+            &fingerprint(&obs.conn),
+            &format!("{name}: after the act and one start"),
+        );
         let after_rows = rows_in(&obs.conn);
         assert_eq!(
             rows_beyond_the_steps(&before_rows, &after_rows),
             Vec::<String>::new(),
             "{name}: the rows change only by the steps' work"
         );
-        // the outcome the server says
-        let migrated = first.migrated;
-        assert_eq!(
-            migrated.is_some(),
-            had_tables,
-            "{name}: `Migrated` is for a file that had tables"
-        );
-        if let Some(m) = migrated {
-            assert_eq!(m.to, 1, "{name}");
-        }
+        // the start after the act has nothing pending
+        assert!(first.migrated.is_none(), "{name}: the act did it");
         // the rewrite is announced exactly when the file had the old table (empty or not) and says so once
         let had_sessions = before_rows.contains_key("sessions");
         assert_eq!(
@@ -110,8 +121,8 @@ fn every_dump_is_adopted_to_the_fresh_schema_and_a_second_open_writes_nothing() 
         assert!(after_rows.contains_key("schema_migrations"), "{name}");
         assert_eq!(
             after_rows["schema_migrations"].1.len(),
-            1,
-            "{name}: one row"
+            2,
+            "{name}: two rows, migrations 1 and 2"
         );
         assert!(
             !after_rows.contains_key("pending_rewrite"),
@@ -134,7 +145,7 @@ fn every_dump_is_adopted_to_the_fresh_schema_and_a_second_open_writes_nothing() 
             "{name}: a second open wrote to the file or to the log"
         );
         eprintln!(
-            "adopt {name}: fingerprint equal (fresh + record); rows by the steps only; second open wrote {} B",
+            "adopt {name}: fingerprint equal (golden of version 2); rows by the steps only; second open wrote {} B",
             measure_2.written_since(&measure_1)
         );
         assert_eq!(measure_2.written_since(&measure_1), 0, "{name}");
@@ -158,6 +169,7 @@ fn an_operator_style_open_lands_the_file_on_fresh_and_leaves_only_the_rewrites_m
         let obs = Observer::new(&db);
         let had_sessions = rows_in(&obs.conn).contains_key("sessions");
 
+        planeter_store_sqlite::upgrade(&db).unwrap();
         let ops = Stores::open_parts(&db, &[Part::AccountOps]).unwrap();
         let marker = rows_in(&obs.conn).contains_key("pending_rewrite");
         assert_eq!(
@@ -221,13 +233,21 @@ fn a_fresh_file_and_an_adopted_one_are_made_by_the_same_path() {
     assert_fresh(&fingerprint(&c), "a fresh file");
     let row: (i64, String, String) = c
         .query_row(
-            "SELECT version, name, applied_by FROM schema_migrations",
+            "SELECT version, name, applied_by FROM schema_migrations WHERE version = 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
     assert_eq!((row.0, row.1.as_str()), (1, "baseline"));
     assert_eq!(row.2, env!("CARGO_PKG_VERSION"));
+    let two: (i64, String) = c
+        .query_row(
+            "SELECT version, name FROM schema_migrations WHERE version = 2",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(two, (2, "handle_keys_and_account_log".to_owned()));
     // In memory too.
     let mem = Stores::open_in_memory().unwrap();
     assert!(mem.migrated.is_none());
@@ -239,6 +259,7 @@ fn a_fresh_file_and_an_adopted_one_are_made_by_the_same_path() {
 fn an_open_of_a_current_file_writes_nothing_by_any_opener() {
     let dir = scratch("m7");
     let db = file_from_dump("0.14.0", &dir);
+    planeter_store_sqlite::upgrade(&db).unwrap();
     drop(server_open(&db)); // the file is current now
     let obs = Observer::new(&db);
     let before = obs.measure();
@@ -265,8 +286,8 @@ fn an_open_of_a_current_file_writes_nothing_by_any_opener() {
 // --------------------------------------------------------------------------------------------------------- what the steps did to the rows
 
 /// **The one table more** (Amendment 2 §1): `schema_migrations` is exactly `version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL,
-/// applied_by TEXT NOT NULL`, with no index and nothing else, and it holds **one row**, `(1, "baseline", now, <this program's version>)`. No other
-/// object differs from the 0.14.0 file (`assert_fresh` says so for every adopted file).
+/// applied_by TEXT NOT NULL`, with no index and nothing else, and it holds **two rows** on a fresh file, `(1, "baseline", now, <this program's
+/// version>)` and `(2, "handle_keys_and_account_log", …)`. No other object differs from the golden of version 2 (`assert_fresh`).
 #[test]
 fn the_record_is_the_one_table_more() {
     let dir = scratch("record");
@@ -283,7 +304,10 @@ fn the_record_is_the_one_table_more() {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .unwrap();
-    assert_eq!((n, version, name.as_str()), (1, 1, "baseline"));
+    assert_eq!(
+        (n, version, name.as_str()),
+        (2, 2, "handle_keys_and_account_log")
+    );
     assert!(at > 1_700_000_000, "seconds since the epoch: {at}");
     assert_eq!(by, env!("CARGO_PKG_VERSION"));
     assert_eq!(
@@ -342,13 +366,10 @@ const RECORD_ENTRY: &str = r#"    "schema_migrations": {
 fn the_data_steps_give_keys_flags_ids_and_names_to_rows_that_had_none() {
     let dir = scratch("variant-keyless");
     let db = file_from_dump(VARIANT_KEYLESS, &dir);
+    planeter_store_sqlite::upgrade(&db).unwrap();
     let (stores, _) = server_open(&db);
-    let m = stores.accounts_migration;
-    assert_eq!(
-        (m.handles_keyed, m.tokens_identified, m.colliding_accounts),
-        (4, 2, 2)
-    );
-    assert_eq!(m.old_sign_ins_ended, 0);
+    // (what the steps did is in the rows below; the state read at the start is the pair)
+    assert_eq!(stores.accounts_migration.colliding_accounts, 2);
     let c = Connection::open(&db).unwrap();
     let rows: Vec<(String, String, i64)> = c
         .prepare("SELECT user, handle_key, handle_collides FROM accounts ORDER BY user")
@@ -402,6 +423,7 @@ fn a_flagged_pair_is_left_alone_and_counted() {
     let db = file_from_dump(VARIANT_FLAGGED, &dir);
     let obs = Observer::new(&db);
     let before = rows_in(&obs.conn);
+    planeter_store_sqlite::upgrade(&db).unwrap();
     let (stores, _) = server_open(&db);
     assert_eq!(
         stores.accounts_migration.colliding_accounts, 2,
@@ -411,6 +433,10 @@ fn a_flagged_pair_is_left_alone_and_counted() {
     assert_eq!(stores.accounts_migration.tokens_identified, 0);
     let after = rows_in(&obs.conn);
     for (table, (_, rows)) in &before {
+        // (the three tables of migration 2 gain a column: their old columns are compared in the proofs of migration 2)
+        if ["org_roles", "teams", "repositories", "schema_migrations"].contains(&table.as_str()) {
+            continue;
+        }
         assert_eq!(&after[table].1, rows, "{table}: no row changed");
     }
     drop(stores);
@@ -442,9 +468,9 @@ fn keyless_rows_beside_the_index_are_refused_whole_and_the_file_is_unchanged() {
     }
     let obs = Observer::new(&db);
     let (rows, fp, bytes) = (rows_in(&obs.conn), fingerprint(&obs.conn), obs.measure());
-    let e = match Stores::open_core(&db) {
+    let e = match planeter_store_sqlite::upgrade(&db) {
         Err(e) => e,
-        Ok(_) => panic!("the file was opened"),
+        Ok(_) => panic!("the file was brought up"),
     };
     match &e {
         OpenError::MigrationFailed { version, name, .. } => {

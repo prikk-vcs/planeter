@@ -399,6 +399,40 @@ fn need_of(conn: &Connection, foot: &Footprint, pending: &[Migration]) -> Result
     Ok(need)
 }
 
+/// **One migration inside the caller's transaction:** the record's table, the work, the check of the foreign keys (the act's way), the record's row.
+fn apply(tx: &Transaction<'_>, m: &Migration, way: Way) -> Result<Report, OpenError> {
+    let failed = |e: rusqlite::Error| match e.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => OpenError::Busy,
+        _ => OpenError::MigrationFailed {
+            version: m.version,
+            name: m.name,
+            detail: e.to_string(),
+        },
+    };
+    tx.execute_batch(RECORD_SCHEMA).map_err(failed)?;
+    let report = (m.run)(tx).map_err(failed)?;
+    if way == Way::Act {
+        // A rebuild that leaves a row pointing at nothing is not committed (G1): the check reads the whole file, inside the transaction.
+        foreign_keys_hold(tx).map_err(failed)?;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs().max(1));
+    tx.execute(
+        "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![m.version as i64, m.name, now as i64, PROGRAM],
+    )
+    .map_err(failed)?;
+    Ok(report)
+}
+
+/// What a migration's report adds to what the open says: a report that counts nothing does not take away what an earlier migration counted.
+fn note(opened: &mut Opened, report: Report) {
+    if report.accounts != AccountsMigration::default() {
+        opened.accounts = report.accounts;
+    }
+}
+
 /// Run `pending`, in order, each in its own transaction (M-2, M-4). `Ok(Opened)` with `migrated` set only for a file that had tables.
 fn run_pending(
     conn: &Connection,
@@ -421,31 +455,17 @@ fn run_pending(
         if now_done as u64 >= m.version {
             continue; // another program did it while this one waited; the transaction ends empty
         }
-        let failed = |e: rusqlite::Error| match e.sqlite_error_code() {
+        let report = apply(&tx, m, way)?;
+        tx.commit().map_err(|e| match e.sqlite_error_code() {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => OpenError::Busy,
             _ => OpenError::MigrationFailed {
                 version: m.version,
                 name: m.name,
                 detail: e.to_string(),
             },
-        };
-        tx.execute_batch(RECORD_SCHEMA).map_err(failed)?;
-        let report = (m.run)(&tx).map_err(failed)?;
-        if way == Way::Act {
-            // A rebuild that leaves a row pointing at nothing is not committed (G1): the check reads the whole file, inside the transaction.
-            foreign_keys_hold(&tx).map_err(failed)?;
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_secs().max(1));
-        tx.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![m.version as i64, m.name, now as i64, PROGRAM],
-        )
-        .map_err(failed)?;
-        tx.commit().map_err(failed)?;
+        })?;
         ran = true;
-        opened.accounts = report.accounts;
+        note(&mut opened, report);
         opened.migrated = Some(Migrated {
             to: m.version,
             seconds: 0,
@@ -459,6 +479,37 @@ fn run_pending(
         opened.migrated = None;
     }
     Ok(opened)
+}
+
+/// **A file with no table at all takes every migration at its open, the exclusive ones too, in one transaction** (RFC 016 Amendment 3, G2.1): no older
+/// program can hold a file that did not exist, so nothing is undone, and the room is not asked (as it never was for a fresh file). **One path:** the same
+/// registry and the same functions as the act's, so that a fresh file and a migrated one are the same file (the golden of version 2 is the fingerprint
+/// of both). The write lock is taken first and **the file is looked at again inside it**: another program may have made it meanwhile (then this one
+/// finds it done, or, if what is left is exclusive and the file now has tables, refuses as any open does).
+fn run_fresh(conn: &Connection, s: &Settings<'_>) -> Result<Opened, OpenError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(busy_or)?;
+    let record = read_record(&tx)
+        .map_err(busy_or)?
+        .map_err(|()| OpenError::Damaged)?;
+    let done = judge(&record, s.registry)?;
+    let pending = &s.registry[done..];
+    if pending.is_empty() {
+        return Ok(Opened::default()); // another program made the file while this one waited
+    }
+    let still_fresh = !footprint(&tx, s.path, s.for_server)
+        .map_err(busy_or)?
+        .has_tables;
+    if !still_fresh && pending.iter().any(|m| !m.additive) {
+        return Err(OpenError::NeedsUpgrade {
+            pending: pending.iter().map(|m| m.version).collect(),
+        });
+    }
+    let mut opened = Opened::default();
+    for m in pending {
+        note(&mut opened, apply(&tx, m, Way::Open)?);
+    }
+    tx.commit().map_err(busy_or)?;
+    Ok(opened) // `migrated` stays `None`: a fresh file is made, not brought up to date
 }
 
 /// `PRAGMA foreign_key_check` is empty, or the error that names the first row (the table and the rowid; no value of the row).
@@ -485,13 +536,17 @@ pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, Op
     if pending.is_empty() {
         return Ok(Opened::default()); // M-7: nothing is written, nothing is said
     }
-    // M-9: the gate. Before any write: a migration declared exclusive is not run here (the act's is the only way).
-    if pending.iter().any(|m| !m.additive) {
-        return Err(OpenError::NeedsUpgrade {
-            pending: pending.iter().map(|m| m.version).collect(),
-        });
-    }
     let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    // M-9: the gate. Before any write: a migration declared exclusive is not run on a file that has tables (the act's is the only way); **a file with
+    // no table at all takes everything, in one transaction** (G2.1).
+    if pending.iter().any(|m| !m.additive) {
+        if foot.has_tables {
+            return Err(OpenError::NeedsUpgrade {
+                pending: pending.iter().map(|m| m.version).collect(),
+            });
+        }
+        return run_fresh(conn, s);
+    }
     room_for(conn, s, &foot, pending)?; // M-5: the room, before the first write.
     run_pending(conn, s, &foot, pending, Way::Open)
 }
@@ -644,7 +699,10 @@ mod tests {
     fn the_runner_refuses_a_migration_declared_exclusive_before_it_writes_anything() {
         // M-9: the declaration has a reader.
         let reg = registry(false);
+        // A file **with a table** (a file with none is made fresh, with every migration, at once: the next test).
         let c = conn();
+        c.execute_batch("CREATE TABLE already_here (x INTEGER)")
+            .unwrap();
         let e = bring_up(&c, &settings(&reg)).unwrap_err();
         assert!(
             matches!(&e, OpenError::NeedsUpgrade { pending } if pending == &[1]),
@@ -653,7 +711,24 @@ mod tests {
         let tables: i64 = c
             .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(tables, 0, "nothing was written, not even the record");
+        assert_eq!(tables, 1, "nothing was written, not even the record");
+    }
+
+    /// **A file with no table at all runs every migration at the open, exclusive ones too** (RFC 016 Amendment 3, G2.1): there is nothing to rebuild and
+    /// nobody to refuse, the room is not asked, and the result is recorded.
+    #[test]
+    fn a_file_with_no_table_takes_every_migration_at_the_open_exclusive_too() {
+        let reg = registry(false);
+        let c = conn();
+        let s = settings(&reg);
+        let opened = bring_up(&c, &s).unwrap();
+        assert!(
+            opened.migrated.is_none(),
+            "a fresh file is made, not brought up to date"
+        );
+        assert_eq!(read_version(&c, &reg).unwrap(), 1);
+        // and a second open finds it done
+        assert!(bring_up(&c, &s).unwrap().migrated.is_none());
     }
 
     fn make_dangling(c: &Connection) -> rusqlite::Result<Report> {
@@ -709,6 +784,8 @@ mod tests {
         assert_eq!(foreign_keys(&c), 1, "the pragma is on after a success");
         // and the open's gate does not run it, whatever the pragma
         let c2 = conn();
+        c2.execute_batch("CREATE TABLE already_here (x INTEGER)")
+            .unwrap();
         assert!(matches!(
             bring_up(&c2, &settings(&good)),
             Err(OpenError::NeedsUpgrade { .. })

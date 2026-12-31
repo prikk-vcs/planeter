@@ -882,7 +882,11 @@ fn the_part_5_schema_gets_the_review_tables_once_and_survives_three_reopens() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("planeter.db");
-    // Part 5's database: the change tables, a proposal in them, and no review tables.
+    // Part 5's database: the change tables, a proposal in them, and no review tables. (It is a file of version 1, made by a program that knows
+    // version 1 only: the registry of the baseline alone.)
+    planeter_store_sqlite::testing::use_test_registry(Some(
+        planeter_store_sqlite::testing::TestRegistry::BaselineOnly,
+    ));
     {
         let db = SqliteDb::open(&path).unwrap();
         let changes = SqliteChangeStore::new(db.clone()).unwrap();
@@ -918,6 +922,9 @@ fn the_part_5_schema_gets_the_review_tables_once_and_survives_three_reopens() {
             .unwrap();
         assert_eq!(n, 0, "part 5 has no review tables");
     }
+    planeter_store_sqlite::testing::use_test_registry(None);
+    // A file without its record is brought up by the act (RFC 016 Amendment 3); the reopens that follow find it current.
+    planeter_store_sqlite::testing::bring_to_current(&path);
     for round in 1..=3u64 {
         let db = SqliteDb::open(&path).unwrap();
         let _changes = SqliteChangeStore::new(db.clone()).unwrap();

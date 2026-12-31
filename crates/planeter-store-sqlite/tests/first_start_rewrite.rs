@@ -64,10 +64,11 @@ fn marker_exists(path: &Path) -> bool {
 fn the_first_start_rewrites_the_file_says_so_and_leaves_no_old_value_and_no_marker() {
     let path = scratch("first");
     database_of_0_11_0(&path);
+    let act = planeter_store_sqlite::testing::bring_to_current_reporting(&path);
     let mut seen = Vec::new();
     let db = SqliteDb::open(&path).unwrap();
     let store = SqliteAccountStore::new_observing(db, &mut |e| seen.push(e)).unwrap();
-    assert_eq!(store.migration().old_sign_ins_ended, 300);
+    assert_eq!(act.old_sign_ins_ended, 300);
     assert_eq!(seen.len(), 2, "{seen:?}");
     let RewriteEvent::Begin { database_bytes, .. } = seen[0] else {
         panic!("{seen:?}")
@@ -115,6 +116,7 @@ fn a_rewrite_that_did_not_finish_is_finished_by_the_next_start() {
         holds_secret(&path),
         "before the next start the free pages still hold the old values (this is what the marker is for)"
     );
+    planeter_store_sqlite::testing::bring_to_current(&path);
     let mut seen = Vec::new();
     SqliteAccountStore::new_observing(SqliteDb::open(&path).unwrap(), &mut |e| seen.push(e))
         .unwrap();
@@ -128,9 +130,10 @@ fn only_the_servers_constructor_rewrites_the_others_leave_the_marker_for_its_nex
     let path = scratch("only-the-server");
     database_of_0_11_0(&path);
     // Every other constructor drops the old table and writes the marker in the same transaction, and does not rewrite.
+    let act = planeter_store_sqlite::testing::bring_to_current_reporting(&path);
     let db = SqliteDb::open(&path).unwrap();
-    let store = SqliteAccountStore::new(db.clone()).unwrap();
-    assert_eq!(store.migration().old_sign_ins_ended, 300);
+    let _store = SqliteAccountStore::new(db.clone()).unwrap();
+    assert_eq!(act.old_sign_ins_ended, 300);
     planeter_store_sqlite::SqliteCredentialStore::new(db.clone()).unwrap();
     planeter_store_sqlite::SqliteSessionStore::new(db).unwrap();
     assert!(marker_exists(&path), "the marker stands");

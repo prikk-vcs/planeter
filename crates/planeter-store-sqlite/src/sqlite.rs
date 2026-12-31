@@ -14,12 +14,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::auth::AccountsMigration;
+use crate::auth::{AccountsMigration, key_held_by_another};
 use crate::baseline;
 use crate::ints::{from_db, to_db};
 use crate::key_events::insert as insert_key_event;
 use crate::migrate::{self, Migrated, Opened};
 use crate::stores::OpenError;
+use planeter_core::creation::handle_key;
 use planeter_store::store::Result;
 use planeter_store::{
     KeyEvent, MembershipStore, OrgId, OrgRole, Owner, ProposalPolicy, RepoId, RepositoryRecord,
@@ -114,7 +115,7 @@ impl SqliteDb {
             false,
             BUSY_TIMEOUT_MS,
             &migrate::free_space,
-            baseline::REGISTRY,
+            registry_in_use(),
         )
     }
 
@@ -178,12 +179,31 @@ impl SqliteDb {
         registry: &[migrate::Migration],
     ) -> std::result::Result<Self, OpenError> {
         // The wait comes first, so that no later statement of the open fails at once on another program's lock.
-        conn.execute_batch(&format!(
-            "PRAGMA busy_timeout = {busy_ms};\n\
-             PRAGMA journal_mode = WAL;\n\
-             PRAGMA foreign_keys = ON;"
-        ))
-        .map_err(open_error)?;
+        conn.execute_batch(&format!("PRAGMA busy_timeout = {busy_ms};"))
+            .map_err(open_error)?;
+        // **The switch to the log mode of a file that is new** is the one statement of an open that SQLite may answer "busy" at once, whatever the
+        // wait (it holds a read lock while it asks for the write lock the other program has: waiting would be a deadlock, so it does not wait). Two
+        // programs that open one empty path at once meet it; the one that lost asks again, until the wait it was given has passed (RFC 016 Amendment 3,
+        // G2.1: both end at version 2).
+        let started = std::time::Instant::now();
+        loop {
+            match conn.execute_batch("PRAGMA journal_mode = WAL;") {
+                Ok(()) => break,
+                Err(e)
+                    if matches!(
+                        e.sqlite_error_code(),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    ) && started.elapsed() < std::time::Duration::from_millis(busy_ms) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => return Err(open_error(e)),
+            }
+        }
+        conn.execute_batch("PRAGMA foreign_keys = ON;")
+            .map_err(open_error)?;
         let mut opened = migrate::bring_up(
             &conn,
             &migrate::Settings {
@@ -488,9 +508,16 @@ impl SqliteRepositoryStore {
         if by_name.is_some() {
             return Ok(Placed::NameTaken);
         }
+        // The rule (I-3 widened): the owner's key is not held by another principal (an account, an organization, or an owner of another spelling or kind).
+        // In production no path reaches this (an owner is an account); it is the shape the organization lifecycle and a second engine need. The existing
+        // answer for a name that is taken is the one it gets.
+        let key = handle_key(handle);
+        if key_held_by_another(&tx, &key, kind, handle).map_err(backend)? {
+            return Ok(Placed::NameTaken);
+        }
         tx.execute(
             "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, \
-             prikk_format_version, path, proposals, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'creating')",
+             prikk_format_version, path, proposals, state, owner_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'creating', ?10)",
             params![
                 record.repo_id.as_str(),
                 kind,
@@ -501,6 +528,7 @@ impl SqliteRepositoryStore {
                 record.prikk_format_version,
                 record.path.to_string_lossy().into_owned(),
                 record.proposals.as_str(),
+                key,
             ],
         )
         .map_err(backend)?;
@@ -703,14 +731,25 @@ impl SqliteMembershipStore {
         Ok(())
     }
 
+    /// **A team of an organization** (an upsert: a team moved to another organization takes that organization's key **in the same statement**). The
+    /// rule (I-3 widened) is checked in the same transaction: an organization whose key another principal holds is refused with
+    /// [`StoreError::Invalid`] (the store's "a value I refuse to keep"; no path of production reaches it: organizations have no lifecycle yet).
     pub fn create_team(&self, team: TeamId, org: OrgId) -> Result<()> {
-        self.db
-            .lock()?
-            .execute(
-                "INSERT INTO teams (team, org) VALUES (?1, ?2) ON CONFLICT(team) DO UPDATE SET org = excluded.org",
-                params![team.as_str(), org.as_str()],
-            )
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(backend)?;
+        let key = handle_key(org.as_str());
+        if key_held_by_another(&tx, &key, "org", org.as_str()).map_err(backend)? {
+            return Err(handle_held());
+        }
+        tx.execute(
+            "INSERT INTO teams (team, org, org_key) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(team) DO UPDATE SET org = excluded.org, org_key = excluded.org_key",
+            params![team.as_str(), org.as_str(), key],
+        )
+        .map_err(backend)?;
+        tx.commit().map_err(backend)?;
         Ok(())
     }
 
@@ -725,17 +764,34 @@ impl SqliteMembershipStore {
         Ok(())
     }
 
+    /// A user's role in an organization (an upsert of the role). The organization's key is stored with the row; the rule is checked as in
+    /// [`SqliteMembershipStore::create_team`].
     pub fn set_org_role(&self, user: UserId, org: OrgId, role: OrgRole) -> Result<()> {
-        self.db
-            .lock()?
-            .execute(
-                "INSERT INTO org_roles (user, org, role) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT(user, org) DO UPDATE SET role = excluded.role",
-                params![user.as_str(), org.as_str(), org_role_str(role)],
-            )
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(backend)?;
+        let key = handle_key(org.as_str());
+        if key_held_by_another(&tx, &key, "org", org.as_str()).map_err(backend)? {
+            return Err(handle_held());
+        }
+        tx.execute(
+            "INSERT INTO org_roles (user, org, role, org_key) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT(user, org) DO UPDATE SET role = excluded.role",
+            params![user.as_str(), org.as_str(), org_role_str(role), key],
+        )
+        .map_err(backend)?;
+        tx.commit().map_err(backend)?;
         Ok(())
     }
+}
+
+/// The refusal of a writer of an organization when another principal holds the handle's key (a constant sentence: no value of the file in it).
+fn handle_held() -> StoreError {
+    StoreError::Invalid(
+        "handle taken: another account, organization or repository owner holds this handle"
+            .to_owned(),
+    )
 }
 
 impl MembershipStore for SqliteMembershipStore {

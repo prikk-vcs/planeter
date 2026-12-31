@@ -12,6 +12,7 @@ mod baseline;
 mod change;
 mod delivery;
 mod events;
+mod handle_keys;
 mod ints;
 mod key_events;
 mod lease;

@@ -285,15 +285,44 @@ pub(crate) fn colliding_accounts(conn: &rusqlite::Connection) -> Result<usize> {
     sql_usize(n).map_err(be)
 }
 
-/// Whether a handle is taken, **compared case-insensitively** (RFC 014 D-2): by an account (colliding ones included), by an organization
-/// (a role, a team) or by the owner of a repository. The caller holds the transaction.
-pub(crate) fn handle_taken(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<bool> {
+/// Whether `key` (the fold of `handle`) is taken **for a new account named `handle`**: by an account (colliding ones included), by an organization (a
+/// role, a team) or by the owner of a repository; **four questions, each on a stored key** (RFC 016 Amendment 3, G2: no `lower()` is left in the engine;
+/// the accounts' key is the one the baseline stored). The caller holds the transaction.
+///
+/// **The rule (I-3 widened): no two of the four tables hold the same key for different principals, a principal being `(kind, spelling)`.** An account
+/// is `('user', its handle)`; so a repository owned by the *user* `handle` (the same spelling) is the same principal and does not take the handle,
+/// while an owner `Handle` of any kind, or an organization of any spelling, does. An account of the same key is always a taking: one handle, one account.
+pub(crate) fn handle_taken(
+    conn: &rusqlite::Connection,
+    key: &str,
+    handle: &str,
+) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM accounts WHERE handle_key = ?1) \
-             OR EXISTS (SELECT 1 FROM org_roles WHERE lower(org) = ?1) \
-             OR EXISTS (SELECT 1 FROM teams WHERE lower(org) = ?1) \
-             OR EXISTS (SELECT 1 FROM repositories WHERE lower(owner) = ?1)",
-        params![key],
+             OR EXISTS (SELECT 1 FROM org_roles WHERE org_key = ?1) \
+             OR EXISTS (SELECT 1 FROM teams WHERE org_key = ?1) \
+             OR EXISTS (SELECT 1 FROM repositories WHERE owner_key = ?1 AND NOT (owner_kind = 'user' AND owner = ?2))",
+        params![key, handle],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n != 0)
+}
+
+/// Whether `key` is held by **a principal other than `(kind, spelling)`**, for the writers of the organizations' and repository owners' tables: the same
+/// four questions (see [`handle_taken`]). The same principal under the same spelling is not a collision (one organization is named by many rows).
+/// `kind` is `user` or `org`, as the repositories' `owner_kind`. The caller holds the transaction.
+pub(crate) fn key_held_by_another(
+    conn: &rusqlite::Connection,
+    key: &str,
+    kind: &str,
+    spelling: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE handle_key = ?1 AND NOT (?2 = 'user' AND user = ?3)) \
+             OR EXISTS (SELECT 1 FROM org_roles WHERE org_key = ?1 AND NOT (?2 = 'org' AND org = ?3)) \
+             OR EXISTS (SELECT 1 FROM teams WHERE org_key = ?1 AND NOT (?2 = 'org' AND org = ?3)) \
+             OR EXISTS (SELECT 1 FROM repositories WHERE owner_key = ?1 AND NOT (owner_kind = ?2 AND owner = ?3))",
+        params![key, kind, spelling],
         |r| r.get::<_, i64>(0),
     )
     .map(|n| n != 0)
@@ -1407,7 +1436,10 @@ mod session_tests {
              INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 4000000000), ('plain-id-2', 'alice', 11, 4000000000), ('plain-id-3', 'bob', 12, 5);",
         )
         .unwrap();
+        // (the baseline's own data step is under test: a registry of the baseline alone, as the file of 0.15.0 and 0.16.0 knew)
+        crate::testing::use_test_registry(Some(crate::testing::TestRegistry::BaselineOnly));
         let db = SqliteDb::open_over(old).unwrap();
+        crate::testing::use_test_registry(None);
         let first = SqliteAccountStore::new(db.clone()).unwrap();
         // Three rows, two of them live: the line counts the people who were signed in, not the rows.
         assert_eq!(first.migration().old_sign_ins_ended, 2);
@@ -1444,7 +1476,9 @@ mod session_tests {
              INSERT INTO sessions VALUES ('plain-id-1', 'alice', 10, 100), ('plain-id-2', 'bob', 11, 5);",
         )
         .unwrap();
+        crate::testing::use_test_registry(Some(crate::testing::TestRegistry::BaselineOnly));
         let db = SqliteDb::open_over(old).unwrap();
+        crate::testing::use_test_registry(None);
         let first = SqliteAccountStore::new(db.clone()).unwrap();
         assert_eq!(
             first.migration().old_sign_ins_ended,

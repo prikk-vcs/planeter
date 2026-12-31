@@ -151,17 +151,17 @@ fn every_refusal_changes_nothing_not_a_row_not_an_event() {
     {
         let conn = w.db.lock().unwrap();
         conn.execute(
-            "INSERT INTO org_roles (user, org, role) VALUES ('alice', 'AcmeCorp', 'admin')",
+            "INSERT INTO org_roles (user, org, role, org_key) VALUES ('alice', 'AcmeCorp', 'admin', 'acmecorp')",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO teams (team, org) VALUES ('t1', 'Platform')",
+            "INSERT INTO teams (team, org, org_key) VALUES ('t1', 'Platform', 'platform')",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES ('r1', 'user', 'Squatter', 'x', 'public', 0, '/p')",
+            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, owner_key) VALUES ('r1', 'user', 'Squatter', 'x', 'public', 0, '/p', 'squatter')",
             [],
         )
         .unwrap();

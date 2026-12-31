@@ -1132,6 +1132,8 @@ fn a_part_3a_database_gains_the_intent_size_and_three_reopens_change_nothing() {
         let c = rusqlite::Connection::open(&path).unwrap();
         c.execute_batch(INTENTS_3A).unwrap();
     }
+    // A file of a release before the keys is brought up by the act (RFC 016 Amendment 3), then opened.
+    planeter_store_sqlite::testing::bring_to_current(&path);
     for round in 0..3 {
         let db = SqliteDb::open(&path).unwrap();
         let s = SqliteChangeStore::new(db.clone()).unwrap();
@@ -1299,6 +1301,7 @@ fn a_0_4_0_database_gains_the_change_tables_and_three_reopens_change_nothing() {
         let c = rusqlite::Connection::open(&path).unwrap();
         c.execute_batch(DDL_0_4_0).unwrap();
     }
+    planeter_store_sqlite::testing::bring_to_current(&path);
     let mut seen = Vec::new();
     for round in 0..3 {
         let db = SqliteDb::open(&path).unwrap();

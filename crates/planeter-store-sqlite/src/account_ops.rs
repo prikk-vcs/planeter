@@ -67,7 +67,7 @@ impl AccountOps for SqliteAccountOps {
     ) -> Result<Vec<AccountEvent>, AccountRefusal> {
         let written = std::cell::RefCell::new(Vec::new());
         self.txn(|conn| {
-            if handle_taken(conn, key)? {
+            if handle_taken(conn, key, handle)? {
                 return Ok(Some(AccountRefusal::HandleTaken));
             }
             conn.execute(
@@ -802,6 +802,46 @@ impl AccountOps for SqliteAccountOps {
             match groups.last_mut() {
                 Some((k, v)) if *k == key => v.push(user),
                 _ => groups.push((key, vec![user])),
+            }
+        }
+        Ok(groups)
+    }
+
+    fn key_collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountRefusal> {
+        let mut guard = self
+            .db
+            .lock()
+            .map_err(|e| AccountRefusal::Backend(e.to_string()))?;
+        let be = |e: rusqlite::Error| AccountRefusal::Backend(e.to_string());
+        // **One snapshot** (R-2), as every read of this kind.
+        let tx = guard.transaction().map_err(be)?;
+        // The keys of the three tables that hold an organization or an owner, and, for each, every principal that holds it: an account is
+        // `('user', handle)`, a role or a team `('org', spelling)`, an owner `(its kind, spelling)`. A key held by two principals or more is a
+        // collision; the groups of accounts alone are left out (they are the accounts' own, `collisions`).
+        let mut stmt = tx
+            .prepare(
+                "WITH held(key, kind, spelling, entry) AS ( \
+                     SELECT org_key, 'org', org, 'org_roles.org=' || org FROM org_roles \
+                     UNION SELECT org_key, 'org', org, 'teams.org=' || org FROM teams \
+                     UNION SELECT owner_key, owner_kind, owner, 'repositories.owner[' || owner_kind || ']=' || owner FROM repositories \
+                     UNION SELECT handle_key, 'user', user, 'accounts.user=' || user FROM accounts \
+                         WHERE handle_key IN (SELECT org_key FROM org_roles UNION SELECT org_key FROM teams UNION SELECT owner_key FROM repositories) \
+                 ) \
+                 SELECT key, entry FROM held \
+                 WHERE key IN (SELECT key FROM held GROUP BY key HAVING COUNT(DISTINCT kind || char(0) || spelling) > 1) \
+                 ORDER BY key, entry",
+            )
+            .map_err(be)?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(be)?
+            .collect::<Result<_, _>>()
+            .map_err(be)?;
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for (key, entry) in rows {
+            match groups.last_mut() {
+                Some((k, v)) if *k == key => v.push(entry),
+                _ => groups.push((key, vec![entry])),
             }
         }
         Ok(groups)

@@ -43,8 +43,8 @@ fn repo(w: &World, id: &str, kind: &str, owner: &str, name: &str) {
     w.db.lock()
         .unwrap()
         .execute(
-            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES (?1, ?2, ?3, ?4, 'public', 0, '/p')",
-            rusqlite::params![id, kind, owner, name],
+            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, owner_key) VALUES (?1, ?2, ?3, ?4, 'public', 0, '/p', ?5)",
+            rusqlite::params![id, kind, owner, name, planeter_core::creation::handle_key(owner)],
         )
         .unwrap();
 }
@@ -230,7 +230,7 @@ fn the_last_administrator_cannot_be_revoked_without_saying_so() {
     w.db.lock()
         .unwrap()
         .execute(
-            "INSERT INTO org_roles (user, org, role) VALUES ('alice', 'acme', 'admin')",
+            "INSERT INTO org_roles (user, org, role, org_key) VALUES ('alice', 'acme', 'admin', 'acme')",
             [],
         )
         .unwrap();

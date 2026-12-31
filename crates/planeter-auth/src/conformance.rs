@@ -19,7 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use planeter_core::creation::handle_key;
 use planeter_store::conformance::{Race, Stores, Way, at, fail, race_with, rounds_over};
-use planeter_store::{Owner, ProposalPolicy, RepoId, RepositoryRecord, UserId, Visibility};
+use planeter_store::{
+    Owner, ProposalPolicy, RepoId, RepositoryRecord, Reservation, UserId, Visibility,
+};
 
 use crate::accounts::{RepoRole, SessionCheck, TokenSpec};
 use crate::credential::{CredentialStore, TOKENS_MAX, TokenError};
@@ -1397,6 +1399,107 @@ pub fn the_event_an_operation_answers_is_the_one_it_wrote(world: &dyn AccountWor
     });
 }
 
+// ------------------------------------------------------------------------------------------------ the handle rule across the tables (I-3 widened)
+
+fn record_of(id: &str, owner: Owner, name: &str) -> RepositoryRecord {
+    RepositoryRecord {
+        repo_id: RepoId::new(id),
+        owner,
+        name: name.to_owned(),
+        visibility: Visibility::Private,
+        created_at: 10,
+        prikk_format_version: None,
+        proposals: ProposalPolicy::default(),
+        path: std::path::PathBuf::from(format!("/repos/{id}/.prikk")),
+    }
+}
+
+/// **The rule (RFC 016 Amendment 3, I-3 widened): no two of the four tables hold the same key for different principals; a principal is `(kind,
+/// spelling)`** (an account is `('user', its handle)`; a repository's owner is `(its kind, its spelling)`). Both directions, on whatever engine the
+/// world is:
+///
+/// * an **organization's** name (here an owner of a repository: the one write of that table the traits reach) takes the handle: an account of the
+///   same key, in any case, is [`AccountRefusal::HandleTaken`];
+/// * an **account's** handle takes the name: an owner of another kind or of another spelling, with the same key, is
+///   [`Reservation::NameTaken`] (the answer a taken name already has);
+/// * **the same principal under the same spelling is not a collision**: the owner `carol` of two repositories beside the account `carol`; the
+///   organization `Acme` of two.
+pub fn a_handle_is_held_by_one_principal_across_the_tables(world: &dyn AccountWorld) {
+    let h = world.fresh(1);
+    let s = &h[0];
+    let reserve = |id: &str, owner: Owner, name: &str| {
+        s.base
+            .repositories
+            .reserve(record_of(id, owner, name), None)
+            .unwrap_or_else(|e| panic!("reserve {id}: {e:?}"))
+    };
+    // an organization holds `acme`: the account is refused, in any case
+    assert!(matches!(
+        reserve("r1", Owner::Org("Acme".to_owned()), "one"),
+        Reservation::Reserved
+    ));
+    for handle in ["acme", "Acme", "ACME"] {
+        let made = s.ops.create_account(
+            handle,
+            handle,
+            &handle_key(handle),
+            None,
+            1,
+            EventBy::Operator,
+            NOW,
+        );
+        assert!(
+            matches!(made, Err(AccountRefusal::HandleTaken)),
+            "an account `{handle}` beside the organization `Acme`: {made:?}"
+        );
+    }
+    // the same organization under the same spelling is one principal: a second repository is placed
+    assert!(matches!(
+        reserve("r2", Owner::Org("Acme".to_owned()), "two"),
+        Reservation::Reserved
+    ));
+    // another spelling of it is another principal with the same key
+    assert!(matches!(
+        reserve("r3", Owner::Org("ACME".to_owned()), "three"),
+        Reservation::NameTaken
+    ));
+    // an account holds `alice`: an organization of that key, in any case, and a user-owner of another spelling are refused
+    account(s, "alice");
+    for (id, owner) in [
+        ("r4", Owner::Org("alice".to_owned())),
+        ("r5", Owner::Org("Alice".to_owned())),
+        ("r6", Owner::User("Alice".to_owned())),
+    ] {
+        assert!(
+            matches!(reserve(id, owner.clone(), "x"), Reservation::NameTaken),
+            "{owner:?} beside the account `alice`"
+        );
+    }
+    // the account itself is the same principal as the owner of its own repositories (same kind, same spelling): not a collision
+    for (id, name) in [("r7", "one"), ("r8", "two")] {
+        assert!(matches!(
+            reserve(id, Owner::User("alice".to_owned()), name),
+            Reservation::Reserved
+        ));
+    }
+    // and an account whose handle is a user-owner's with the same spelling can still be refused only as a handle taken by an account
+    let again = s.ops.create_account(
+        "Alice",
+        "Alice",
+        &handle_key("Alice"),
+        None,
+        1,
+        EventBy::Operator,
+        NOW,
+    );
+    assert!(
+        matches!(again, Err(AccountRefusal::HandleTaken)),
+        "{again:?}"
+    );
+    // nothing was left half done
+    assert_eq!(s.ops.all_handles().unwrap(), vec!["alice".to_owned()]);
+}
+
 // ------------------------------------------------------------------------------------------------ the suite
 
 /// The whole account half, one way. (The engine's tests run each race on its own, as the base suite is run; this is for an engine that wants it
@@ -1417,4 +1520,5 @@ pub fn run_all(world: &dyn AccountWorld, way: Way) {
     the_reads_are_snapshots(world, race);
     the_event_an_operation_answers_is_the_one_it_wrote(world, race);
     the_account_listings_come_in_their_documented_order(world);
+    a_handle_is_held_by_one_principal_across_the_tables(world);
 }

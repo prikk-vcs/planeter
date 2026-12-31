@@ -50,8 +50,8 @@ fn repo(w: &World, id: &str, owner: &str, name: &str) {
     w.db.lock()
         .unwrap()
         .execute(
-            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES (?1, 'user', ?2, ?3, 'private', 0, '/p')",
-            (id, owner, name),
+            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, owner_key) VALUES (?1, 'user', ?2, ?3, 'private', 0, '/p', ?4)",
+            (id, owner, name, planeter_core::creation::handle_key(owner)),
         )
         .unwrap();
 }

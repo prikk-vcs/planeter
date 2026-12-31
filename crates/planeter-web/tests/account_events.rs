@@ -394,8 +394,8 @@ fn no_stored_detail_holds_a_word_of_the_catalogs_except_the_role_and_scope_codes
     );
     db.connection()
         .execute(
-            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES ('r1', 'user', ?1, ?2, 'private', 0, '/p')",
-            (owner, repo),
+            "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, owner_key) VALUES ('r1', 'user', ?1, ?2, 'private', 0, '/p', ?3)",
+            (owner, repo, planeter_core::creation::handle_key(owner)),
         )
         .unwrap();
     service

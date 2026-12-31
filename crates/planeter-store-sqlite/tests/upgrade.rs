@@ -94,37 +94,58 @@ fn with_registry<T>(r: TestRegistry, body: impl FnOnce() -> T) -> T {
 
 // ------------------------------------------------------------------------------------------------------------------ the production registry
 
-/// **The shipped registry is migration 1 only.** An entry that is not additive, or any entry beyond the baseline, would be a door a person could meet:
-/// the corpus (`corpus.rs`) holds that every file of every release comes out of the production registry at the golden fingerprint of version 1, and this
-/// holds that the production registry has nothing a test registry has: on every file of the corpus, with nothing named, there is **nothing pending**
-/// after the baseline, and the act says so and writes nothing.
+/// **The shipped registry is migration 1 (additive) and migration 2 (exclusive, `handle_keys_and_account_log`), and nothing else.** On every file of the
+/// corpus brought to version 1, the preview lists exactly migration 2 (writing nothing), the act runs it, a second preview and act find nothing and write
+/// nothing (M-7), and the record holds the two rows. (The proofs of what migration 2 does to the rows and the schema are `version_2.rs`.)
 #[test]
-fn the_production_registry_has_nothing_pending_on_any_file_of_the_corpus_and_the_act_writes_nothing()
+fn the_production_registry_has_migration_2_pending_on_every_file_of_version_1_and_the_act_runs_it_once()
  {
     for (name, dump) in dumps() {
         let dir = scratch(&format!("upgrade-prod-{}", name.replace('/', "-")));
         let one = version_one_file(&dump, &dir);
         let plan = preview_probing(&one.path, NO_ROOM_QUESTION).unwrap();
         assert_eq!(plan.from, 1, "{name}");
-        assert!(plan.pending.is_empty(), "{name}: {plan:?}");
+        assert_eq!(
+            plan.pending
+                .iter()
+                .map(|p| (p.version, p.name, p.additive))
+                .collect::<Vec<_>>(),
+            vec![(2, "handle_keys_and_account_log", false)],
+            "{name}: {plan:?}"
+        );
         assert_eq!(
             Snapshot::of(&one.path),
             one.snapshot,
             "{name}: the preview wrote"
         );
+        assert!(matches!(
+            upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION).unwrap(),
+            Upgraded::Done(m) if m.to == 2
+        ));
+        let done = Snapshot::of(&one.path);
         assert_eq!(
             upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION).unwrap(),
-            Upgraded::NothingToDo { at: 1 },
+            Upgraded::NothingToDo { at: 2 },
             "{name}"
         );
         assert_eq!(
             Snapshot::of(&one.path),
-            one.snapshot,
+            done,
             "{name}: a second act on a current file wrote (M-7)"
         );
         assert_eq!(
             versions(&one.path),
-            vec![(1, "baseline".to_owned())],
+            vec![
+                (1, "baseline".to_owned()),
+                (2, "handle_keys_and_account_log".to_owned())
+            ],
+            "{name}"
+        );
+        assert!(
+            preview_probing(&one.path, NO_ROOM_QUESTION)
+                .unwrap()
+                .pending
+                .is_empty(),
             "{name}"
         );
     }
@@ -246,7 +267,7 @@ fn the_preview_and_the_act_refuse_a_file_that_is_too_new_or_damaged_as_the_open_
     {
         let c = Connection::open(&one.path).unwrap();
         c.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (2, 'later', 1800000000, '9.8.7')",
+            "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (2, 'handle_keys_and_account_log', 1800000000, '9.8.6'), (3, 'later', 1800000000, '9.8.7')",
             [],
         )
         .unwrap();
@@ -257,8 +278,8 @@ fn the_preview_and_the_act_refuse_a_file_that_is_too_new_or_damaged_as_the_open_
     assert!(matches!(
         preview_probing(&one.path, NO_ROOM_QUESTION),
         Err(OpenError::TooNew {
-            found: 2,
-            known: 1,
+            found: 3,
+            known: 2,
             ..
         })
     ));

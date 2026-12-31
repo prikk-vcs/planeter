@@ -102,10 +102,15 @@ pub struct OthersEnded {
 /// answers none.
 pub trait AccountOps: Send + Sync {
     /// **The key is the handle folded by ASCII case folding** (`planeter_core::creation::handle_key`, `to_ascii_lowercase`), and nothing wider: the handle
-    /// rules admit ASCII only, and an engine that compares keys itself (SQLite's `lower()` does, on the organizations', teams' and repository owners'
-    /// handles, whose keys are not stored yet) must fold the same characters the same way. `planeter-store-sqlite`'s `handle_fold` test shows
-    /// the two folds agree on every Unicode scalar value; an engine that folds more (a Unicode case fold) would let two handles one side calls
+    /// rules admit ASCII only. **Every table that holds a handle stores its key, made by this one function** (the organizations', teams' and repository
+    /// owners' keys since migration 2 of 0.17.0; the engine has no SQL fold left). `planeter-store-sqlite`'s `handle_fold` test shows the ASCII fold
+    /// agrees with SQLite's own on every Unicode scalar value; an engine that folds more (a Unicode case fold) would let two handles one side calls
     /// the same and the other does not both exist.
+    ///
+    /// **The rule (RFC 016 Amendment 3, I-3 widened):** no two of the four tables (accounts, organizations' roles, teams, repository owners) hold the same
+    /// key for different principals; **a principal is `(kind, spelling)`** (an account is `('user', its handle)`; a role or a team, `('org', its spelling)`;
+    /// a repository's owner, `(its kind, its spelling)`). **Each writer checks the other tables' keys in its own transaction** and refuses a different
+    /// principal with its own answer for a taken name (here [`AccountRefusal::HandleTaken`]); the same principal under the same spelling is not a collision.
     ///
     /// Make an account: no other account, organization or repository owner has the handle (`key`, case-folded); one row, the `created`
     /// event, and `password_set` when there is a `hash`. `at` is `now` as the database stores it. **Returns the events it wrote, in
@@ -256,6 +261,13 @@ pub trait AccountOps: Send + Sync {
 
     /// The handles that differ from another's only by case, grouped by key, sorted.
     fn collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountRefusal>;
+
+    /// **The keys held by more than one principal across the four tables** (RFC 016 Amendment 3, I-3 widened: *no two of the four tables hold the same
+    /// key for different principals; a principal is `(kind, spelling)`*), **the groups of accounts alone left out** (those are [`AccountOps::collisions`]).
+    /// Grouped by key, sorted; each entry is `TABLE.COLUMN=SPELLING` (a repository's owner carries its kind in brackets: `repositories.owner[org]=ALICE`),
+    /// sorted. **A state, read and never written:** one organization named by many rows, and an account that owns repositories under its own
+    /// handle, are one principal and not a collision. Nothing is refused or renamed because of it (RFC 016 Amendment 3, decision 4).
+    fn key_collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountRefusal>;
 
     /// The handles of every existing account, sorted. (`AccountService::reserved_handles` applies the reserved rule to them: the rule is
     /// the service's, not the engine's.)

@@ -552,6 +552,12 @@ impl AccountService {
         self.ops.collisions().map_err(AccountError::from)
     }
 
+    /// The keys held by more than one principal across the four tables (the groups of accounts alone are [`AccountService::collisions`]): a state, read
+    /// only. See `AccountOps::key_collisions`.
+    pub fn key_collisions(&self) -> Result<Vec<(String, Vec<String>)>, AccountError> {
+        self.ops.key_collisions().map_err(AccountError::from)
+    }
+
     /// The handles of existing accounts that are **words of the server** (a path it answers on: `account`, `login`, …) by the reserved rule
     /// of a new handle, sorted. They keep working and are not renamed (a rule that came after the account): `account list --check` reports
     /// them, as it reports handles that differ only by case.

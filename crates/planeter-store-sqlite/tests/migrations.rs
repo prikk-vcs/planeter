@@ -1,6 +1,7 @@
 //! **The migration machinery's contract** (RFC 016 Amendment 2, M-2 to M-5; package C): a file that is too new, a record that is damaged, a migration
 //! that fails half way, two programs opening one old file, and a disk too short. (M-1 is also held by the unit tests of `migrate.rs`; M-6 by the hash
-//! of `baseline.rs`; M-7 and the adoption of every release by `corpus.rs`; M-9 by the gate's unit test.)
+//! of `baseline.rs`; M-7 and the adoption of every release by `corpus.rs`; M-9 by the gate's unit test.) **Every test here holds a registry of the baseline
+//! alone** (`OnlyTheBaseline`): they are about the machinery and the first migration; migration 2 is held by `version_2.rs`.)
 
 mod support;
 
@@ -24,6 +25,7 @@ fn adopt(name: &str, dir: &std::path::Path) -> std::path::PathBuf {
 
 #[test]
 fn a_file_at_a_version_this_program_does_not_know_is_refused_before_a_byte_is_written() {
+    let _registry = OnlyTheBaseline::on();
     let dir = scratch("too-new");
     let db = adopt("0.14.0", &dir);
     drop(Stores::open_core(&db).unwrap()); // version 1
@@ -71,6 +73,7 @@ fn a_file_at_a_version_this_program_does_not_know_is_refused_before_a_byte_is_wr
 /// program's), and **no byte is written** by the refused open.
 #[test]
 fn a_damaged_record_is_refused_never_repaired_and_never_printed() {
+    let _registry = OnlyTheBaseline::on();
     let hostile_long = "a".repeat(10_000);
     let cases: Vec<(&str, String)> = vec![
         ("an unknown name for a known version", "UPDATE schema_migrations SET name = 'not-the-baseline'".into()),
@@ -116,6 +119,7 @@ fn a_damaged_record_is_refused_never_repaired_and_never_printed() {
 /// A **too-new** file is read as such even when its greatest row is hostile: the program says only what it could verify (nothing from a row it does not trust).
 #[test]
 fn a_too_new_file_with_a_hostile_applied_by_is_damaged_not_too_new() {
+    let _registry = OnlyTheBaseline::on();
     let dir = scratch("too-new-hostile");
     let db = adopt("0.14.0", &dir);
     drop(Stores::open_core(&db).unwrap());
@@ -133,6 +137,7 @@ fn a_too_new_file_with_a_hostile_applied_by_is_damaged_not_too_new() {
 
 #[test]
 fn a_failure_inside_the_baseline_leaves_the_file_as_it_was_and_the_next_open_completes_it() {
+    let _registry = OnlyTheBaseline::on();
     for (name, point) in [
         ("0.1.0", "after_structure"),
         ("0.9.0", "after_keys"),
@@ -214,6 +219,7 @@ fn a_failure_inside_the_baseline_leaves_the_file_as_it_was_and_the_next_open_com
 /// A held write lock past the wait is `Busy`, **never the engine's text**; nothing is written by the one that gave up.
 #[test]
 fn an_open_that_cannot_get_the_write_lock_is_busy_and_writes_nothing() {
+    let _registry = OnlyTheBaseline::on();
     let dir = scratch("busy");
     let db = adopt("0.9.0", &dir);
     let holder = Connection::open(&db).unwrap();
@@ -245,6 +251,7 @@ fn an_open_that_cannot_get_the_write_lock_is_busy_and_writes_nothing() {
 /// Two programs open one old file at once: **both succeed, or the loser is `Busy`**; the file is what one migration makes; no raw "database is locked".
 #[test]
 fn two_opens_of_one_old_file_make_one_migration() {
+    let _registry = OnlyTheBaseline::on();
     for round in 0..12 {
         let name = if round % 2 == 0 {
             "0.9.0"
@@ -262,6 +269,7 @@ fn two_opens_of_one_old_file_make_one_migration() {
             .map(|_| {
                 let (db, barrier) = (db.clone(), barrier.clone());
                 std::thread::spawn(move || {
+                    let _registry = OnlyTheBaseline::on();
                     barrier.wait();
                     SqliteDb::open_probing(&db, false, 20_000, &|_| None)
                         .map(|d| d.migrated().is_some())
@@ -310,6 +318,7 @@ fn two_opens_of_one_old_file_make_one_migration() {
 /// The boundary, on both sides, with a faked free-space function: one byte short is `NoRoom` (and **nothing is written**); exactly enough opens.
 #[test]
 fn the_room_check_has_its_boundary_and_a_refusal_writes_nothing() {
+    let _registry = OnlyTheBaseline::on();
     for name in ["0.1.0", "0.9.0", "0.12.0", VARIANT_KEYLESS] {
         for server in [false, true] {
             let tag = format!("{}-{server}", name.replace('/', "-"));
@@ -356,6 +365,7 @@ fn the_room_check_has_its_boundary_and_a_refusal_writes_nothing() {
 /// A filesystem that cannot be asked has room; a fresh file needs none; a current file needs none (an open that has nothing to do asks nothing).
 #[test]
 fn no_answer_means_room_and_a_fresh_or_current_file_needs_none() {
+    let _registry = OnlyTheBaseline::on();
     let dir = scratch("room-none");
     let db = adopt("0.9.0", &dir);
     assert!(
@@ -378,6 +388,7 @@ fn no_answer_means_room_and_a_fresh_or_current_file_needs_none() {
 /// no more than the room it asked for; the server's, which asks for more when the old `sessions` table is there, asks for at least as much.
 #[test]
 fn the_room_asked_for_covers_what_the_migration_writes_for_every_file_of_the_corpus() {
+    let _registry = OnlyTheBaseline::on();
     for name in all_dumps() {
         let tag = name.replace('/', "-");
         let dir = scratch(&format!("bound-{tag}"));
@@ -451,6 +462,7 @@ fn big_file(tag: &str, n: u32, keyed: bool) -> (std::path::PathBuf, u64, u64, u6
 /// to write, and asks for about two MiB. And it asks for enough.
 #[test]
 fn a_0_14_0_file_with_a_hundred_thousand_accounts_asks_for_about_two_mib() {
+    let _registry = OnlyTheBaseline::on();
     let (_, size, asked, wrote) = big_file("room-100k-keyed", 100_000, true);
     assert!(size > 8 << 20, "the file is big: {size}");
     assert!(
@@ -464,6 +476,7 @@ fn a_0_14_0_file_with_a_hundred_thousand_accounts_asks_for_about_two_mib() {
 /// and its place in the unique index).
 #[test]
 fn a_file_of_a_hundred_thousand_keyless_accounts_asks_for_more_and_it_covers_what_is_written() {
+    let _registry = OnlyTheBaseline::on();
     let (_, size, asked, wrote) = big_file("room-100k-keyless", 100_000, false);
     assert!(asked > (2 << 20) + (4 << 20), "it asks for more: {asked}");
     assert!(

@@ -495,6 +495,14 @@ fn the_reads_are_snapshots() {
     );
 }
 
+/// The rule across the tables (I-3 widened), both directions, on the one engine of this repository.
+#[test]
+fn a_handle_is_held_by_one_principal_across_the_tables() {
+    account_suite::a_handle_is_held_by_one_principal_across_the_tables(&Engine::new(
+        "accounts-one-principal",
+    ));
+}
+
 #[test]
 fn the_account_listings_come_in_their_documented_order() {
     account_suite::the_account_listings_come_in_their_documented_order(&Engine::new(
@@ -705,6 +713,9 @@ impl AccountOps for PlantedOps {
     }
     fn collisions(&self) -> std::result::Result<Vec<(String, Vec<String>)>, AccountRefusal> {
         self.inner.collisions()
+    }
+    fn key_collisions(&self) -> std::result::Result<Vec<(String, Vec<String>)>, AccountRefusal> {
+        self.inner.key_collisions()
     }
     fn all_handles(&self) -> std::result::Result<Vec<String>, AccountRefusal> {
         self.inner.all_handles()
