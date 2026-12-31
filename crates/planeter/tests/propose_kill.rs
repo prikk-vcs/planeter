@@ -490,22 +490,31 @@ fn propose_headers() -> Vec<(&'static str, String)> {
     h
 }
 
-/// The administrator's read-only plan, where nothing should stand in the way. A plan is one look at the host's processes,
-/// and one that is only just ending (this binary's own fixtures run `prikk` by the hundred) can be in it: the plan is asked
-/// again, every 250 ms for at most 5 s, **only while processes are all that stand in the way**. Anything else in the way, or
-/// a plan not clean at the end, fails with the whole reply.
-fn clean_plan(port: u16) -> String {
+/// How long a plan may keep a blocker that is only a process before it is a finding, and how often it is read again.
+const PLAN_SETTLES_WITHIN: Duration = Duration::from_secs(10);
+const PLAN_STEP: Duration = Duration::from_millis(100);
+
+/// **A plan with no blocker, read until it has none (IS-156).** A plan is one look at the host's processes, taken at one instant: a process of the
+/// recovery's own listing that is only just ending is "uninspected" (`processes_uninspected`, or `foreign_process`) in a plan read at that instant and
+/// gone in the next. So the plan is read again every `step`, for at most `bound`, **only while the blockers are all of those two kinds**: any other
+/// blocker is in the way for a reason, and fails at once. A blocker that persists for the whole bound is a finding, not a flake: the test fails with the
+/// **last plan, whole** (its `processes_uninspected` line included). `fetch` reads the plan (the reply's text); returns the last reply's text and its JSON.
+fn settled_plan(
+    mut fetch: impl FnMut() -> String,
+    bound: Duration,
+    step: Duration,
+    what: &str,
+) -> (String, serde_json::Value) {
     let since = Instant::now();
     loop {
-        let (status, body) = http(port, "GET", RECOVERY, &bearer(), b"");
-        let text = String::from_utf8_lossy(&body).into_owned();
-        assert_eq!(status, 200, "{text}");
-        let reply: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let text = fetch();
+        let reply: serde_json::Value = serde_json::from_str(&text)
+            .unwrap_or_else(|e| panic!("{what}: the plan is not JSON ({e}): {text}"));
         let blockers = reply["plan"]["blockers"]
             .as_array()
-            .unwrap_or_else(|| panic!("no blockers in {text}"));
+            .unwrap_or_else(|| panic!("{what}: no blockers in {text}"));
         if blockers.is_empty() {
-            return text;
+            return (text, reply);
         }
         let only_processes = blockers.iter().all(|b| {
             matches!(
@@ -514,11 +523,116 @@ fn clean_plan(port: u16) -> String {
             )
         });
         assert!(
-            only_processes
-                && since.elapsed() + Duration::from_millis(250) <= Duration::from_secs(5),
-            "the plan is not clean: {text}"
+            only_processes,
+            "{what}: the plan has a blocker that is not a process: {text}"
         );
-        std::thread::sleep(Duration::from_millis(250));
+        assert!(
+            since.elapsed() + step <= bound,
+            "{what}: the plan still has blockers after {} ms (the last plan, whole): {text}",
+            bound.as_millis()
+        );
+        std::thread::sleep(step);
+    }
+}
+
+/// The recovery plan as `GET RECOVERY` answers it with `headers` (the administrator's bearer, and a language when the test reads both), asserted 200.
+fn read_plan(port: u16, headers: &[(&'static str, String)]) -> String {
+    let (status, body) = http(port, "GET", RECOVERY, headers, b"");
+    let text = String::from_utf8_lossy(&body).into_owned();
+    assert_eq!(status, 200, "{text}");
+    text
+}
+
+/// The administrator's read-only plan, where nothing should stand in the way: the plan, once it has no blocker (see [`settled_plan`]).
+fn clean_plan(port: u16) -> String {
+    settled_plan(
+        || read_plan(port, &bearer()),
+        PLAN_SETTLES_WITHIN,
+        PLAN_STEP,
+        "the plan",
+    )
+    .0
+}
+
+/// The same, in the language `lang` (`en`, `ja`): the plan, once it has no blocker; the text and the JSON of the last read.
+fn clean_plan_in(port: u16, lang: &str, tag: &str) -> (String, serde_json::Value) {
+    let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
+    settled_plan(
+        || read_plan(port, &headers),
+        PLAN_SETTLES_WITHIN,
+        PLAN_STEP,
+        &format!("[{tag}/{lang}]"),
+    )
+}
+
+#[cfg(test)]
+mod settled_plan_tests {
+    use super::*;
+
+    fn plan(codes: &[&str]) -> String {
+        let blockers: Vec<_> = codes
+            .iter()
+            .map(|c| format!(r#"{{"code":"{c}"}}"#))
+            .collect();
+        format!(
+            r#"{{"plan":{{"blockers":[{}],"flagged":false}}}}"#,
+            blockers.join(",")
+        )
+    }
+
+    /// A plan that settles after two reads passes (the transient of IS-156: a process that was ending when the plan was read).
+    #[test]
+    fn a_plan_that_settles_after_two_reads_passes() {
+        let mut reads = vec![
+            plan(&["processes_uninspected"]),
+            plan(&["foreign_process"]),
+            plan(&[]),
+        ]
+        .into_iter();
+        let mut n = 0;
+        let (text, json) = settled_plan(
+            || {
+                n += 1;
+                reads.next().unwrap()
+            },
+            Duration::from_secs(5),
+            Duration::from_millis(5),
+            "t",
+        );
+        assert_eq!(n, 3, "read until it settled, and no more");
+        assert_eq!(text, plan(&[]));
+        assert!(json["plan"]["blockers"].as_array().unwrap().is_empty());
+    }
+
+    /// A plan that never settles fails, and the last plan, whole, is in the message with its `processes_uninspected`.
+    #[test]
+    #[should_panic(
+        expected = r#"the plan still has blockers after 200 ms (the last plan, whole): {"plan":{"blockers":[{"code":"processes_uninspected"}],"flagged":false}}"#
+    )]
+    fn a_plan_that_never_settles_fails_with_the_last_plan_printed_whole() {
+        settled_plan(
+            || plan(&["processes_uninspected"]),
+            Duration::from_millis(200),
+            Duration::from_millis(20),
+            "t",
+        );
+    }
+
+    /// A blocker that is not a process is not waited for: it is in the way for a reason, and fails at once with the plan.
+    #[test]
+    #[should_panic(expected = "the plan has a blocker that is not a process")]
+    fn a_blocker_that_is_not_a_process_fails_at_once() {
+        let mut n = 0;
+        settled_plan(
+            || {
+                n += 1;
+                assert!(n < 2, "read again after a blocker that is not a process");
+                plan(&["lease_held"])
+            },
+            Duration::from_secs(5),
+            Duration::from_millis(5),
+            "t",
+        );
     }
 }
 
@@ -958,17 +1072,9 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) ->
             "[{tag}] the remnant is still in the repository, named as an interrupted append"
         );
         for lang in ["en", "ja"] {
-            let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
-            let (status, plan) = http(server.port, "GET", RECOVERY, &headers, b"");
-            let plan = String::from_utf8_lossy(&plan).into_owned();
-            assert_eq!(status, 200, "[{tag}] {plan}");
-            let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
             // After the resend prikk names the same bytes `PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND` (a warning, "no repair is required"): the second
-            // code of a remnant. The plan has no blocker, in either language.
-            assert!(
-                parsed["plan"]["blockers"].as_array().unwrap().is_empty(),
-                "[{tag}/{lang}] {plan}"
-            );
+            // code of a remnant. The plan has no blocker, in either language (read until it has none, for at most 10 s: IS-156).
+            let (plan, parsed) = clean_plan_in(server.port, lang, &tag);
             assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
             let (status, page) = http(
                 server.port,
@@ -1260,15 +1366,8 @@ fn a_second_stop_after_a_stop_inside_a_record_and_its_resend_converges_unattende
     let v = prikk(&inst.forge, &fx.forge_keys, &["verify", "--format", "json"]);
     assert!(v.contains("\"ok\": true"), "[{tag}] {v}");
     for lang in ["en", "ja"] {
-        let headers = [bearer()[0].clone(), ("Accept-Language", lang.to_owned())];
-        let (status, plan) = http(server.port, "GET", RECOVERY, &headers, b"");
-        let plan = String::from_utf8_lossy(&plan).into_owned();
-        assert_eq!(status, 200, "[{tag}] {plan}");
-        let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
-        assert!(
-            parsed["plan"]["blockers"].as_array().unwrap().is_empty(),
-            "[{tag}/{lang}] {plan}"
-        );
+        // no blocker in either language (read until it has none, for at most 10 s: IS-156)
+        let (plan, parsed) = clean_plan_in(server.port, lang, &tag);
         assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
     }
     let mut server = server;
