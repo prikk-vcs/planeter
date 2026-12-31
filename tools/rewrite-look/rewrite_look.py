@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
-"""THE REWRITE LOOK (IS-111): what the first start of 0.12 does to the database file, shown on the real server (a debug build, for the fault
-points) in a small tmpfs of its own, made in a user namespace (no root, nothing mounted on this machine).
+"""THE REWRITE LOOK (IS-111): what happens to the database file of 0.11.0 on the way to this version, shown on the real programs (a debug build, for the
+fault points) in a small tmpfs of its own, made in a user namespace (no root, nothing mounted on this machine).
 
     tools/rewrite-look/rewrite_look.py WORK --binary PATH [--big-mib 300] [--small-mib 40] [--small-fs DIR]
 
-Five scenes. In each, the database is made as 0.11.0 left it: the old `sessions` table holds a recognisable value (the "secret"), and a ballast table
-makes the file big. After each scene the file, its `-wal` and the server's log are searched for the secret.
+**The premise since Amendment 3 (0.17.0).** A file of the old shape (the `sessions` table, no `schema_migrations`) is pending migration 1 (the baseline)
+**and** migration 2, which is exclusive: the open of every program refuses it with one sentence, and the person brings it up with
+`planeter operator database upgrade --yes` (the act: it drops `sessions`, makes the new tables, leaves the marker `pending_rewrite`; its room is its own
+migrations' and does **not** include the rewrite's). **The rewrite itself (`VACUUM`, then a truncating checkpoint) is still the server's first start**: it
+is what finds the marker, checks its room, and says so in two lines. In each scene the database is made as 0.11.0 left it: the old `sessions` table holds
+a recognisable value (the "secret"), and a ballast table makes the file big. After each scene the file, its `-wal` and the server's log are searched.
 
-  refused   the tmpfs is 100 MiB larger than the file: not the twice the rewrite needs. The start must say so in one sentence (English, then Japanese),
-            exit 1, and **change nothing**: the SHA-256 of the file, its `-wal` and its `-shm` are the same before and after.
-  roomy     room for twice the file and more. The start prints the two lines (begin, end), with sizes and seconds; the tmpfs's used space is sampled
-            every 50 ms, so that the peak is a measurement; no secret is left; no marker is left.
-  killed    `PLANETER_FAILPOINT=rewrite_begin=FILE` stops the server inside the rewrite, it is killed there (SIGKILL): the marker is in the file, the
-            old values are still in it; the next start finishes the rewrite and clears the marker.
-  failed    `PLANETER_FAILPOINT=rewrite_vacuum_error=FILE` makes the rewrite fail: the start exits 1; the marker is in the file; the next start retries.
-  short     the room is short at the retry too (a marker, a full disk): one sentence, exit 1, nothing changed.
+  needs-upgrade  the server started on the old file: one sentence (English, then Japanese), exit 1, **nothing changed** (every row, no new table).
+  refused        the tmpfs is 100 MiB larger than the file: not the twice the rewrite needs. The act runs (its own room is small: its preview says how
+                 much), leaves the marker; **the server's start then refuses** for lack of room: one sentence (English, then Japanese), exit 1, nothing
+                 changed, the marker stays, the old values are still in the file.
+  roomy          room for twice the file and more. The act runs, then the start prints the two lines (begin, end), with sizes and seconds; the tmpfs's
+                 used space is sampled every 50 ms, so that the peak is a measurement, for the act and for the start; no secret is left; no marker is left.
+  killed         the act, then `PLANETER_FAILPOINT=rewrite_begin=FILE` stops the server inside the rewrite, it is killed there (SIGKILL): the marker is in
+                 the file, the old values are still in it; **a second `--yes` has nothing to do** (the rewrite is not the act's); the next start
+                 finishes the rewrite, says so, and clears the marker.
+  failed         the act, then `PLANETER_FAILPOINT=rewrite_vacuum_error=FILE` makes the rewrite fail: the start exits 1; the marker is in the file; the
+                 next start retries.
+  short          the room is short at the retry too (a marker, a full disk): one sentence, exit 1, nothing changed.
 
 The small filesystem comes one of two ways. By default each scene mounts a tmpfs of its own in a user namespace (`unshare --user --map-root-user
 --mount`; works on a machine that allows user namespaces, no root, nothing is mounted on the machine). With `--small-fs DIR` DIR must already be a
@@ -26,6 +34,7 @@ Run it niced, capped and boxed (`tools/capped.sh`)."""
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -191,6 +200,28 @@ class Scene:
             sampler.join()
         return status, open(self.log, errors="replace").read().splitlines(), seconds
 
+    def act(self, lang="en_US.UTF-8"):
+        """Run `planeter operator database upgrade --yes` (the act) on the scene's database, sampling the used space as `start` does.
+        Returns (exit status, stdout, stderr, the most the tmpfs grew while it ran)."""
+        before = self.used()
+        self.peak = before
+        self.sampling = True
+        sampler = threading.Thread(target=self.sample, daemon=True)
+        sampler.start()
+        try:
+            done = subprocess.run([self.binary, "operator", "database", "upgrade", "--yes"], cwd=self.mnt, env=self.env(lang), stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=600)
+        finally:
+            self.sampling = False
+            sampler.join()
+        return done.returncode, done.stdout.strip(), done.stderr.strip(), self.peak - before
+
+    def preview(self):
+        """`planeter operator database upgrade` (no `--yes`): what it says it would do, and writes nothing."""
+        done = subprocess.run([self.binary, "operator", "database", "upgrade"], cwd=self.mnt, env=self.env(), stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=600)
+        return done.returncode, done.stdout.strip(), done.stderr.strip()
+
     def stop(self, kill=False):
         if self.process.poll() is None:
             self.process.send_signal(signal.SIGKILL if kill else signal.SIGTERM)
@@ -226,30 +257,85 @@ def mib(n):
     return f"{n / (1 << 20):.0f} MiB"
 
 
+UNITS = {"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30}
+
+
+def asked_by_the_preview(text):
+    """The room the act's preview says the upgrade needs ("the upgrade needs 2 MiB of free room in ..."), in bytes (the printed figure is rounded), or None."""
+    m = re.search(r"needs ([0-9.]+) (B|KiB|MiB|GiB) of free room", text)
+    return int(float(m.group(1)) * UNITS[m.group(2)]) if m else None
+
+
+def the_act(s, what="the act"):
+    """Run the act on the scene's database, print what it said, and check that it brought the file up. Returns its growth of the tmpfs, in bytes."""
+    status, out, err, growth = s.act()
+    print(f"   {what}: exit {status}; said: {out or err}")
+    check(status == 0 and "brought up to date" in out, f"{what} brings the file up to date (exit 0)")
+    check(marker(s.db) is True, f"{what} leaves the marker of the rewrite in the file (the rewrite is the server's first start)")
+    return growth
+
+
+def the_refusals_of(s, word_en, word_ja, what):
+    """Start the server twice (English, then Japanese): each time one sentence with its word, exit 1, no line of a rewrite that began. Returns the
+    sentences by language."""
+    sentences = {}
+    for lang in ("en_US.UTF-8", "ja_JP.UTF-8"):
+        s.forget_log()
+        status, said, _ = s.start(lang)
+        word = word_en if lang.startswith("en") else word_ja
+        lines = s.lines_of(said, word)
+        sentences[lang] = lines
+        print(f"   [{lang}] exit {status}; the refusal: {' | '.join(lines)}")
+        check(status == 1, f"{lang}: the start exits 1")
+        check(len(lines) == 1 and lines[0].startswith("planeter: "), f"{lang}: one sentence, in the language asked for ({what})")
+        check(not s.lines_of(said, "Rewriting", "rewritten", "取り除くため", "秒で書き直しました"), f"{lang}: no line of a rewrite that began")
+    return sentences
+
+
+def scene_needs_upgrade(work, binary, small):
+    print(f"\n== needs-upgrade: the server started on the file of 0.11.0 ({small} MiB), before the act")
+    s = Scene(work, binary, "needs-upgrade", small * 6)
+    try:
+        make_database(s.db, small)
+        before = content(s.db)
+        print(f"   file {mib(os.path.getsize(s.db))}; content before (hash, sessions, login_sessions, marker): {before}")
+        # the same one sentence the operator commands say: the amendment's words, with the command to run
+        sentences = the_refusals_of(s, "database upgrade --yes", "database upgrade --yes", "needs an upgrade / アップグレード")
+        check(any("needs an upgrade that an older planeter cannot undo" in line for line in sentences["en_US.UTF-8"]), "English: the sentence says an older planeter cannot undo it")
+        check(any("アップグレード" in line for line in sentences["ja_JP.UTF-8"]), "Japanese: the sentence is in Japanese and names the command")
+        after = content(s.db)
+        print(f"   content after:  {after}")
+        check(before == after, "every row of `sessions` and of the ballast is what it was")
+        check(after[1] and not after[2] and not after[3], "`sessions` is still there; no `login_sessions`, no marker: nothing was dropped or migrated")
+        check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file (nothing was rewritten)")
+        names = sqlite3.connect(f"file:{s.db}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_migrations'").fetchone()[0]
+        check(names == 0, "no `schema_migrations`: the open wrote nothing")
+    finally:
+        s.close()
+
+
 def scene_refused(work, binary, big):
-    print(f"\n== refused: a {big} MiB file on a tmpfs of {big + 100} MiB (twice the file is needed)")
+    print(f"\n== refused: a {big} MiB file on a tmpfs of {big + 100} MiB (the rewrite needs twice the file)")
     s = Scene(work, binary, "refused", big + 100)
     try:
         make_database(s.db, big)
-        before = content(s.db)
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used {mib(s.used())} of {big + 100} MiB")
+        code, preview, _ = s.preview()
+        asked = asked_by_the_preview(preview)
+        print(f"   the act's preview (exit {code}): the upgrade needs {mib(asked) if asked is not None else '?'} of free room; the rewrite will need {mib(2 * os.path.getsize(s.db))} and more")
+        the_act(s)
+        # (A3 finding, said in the request: the act's room is its own migrations'; it does not ask for the rewrite's, so it ran on a disk that cannot rewrite)
+        after_act = content_after_marker(s.db)
         files_before = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
-        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used {mib(s.used())} of {big + 100} MiB; content before (hash, sessions, login_sessions, marker): {before}")
-        for lang in ("en_US.UTF-8", "ja_JP.UTF-8"):
-            s.forget_log()
-            status, said, _ = s.start(lang)
-            word = "free room" if lang.startswith("en") else "空き容量"
-            lines = s.lines_of(said, word)
-            print(f"   [{lang}] exit {status}; the refusal: {' | '.join(lines)}")
-            check(status == 1, f"{lang}: the start exits 1")
-            check(len(lines) == 1 and lines[0].startswith("planeter: "), f"{lang}: one sentence, in the language asked for")
-            check(not s.lines_of(said, "Rewriting", "rewritten", "取り除くため", "秒で書き直しました"), f"{lang}: no line of a rewrite that began")
-        after = content(s.db)
+        check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file after the act (until the rewrite)")
+        the_refusals_of(s, "free room", "空き容量", "free room / 空き容量")
+        after = content_after_marker(s.db)
         files_after = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
-        print(f"   content after:  {after}")
+        print(f"   content after the act {after_act}; after the refusals {after}")
         print(f"   (for the record, the bytes of the files: before {files_before}, after {files_after}; opening a WAL database can change bytes, not rows)")
-        check(before == after, "every row of `sessions` and of the ballast is what it was")
-        check(after[1] and not after[2] and not after[3], "`sessions` is still there; no `login_sessions`, no marker: nothing was dropped or migrated")
-        check(holds_secret(s.db, s.log) is not None, "the old values are still in the file (nothing was rewritten)")
+        check(after_act == after, "every row of the ballast, and the tables that stand, are what the act left")
+        check(marker(s.db) is True, "the marker stays")
+        check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file (nothing was rewritten)")
     finally:
         s.close()
 
@@ -260,10 +346,16 @@ def scene_roomy(work, binary, big):
     s = Scene(work, binary, "roomy", room)
     try:
         make_database(s.db, big)
+        code, preview, _ = s.preview()
+        asked = asked_by_the_preview(preview)
+        growth_act = the_act(s)
+        print(f"   the act took {mib(growth_act)} more of the tmpfs; its preview asked for {mib(asked) if asked is not None else '?'}")
+        check(asked is not None and growth_act <= asked + (1 << 20), "the extra room the act took is within what its preview asked for (the printed figure is rounded: a MiB of slack)")
         before_used = s.used()
         base = os.path.getsize(s.db) + (os.path.getsize(s.db + "-wal") if os.path.exists(s.db + "-wal") else 0)
-        needed = 2 * base + base // 16  # what the server's check asks for (planeter-auth `check_room`)
-        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used before {mib(before_used)}; the check asks for {mib(needed)} (2 x (file + log) + a sixteenth)")
+        needed = 2 * base + base // 16  # what the server's check asks for (planeter-store-sqlite `rewrite_need`)
+        s.peak = before_used
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used before the start {mib(before_used)}; the check asks for {mib(needed)} (2 x (file + log) + a sixteenth)")
         status, said, seconds = s.start()
         for line in s.lines_of(said, "Rewriting", "rewritten", "書き直"):
             print(f"   server: {line}")
@@ -284,6 +376,7 @@ def scene_killed(work, binary, small):
     s = Scene(work, binary, "killed", small * 6)
     try:
         make_database(s.db, small)
+        the_act(s)
         flag = os.path.join(s.dir, "at-rewrite-begin")
         status, said, _ = s.start(failpoint=f"rewrite_begin={flag}", wait_for=flag)
         check(os.path.exists(flag), "the server reached the rewrite (the failpoint wrote its file)")
@@ -291,6 +384,10 @@ def scene_killed(work, binary, small):
         print(f"   killed (SIGKILL); marker in the file: {marker(s.db)}; the old values are in: {holds_secret(s.db, s.log)}")
         check(marker(s.db) is True, "the marker is in the file")
         check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file (that is what the marker is for)")
+        status, out, err, _ = s.act()
+        print(f"   a second `--yes`: exit {status}; said: {out or err}")
+        check(status == 0 and "up to date" in out, "a second `--yes` has nothing to do: the rewrite is the server's start, not the act's")
+        check(marker(s.db) is True and holds_secret(s.db, os.devnull) is not None, "and it leaves the marker and the old values as they were")
         s.forget_log()
         status, said, seconds = s.start()
         for line in s.lines_of(said, "Rewriting", "rewritten"):
@@ -309,6 +406,7 @@ def scene_failed(work, binary, small):
     s = Scene(work, binary, "failed", small * 6)
     try:
         make_database(s.db, small)
+        the_act(s)
         flag = os.path.join(s.dir, "at-vacuum-error")
         status, said, _ = s.start(failpoint=f"rewrite_vacuum_error={flag}")
         print(f"   exit {status}; marker in the file: {marker(s.db)}")
@@ -331,6 +429,7 @@ def scene_short(work, binary, small):
     s = Scene(work, binary, "short", small * 6)
     try:
         make_database(s.db, small)
+        the_act(s)
         flag = os.path.join(s.dir, "at-vacuum-error")
         s.start(failpoint=f"rewrite_vacuum_error={flag}")
         # take the room away: a file that leaves less than twice the database
@@ -358,7 +457,7 @@ def inner(arguments):
     global SMALL_FS
     SMALL_FS = os.path.abspath(arguments.small_fs) if arguments.small_fs else None
     work = os.path.abspath(arguments.work)
-    scenes = {"refused": scene_refused, "roomy": scene_roomy, "killed": scene_killed, "failed": scene_failed, "short": scene_short}
+    scenes = {"needs-upgrade": scene_needs_upgrade, "refused": scene_refused, "roomy": scene_roomy, "killed": scene_killed, "failed": scene_failed, "short": scene_short}
     for name in arguments.scene or scenes:
         scenes[name](work, arguments.binary, arguments.big_mib if name in ("refused", "roomy") else arguments.small_mib)
     print("\nrewrite look: " + ("every expectation met" if not failures else f"{len(failures)} expectation(s) NOT met: " + "; ".join(failures)))
@@ -371,7 +470,7 @@ def main():
     parser.add_argument("--binary", required=True)
     parser.add_argument("--big-mib", type=int, default=300)
     parser.add_argument("--small-mib", type=int, default=40)
-    parser.add_argument("--scene", action="append", choices=["refused", "roomy", "killed", "failed", "short"])
+    parser.add_argument("--scene", action="append", choices=["needs-upgrade", "refused", "roomy", "killed", "failed", "short"])
     parser.add_argument("--small-fs", help="a directory that is already a tmpfs (CI mounts one with sudo); without it each scene mounts its own in a user namespace")
     parser.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     arguments = parser.parse_args()

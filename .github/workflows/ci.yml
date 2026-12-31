@@ -127,10 +127,12 @@ jobs:
           python3 -I tools/schema-corpus/version2.py --self-test
           python3 -I tools/pages-look/pages_look.py "$RUNNER_TEMP/pages-look" "$RUNNER_TEMP/pages-look-out" --binary target/debug/planeter --chromium google-chrome
 
-      # IS-111 (0.12.1): what the first start of 0.12 does to the database file, on the real server, in a small filesystem: a short disk is refused
-      # with one sentence and nothing changed; with room, two lines (begin, end) and no old sign-in value left in the file, its log or the server's
-      # log; a kill or a failure inside the rewrite is finished by the next start. `tools/rewrite-look` (the DEBUG binary: the fault points are in
-      # debug builds only). The tmpfs is this disposable runner's (a user namespace is blocked here by AppArmor); it is unmounted whatever happens.
+      # IS-111 (0.12.1, adapted for 0.17.0): what happens to the database file of 0.11.0 on the way to this version, on the real programs, in a small
+      # filesystem: the open of the server refuses the old file with one sentence (it needs `planeter operator database upgrade --yes`); the act
+      # brings it up and leaves the marker of the rewrite; **the server's first start then rewrites the file**: a short disk is refused with one
+      # sentence and nothing changed, with room two lines (begin, end) and no old sign-in value left in the file, its log or the server's log; a kill
+      # or a failure inside the rewrite is finished by the next start. `tools/rewrite-look` (the DEBUG binary: the fault points are in debug builds
+      # only). The tmpfs is this disposable runner's (a user namespace is blocked here by AppArmor); it is unmounted whatever happens.
       - name: Rewrite look (the first start's rewrite of the database file, in a small tmpfs)
         run: |
           set -euo pipefail
