@@ -1074,7 +1074,7 @@ fn kill_and_recover(fx: &Fixture, tag: &str, fsize: u64, inside_record: bool) ->
         for lang in ["en", "ja"] {
             // After the resend prikk names the same bytes `PRIKK-DOCTOR-OBJECT-INTERRUPTED-APPEND` (a warning, "no repair is required"): the second
             // code of a remnant. The plan has no blocker, in either language (read until it has none, for at most 10 s: IS-156).
-            let (plan, parsed) = clean_plan_in(server.port, lang, &tag);
+            let (plan, parsed) = clean_plan_in(server.port, lang, tag);
             assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
             let (status, page) = http(
                 server.port,
@@ -1367,7 +1367,7 @@ fn a_second_stop_after_a_stop_inside_a_record_and_its_resend_converges_unattende
     assert!(v.contains("\"ok\": true"), "[{tag}] {v}");
     for lang in ["en", "ja"] {
         // no blocker in either language (read until it has none, for at most 10 s: IS-156)
-        let (plan, parsed) = clean_plan_in(server.port, lang, &tag);
+        let (plan, parsed) = clean_plan_in(server.port, lang, tag);
         assert_eq!(parsed["plan"]["flagged"], false, "[{tag}/{lang}] {plan}");
     }
     let mut server = server;
