@@ -241,7 +241,7 @@ fn every_program_refuses_a_file_at_version_1_the_preview_shows_migration_2_and_n
         out(&o)
     );
     assert!(
-        out(&o).contains("組織とリポジトリの所有者の名前"),
+        out(&o).contains("組織名とリポジトリの所有者名"),
         "{}",
         out(&o)
     );
