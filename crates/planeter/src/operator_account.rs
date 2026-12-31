@@ -880,10 +880,21 @@ fn list(ctx: &Ctx<'_>, check: bool) -> i32 {
             Ok(r) => r,
             Err(e) => return ctx.refuse(&e, "", ""),
         };
-        if groups.is_empty() {
+        // The keys that an organization's or an owner's handle shares with another principal's, across the four tables (RFC 016 Amendment 3): a second
+        // state, read and never written, with its own sentence (its groups are not always "different only by case": an account and an organization may
+        // spell a handle alike).
+        let key_groups = match ctx.service.key_collisions() {
+            Ok(g) => g,
+            Err(e) => return ctx.refuse(&e, "", ""),
+        };
+        if groups.is_empty() && key_groups.is_empty() {
             println!("{}", t.get(Key::OperatorAccountCheckNone));
-        } else {
-            println!("{}", t.get(Key::OperatorAccountCheckExplain));
+        }
+        let say_groups = |explain: Key, groups: &[(String, Vec<String>)]| {
+            if groups.is_empty() {
+                return;
+            }
+            println!("{}", t.get(explain));
             let total = groups.len();
             for (key, handles) in groups.iter().take(LIST_MAX) {
                 println!(
@@ -903,7 +914,9 @@ fn list(ctx: &Ctx<'_>, check: bool) -> i32 {
                         .text()
                 );
             }
-        }
+        };
+        say_groups(Key::OperatorAccountCheckExplain, &groups);
+        say_groups(Key::OperatorAccountCheckExplainKeys, &key_groups);
         if !reserved.is_empty() {
             let shown: Vec<&str> = reserved.iter().take(LIST_MAX).map(String::as_str).collect();
             println!(

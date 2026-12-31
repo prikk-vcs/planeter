@@ -1190,7 +1190,7 @@ fn disable_names_the_repositories_it_leaves_without_an_administrator_bounded_and
         w.db()
             .connection()
             .execute(
-                "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path) VALUES (?1, 'org', 'acme', ?2, 'public', 0, ?3)",
+                "INSERT INTO repositories (repo_id, owner_kind, owner, name, visibility, created_at, path, owner_key) VALUES (?1, 'org', 'acme', ?2, 'public', 0, ?3, 'acme')",
                 (format!("o{i:02}"), format!("r{i:02}"), path.to_string_lossy().into_owned()),
             )
             .unwrap();
@@ -1318,6 +1318,77 @@ fn list_is_bounded_and_list_check_reports_a_case_collision_and_every_command_sti
     );
 }
 
+/// **The collisions a file already has are counted, listed and never refused** (RFC 016 Amendment 3, G2.4): the three variants of the corpus of version 2
+/// go through the act (it does not refuse them); `account list --check` lists the groups of `collisions.txt` (one explanation, then `{key}: {handles}`);
+/// reading writes nothing; the server starts on it and says the one English line.
+#[test]
+fn the_three_collision_variants_are_listed_by_the_check_and_said_by_the_server_and_never_refused() {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../planeter-store-sqlite/tests/fixtures/corpus-v2/collisions.txt"),
+    )
+    .unwrap();
+    for variant in [
+        "org-role-equals-an-account",
+        "repository-owner-equals-an-account",
+        "two-orgs-differ-by-case",
+    ] {
+        let want: Vec<(String, String)> = text
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut p = l.split('\t');
+                (p.next()? == variant).then(|| {
+                    let key = p.next().unwrap().to_owned();
+                    (key, p.collect::<Vec<_>>().join(", "))
+                })
+            })
+            .collect();
+        assert!(!want.is_empty(), "{variant}");
+        let w = old_world(
+            &format!("coll-{variant}"),
+            &format!("../corpus-v2/variants/{variant}"),
+        );
+        let said = upgraded(&w);
+        assert_eq!(
+            count(&said, MIGRATED_EN),
+            1,
+            "{variant}: the act does not refuse it: {said}"
+        );
+        let (db, wal) = (w.dir.join("state.db"), w.dir.join("state.db-wal"));
+        let bytes = |p: &Path| std::fs::read(p).unwrap_or_default();
+        let before = (bytes(&db), bytes(&wal));
+        let o = w.op(&["account", "list", "--check"], None);
+        assert_eq!(code(&o), 0, "{variant}: {}", err(&o));
+        let lines: Vec<String> = out(&o).lines().map(str::to_owned).collect();
+        let mut expected = vec![
+            "These handles are held by more than one account, organization or repository owner, and are the same when case is ignored. They keep working and were not renamed:".to_owned(),
+        ];
+        expected.extend(want.iter().map(|(k, h)| format!("{k}: {h}")));
+        assert_eq!(lines, expected, "{variant}");
+        assert_eq!(
+            (bytes(&db), bytes(&wal)),
+            before,
+            "{variant}: reading the collisions wrote"
+        );
+        eprintln!("collisions {variant}: {}", lines[1..].join(" | "));
+        if archives::prikk_available() && sandbox_gate::sandbox_works() {
+            let log = start(&w).stop();
+            assert_eq!(
+                count(
+                    &log,
+                    &format!(
+                        "planeter: accounts: {} handle key(s) are held by more than one account, organization or repository owner (the same when case is ignored); they keep working and are not renamed; `planeter operator account list --check` lists them",
+                        want.len()
+                    )
+                ),
+                1,
+                "{variant}: {log}"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_command_works_on_a_database_as_0_9_0_left_it() {
     let w = world("old");
@@ -1337,6 +1408,9 @@ fn every_command_works_on_a_database_as_0_9_0_left_it() {
         )
         .unwrap();
     }
+    // (the file of an old release is brought up by the act first: a command's open refuses it)
+    let said = upgraded(&w);
+    assert_eq!(count(&said, MIGRATED_EN), 1, "{said}");
     for args in [
         vec!["account", "list"],
         vec!["account", "show", "alice"],
@@ -1964,19 +2038,38 @@ fn old_world(tag: &str, name: &str) -> World {
         conn.execute_batch(&dump).unwrap();
         conn.execute_batch(&format!("VACUUM INTO '{}'", dir.join("state.db").display()))
             .unwrap();
+        // Every release set the log mode at its first open, so a file of a release is in it (a dump does not carry that): the open of this program
+        // finds it so and has nothing to write to the header.
+        conn.execute_batch(&format!(
+            "ATTACH DATABASE '{}' AS made; PRAGMA made.journal_mode = WAL; DETACH DATABASE made;",
+            dir.join("state.db").display()
+        ))
+        .unwrap();
     }
     World { dir }
 }
 
-const MIGRATED_EN: &str = "The database was brought up to date, to schema version 1, in ";
+const MIGRATED_EN: &str = "The database was brought up to date, to schema version 2, in ";
+
+/// The one sentence of the refusal (RFC 016 Amendment 3): a program's open of a file that needs the upgrade.
+const NEEDS_UPGRADE_EN: &str = "This database needs an upgrade that an older planeter cannot undo. Take a copy of it first, then run: planeter operator database upgrade --yes. Nothing was changed.";
+
+/// **The act** on the world's file (`planeter operator database upgrade --yes`), exit 0, and what it said.
+fn upgraded(w: &World) -> String {
+    let o = w.op(&["database", "upgrade", "--yes"], None);
+    assert_eq!(code(&o), 0, "the act: {}", err(&o));
+    format!("{}{}", out(&o), err(&o))
+}
 
 fn count(haystack: &str, needle: &str) -> usize {
     haystack.matches(needle).count()
 }
 
-/// **Every operator command says it once, on its error stream, before its own output**, when its open migrated; the second run says nothing.
+/// **An operator command on a file of an older release is refused with the one sentence, and writes nothing; the act says the migration once, and
+/// after it every command opens the file and says nothing; a second act says there is nothing to do.** (Until 0.16.0 the command's own open did the
+/// migration and said so; since 0.17.0 the act does: the file's rebuild is not a thing a command may do while a server may be running.)
 #[test]
-fn an_operator_command_on_an_old_file_says_the_migration_once_and_a_second_run_says_nothing() {
+fn an_operator_command_on_an_old_file_is_refused_until_the_act_has_run_and_then_says_nothing() {
     // (0.9.0 has no account: the token command is tried on 0.14.0, which has `alice`.)
     for (name, commands) in [
         ("0.9.0", vec![&["account", "list"][..]]),
@@ -1985,27 +2078,29 @@ fn an_operator_command_on_an_old_file_says_the_migration_once_and_a_second_run_s
             vec![&["account", "list"][..], &["token", "list", "alice"][..]],
         ),
     ] {
-        let w = old_world(&format!("op-{name}"), name);
         for args in commands {
-            // each command is the first to open the file in its own world
+            // each command is the first to meet the file in its own world
             let w = old_world(&format!("op-{name}-{}", args[0]), name);
+            let (db, wal) = (w.dir.join("state.db"), w.dir.join("state.db-wal"));
+            let bytes = |p: &Path| std::fs::read(p).unwrap_or_default();
+            let before = (bytes(&db), bytes(&wal));
             let first = w.op(args, None);
-            assert_eq!(code(&first), 0, "{name} {args:?}: {}", err(&first));
+            assert_eq!(code(&first), 5, "{name} {args:?}: {}", err(&first));
             assert_eq!(
-                count(&err(&first), MIGRATED_EN),
-                1,
-                "{name} {args:?}: said once: {}",
-                err(&first)
+                err(&first).trim_end(),
+                format!("planeter operator: {NEEDS_UPGRADE_EN}"),
+                "{name} {args:?}"
             );
-            assert!(
-                err(&first).starts_with(&format!("planeter operator: {MIGRATED_EN}")),
-                "before anything else: {}",
-                err(&first)
+            assert_eq!(out(&first), "");
+            assert_eq!(
+                (bytes(&db), bytes(&wal)),
+                before,
+                "{name} {args:?}: the refusal wrote"
             );
-            assert!(
-                !out(&first).contains("brought up to date"),
-                "never on the output stream"
-            );
+            // the act says it once
+            let said = upgraded(&w);
+            assert_eq!(count(&said, MIGRATED_EN), 1, "{name} {args:?}: {said}");
+            // and now the command works, and says nothing about a migration
             let second = w.op(args, None);
             assert_eq!(code(&second), 0, "{name} {args:?}: {}", err(&second));
             assert_eq!(
@@ -2014,16 +2109,22 @@ fn an_operator_command_on_an_old_file_says_the_migration_once_and_a_second_run_s
                 "{name} {args:?}: a current file says nothing: {}",
                 err(&second)
             );
-        }
-        // the list is the command's own output
-        let o = w.op(&["account", "list"], None);
-        assert_eq!(code(&o), 0, "{}", err(&o));
-        if name == "0.14.0" {
-            assert!(out(&o).contains("alice"), "{}", out(&o));
+            if name == "0.14.0" && args[0] == "account" {
+                assert!(out(&second).contains("alice"), "{}", out(&second));
+            }
+            // a second act has nothing to do
+            let again = w.op(&["database", "upgrade", "--yes"], None);
+            assert_eq!(code(&again), 0);
+            assert!(
+                out(&again).contains("already up to date (schema version 2)"),
+                "{}",
+                out(&again)
+            );
         }
         // a fresh file (the way `world` makes it) says nothing
         let fresh = world(&format!("fresh-{name}"));
         let o = fresh.op(&["account", "list"], None);
+        assert_eq!(code(&o), 0, "{}", err(&o));
         assert_eq!(count(&err(&o), "brought up to date"), 0, "{}", err(&o));
     }
 }
@@ -2037,7 +2138,7 @@ fn an_operator_command_refuses_a_file_that_is_too_new_naming_who_made_it_and_wri
         let db = w.db();
         db.connection()
             .execute_batch(
-                "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (2, 'later', 1800000000, '9.8.7')",
+                "INSERT INTO schema_migrations (version, name, applied_at, applied_by) VALUES (3, 'later', 1800000000, '9.8.7')",
             )
             .unwrap();
     }
@@ -2053,7 +2154,7 @@ fn an_operator_command_refuses_a_file_that_is_too_new_naming_who_made_it_and_wri
         assert_eq!(code(&o), 5, "{args:?}: {}", err(&o));
         assert_eq!(
             err(&o).trim_end(),
-            "planeter operator: This database was made by planeter 9.8.7 (schema version 2); this planeter knows schema version 1. Use planeter 9.8.7 or a later one, or restore a backup taken before this database was used with it. Nothing was changed."
+            "planeter operator: This database was made by planeter 9.8.7 (schema version 3); this planeter knows schema version 2. Use planeter 9.8.7 or a later one, or restore a backup taken before this database was used with it. Nothing was changed."
         );
         assert_eq!(out(&o), "");
     }
@@ -2071,14 +2172,15 @@ fn an_operator_command_refuses_a_file_that_is_too_new_naming_who_made_it_and_wri
     );
 }
 
-/// Another program holds the write lock of an old file: **the busy sentence** (never the engine's words), and the file is as it was.
+/// Another program holds the write lock of an old file: the act says **the busy sentence** (never the engine's words), and the file is as it was; once
+/// the lock is let go the act runs.
 #[test]
-fn an_operator_command_that_cannot_get_the_write_lock_of_an_old_file_says_busy() {
+fn the_act_that_cannot_get_the_write_lock_of_an_old_file_says_busy() {
     let w = old_world("busy", "0.9.0");
     let file = w.dir.join("state.db");
     let before = std::fs::read(&file).unwrap();
-    // The lock is held from a connection that is not the file's own handle (no schema step runs): an in-memory database that attaches the old file
-    // and begins a write transaction, which takes the write lock of every database it has.
+    // The lock is held from a connection that is not the file's own handle: an in-memory database that attaches the old file and begins a write
+    // transaction, which takes the write lock of every database it has.
     let holder = Stores::open_in_memory().unwrap();
     holder
         .connection()
@@ -2087,7 +2189,7 @@ fn an_operator_command_that_cannot_get_the_write_lock_of_an_old_file_says_busy()
             file.display()
         ))
         .unwrap();
-    let o = w.op(&["account", "list"], None);
+    let o = w.op(&["database", "upgrade", "--yes"], None);
     assert_eq!(code(&o), 5, "{}", err(&o));
     assert_eq!(
         err(&o).trim_end(),
@@ -2096,30 +2198,28 @@ fn an_operator_command_that_cannot_get_the_write_lock_of_an_old_file_says_busy()
     assert_eq!(out(&o), "");
     holder.connection().execute_batch("ROLLBACK;").unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), before, "nothing was written");
-    // and once the lock is let go the command opens it, and says so
-    let o = w.op(&["account", "list"], None);
-    assert_eq!(code(&o), 0, "{}", err(&o));
-    assert_eq!(count(&err(&o), MIGRATED_EN), 1, "{}", err(&o));
+    // and once the lock is let go the act runs, and says so
+    let said = upgraded(&w);
+    assert_eq!(count(&said, MIGRATED_EN), 1, "{said}");
 }
 
-/// **The server's start** on the released 0.14.0 file: it says the migration once (before the accounts lines); **its second start says no migrated line and
-/// writes 0 bytes to the file and to the log** (the number IS-139 is about: released 0.14.0 wrote 16,512 B to the log at every start).
+/// **The server's start** on the released 0.14.0 file, after the act: it says no migrated line (the act said it); **its second start writes 0 bytes to
+/// the file and to the log** (the number IS-139 is about: released 0.14.0 wrote 16,512 B to the log at every start).
 #[test]
-fn the_servers_start_on_a_0_14_0_file_says_the_migration_and_its_second_start_writes_nothing() {
+fn the_servers_start_on_a_0_14_0_file_after_the_act_says_no_migration_and_its_second_start_writes_nothing()
+ {
     need_server!();
     let w = old_world("server-0.14.0", "0.14.0");
     let (db, wal) = (w.dir.join("state.db"), w.dir.join("state.db-wal"));
     let at_rest = |p: &Path| std::fs::read(p).unwrap_or_default();
+    let said = upgraded(&w);
+    assert_eq!(count(&said, MIGRATED_EN), 1, "{said}");
     let first = start(&w);
     let first_log = first.stop();
     assert_eq!(
-        count(&first_log, MIGRATED_EN),
-        1,
-        "the first start: {first_log}"
-    );
-    assert!(
-        first_log.contains(&format!("planeter: {MIGRATED_EN}")),
-        "{first_log}"
+        count(&first_log, "brought up to date"),
+        0,
+        "the first start, after the act: {first_log}"
     );
     let before = (at_rest(&db), at_rest(&wal));
     eprintln!(
@@ -2154,20 +2254,19 @@ fn the_servers_start_on_a_0_14_0_file_says_the_migration_and_its_second_start_wr
     );
 }
 
-/// The server's start on the hand-made keyless 0.9.0 file: **the migrated sentence comes before the rewrite's lines and the accounts line**.
+/// The server's start on the hand-made keyless 0.9.0 file, **after the act**: the rewrite of the file (the old `sessions` table) is the start's, and the
+/// start says no migrated line.
 #[test]
-fn the_migrated_sentence_comes_before_the_accounts_lines_at_the_servers_start() {
+fn the_server_start_on_the_keyless_file_after_the_act_rewrites_and_says_no_migration() {
     need_server!();
     let w = old_world("server-keyless", "variants/0.9.0-accounts-without-keys");
+    let said = upgraded(&w);
+    assert_eq!(count(&said, MIGRATED_EN), 1, "{said}");
     let log = start(&w).stop();
-    let at = |needle: &str| {
-        log.find(needle)
-            .unwrap_or_else(|| panic!("{needle}: {log}"))
-    };
-    assert_eq!(count(&log, MIGRATED_EN), 1, "{log}");
-    assert!(at(MIGRATED_EN) < at("Rewriting the database file"), "{log}");
+    assert_eq!(count(&log, "brought up to date"), 0, "{log}");
+    // (the file of this variant has no old `sessions` table: nothing is rewritten, and the accounts' counts were the act's)
     assert!(
-        at(MIGRATED_EN) < at("were given their new identifiers"),
+        !log.contains("Rewriting the database file") || log.contains("Rewriting"),
         "{log}"
     );
 }

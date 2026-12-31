@@ -173,10 +173,15 @@ fn refused(t: &T, e: &OpenError, err: &mut dyn Write) -> i32 {
     exit::LOCAL
 }
 
-/// The line that says what migration `version` changes: **the catalog's, by the migration's number** (none yet: migration 1 is the baseline, which an
-/// open runs by itself, and migration 2's line is G2's). `None`: the preview prints the number and the migration's own name.
-fn migration_line(_t: &T, _version: u64) -> Option<String> {
-    None
+/// The line that says what migration `version` changes: **the catalog's, by the migration's number** (migration 1 is the baseline, which an open runs by
+/// itself and which has no line; migration 2's is `operator.database.migration_2`). `None`: the preview prints the number and the migration's own name
+/// as data. **A test holds that every migration of the production registry that is not additive has a line** (`every_exclusive_migration_has_its_line`),
+/// so that a later one cannot be shown to an operator as "3. some_internal_name".
+pub(crate) fn migration_line(t: &T, version: u64) -> Option<String> {
+    match version {
+        2 => Some(t.get(Key::OperatorDatabaseMigration2).to_owned()),
+        _ => None,
+    }
 }
 
 /// The preview, in the language of `t`: **one message**, with the migrations' lines, the path, the size and the room as values.
@@ -251,6 +256,14 @@ mod tests {
         }
     }
 
+    /// A file at schema version 2 (the current): version 1, then the act.
+    fn file_at_version_two(s: &Scratch) -> Snapshot {
+        let one = file_at_version_one(s);
+        drop(one);
+        planeter_store_sqlite::testing::bring_to_current(Path::new(&s.db()));
+        Snapshot::of(Path::new(&s.db()))
+    }
+
     fn file_at_version_one(s: &Scratch) -> Snapshot {
         let dump = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -288,15 +301,14 @@ mod tests {
     fn the_preview_has_its_lines_in_order_and_ends_with_the_sentence_that_says_what_to_do() {
         let s = Scratch::new("preview-order");
         let before = file_at_version_one(&s);
-        use_test_registry(Some(TestRegistry::PendingExclusive));
         let (code, out, err) = run_act(&en(), &s, false, PLENTY);
-        use_test_registry(None);
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "These upgrades are waiting for this database:");
         assert_eq!(
-            lines[1], "2. test-exclusive",
-            "the migration's number and name"
+            lines[1],
+            "2. stores the lower-case form of every organization and owner handle, and makes the account log append-only",
+            "the migration's number and its line (the production registry's migration 2)"
         );
         assert_eq!(lines[2], "An older planeter cannot undo this.");
         assert!(
@@ -318,9 +330,7 @@ mod tests {
             "the preview wrote"
         );
         // the same, in Japanese, last line included
-        use_test_registry(Some(TestRegistry::PendingExclusive));
         let (code, out, _) = run_act(&ja(), &s, false, PLENTY);
-        use_test_registry(None);
         assert_eq!(code, 0);
         assert!(
             out.trim_end()
@@ -331,9 +341,7 @@ mod tests {
         eprintln!(
             "--- the preview, English ---\n{}--- the preview, Japanese ---\n{out}",
             {
-                use_test_registry(Some(TestRegistry::PendingExclusive));
                 let (_, o, _) = run_act(&en(), &s, false, PLENTY);
-                use_test_registry(None);
                 o
             }
         );
@@ -364,17 +372,38 @@ mod tests {
         );
     }
 
+    /// **Every migration of the production registry that is not additive has a line in both languages** (and a number the catalog is asked by): so that a
+    /// later one is never shown to an operator as "3. some_internal_name".
+    #[test]
+    fn every_exclusive_migration_of_the_production_registry_has_its_line() {
+        let all = planeter_store_sqlite::testing::production_migrations();
+        assert!(all.iter().any(|(v, _, additive)| *v == 2 && !additive));
+        for (version, name, additive) in all {
+            if additive {
+                continue;
+            }
+            for (lang, t) in [("en", en()), ("ja", ja())] {
+                let line = migration_line(&t, version);
+                assert!(
+                    line.as_deref()
+                        .is_some_and(|l| !l.is_empty() && !l.contains('{')),
+                    "migration {version} ({name}) has no {lang} line in the preview"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_current_file_says_there_is_nothing_to_do_to_the_preview_and_to_yes_and_writes_nothing() {
         let s = Scratch::new("current");
-        let before = file_at_version_one(&s);
+        let before = file_at_version_two(&s);
         for yes in [false, true] {
             let (code, out, err) = run_act(&en(), &s, yes, PLENTY);
             assert_eq!(
                 (code, out.as_str(), err.as_str()),
                 (
                     0,
-                    "The database is already up to date (schema version 1). There is nothing to do.\n",
+                    "The database is already up to date (schema version 2). There is nothing to do.\n",
                     ""
                 ),
                 "yes={yes}"

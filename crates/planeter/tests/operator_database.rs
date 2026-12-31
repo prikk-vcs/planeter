@@ -1,6 +1,7 @@
 //! RFC 016 Amendment 3, package G1: **`planeter operator database upgrade [--yes]`**, the built binary, on the **test-only exclusive migration** (a debug
-//! build with the `test-support` feature reads `PLANETER_TEST_REGISTRY=pending-exclusive`; the production registry still holds migration 1 only, so no
-//! release build can meet one). The refusals of every program (the server's start, `account`, `token`, `key add`), the preview that changes nothing and
+//! build with the `test-support` feature reads `PLANETER_TEST_REGISTRY=pending-exclusive`; since G2 the production registry holds migration 2 as well,
+//! and the files here are made at version 1 by a program that knows version 1 only: `baseline-only`). The proofs of migration 2 on the shipped registry
+//! are `operator_database_v2.rs`. The refusals of every program (the server's start, `account`, `token`, `key add`), the preview that changes nothing and
 //! ends with what to do, `--yes`, a second `--yes`, the running server, two commands at once, and **a `SIGKILL` at each of the four statements of the
 //! rebuild**. "Nothing was changed" is the bytes of the file and of its log, before and after.
 
@@ -24,6 +25,7 @@ use reaped::Reaped;
 const BIN: &str = env!("CARGO_BIN_EXE_planeter");
 const REFUSAL_EN: &str = "This database needs an upgrade that an older planeter cannot undo. Take a copy of it first, then run: planeter operator database upgrade --yes. Nothing was changed.";
 const LAST_LINE_EN: &str = "Nothing was changed. Take a copy of the database first, then run: planeter operator database upgrade --yes.";
+const LINE_2_EN: &str = "2. stores the lower-case form of every organization and owner handle, and makes the account log append-only";
 const RUNNING_EN: &str = "The server is running. Stop it, run this command again, then start it.";
 
 macro_rules! need_server {
@@ -39,13 +41,25 @@ struct World {
     dir: PathBuf,
 }
 
-/// A database as the server makes it (version 1), with two teams in it (so that the rebuild has rows to carry), closed and checkpointed.
+/// A database at **version 1** (a fresh 0.15.0's, brought up by a program that knows version 1 only), with two teams in it (so that the rebuild has rows
+/// to carry), closed and checkpointed.
 fn world(name: &str) -> World {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("opdb-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("root")).unwrap();
+    let dump = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../planeter-store-sqlite/tests/fixtures/corpus-v2/fresh-0.15.0.sql"),
+    )
+    .unwrap();
+    planeter_store_sqlite::testing::version_one_file(&dump, &dir);
     {
-        let stores = Stores::open(dir.join("state.db")).unwrap();
+        // (opened by the program that knows version 1 only, as the file was made)
+        planeter_store_sqlite::testing::use_test_registry(Some(
+            planeter_store_sqlite::testing::TestRegistry::BaselineOnly,
+        ));
+        let stores = Stores::open_core(dir.join("state.db")).unwrap();
+        planeter_store_sqlite::testing::use_test_registry(None);
         let conn = stores.connection();
         conn.execute_batch("INSERT INTO teams (team, org) VALUES ('t1', 'Acme'), ('t2', 'Beta');")
             .unwrap();
@@ -197,10 +211,11 @@ fn without_a_database_it_says_so_and_makes_none() {
 
 // ------------------------------------------------------------------------------------------------------------------------ a current file
 
-/// In production, today, the file is always current: both forms say so, exit 0, and **not a byte** of the file or of its log is written.
+/// On a current file (version 2) both forms say so, exit 0, and **not a byte** of the file or of its log is written.
 #[test]
 fn on_a_current_file_both_forms_say_there_is_nothing_to_do_and_write_nothing() {
     let w = world("current");
+    planeter_store_sqlite::testing::bring_to_current(&w.db());
     let before = w.snapshot();
     for args in [
         &["database", "upgrade"][..],
@@ -210,7 +225,7 @@ fn on_a_current_file_both_forms_say_there_is_nothing_to_do_and_write_nothing() {
         assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
         assert_eq!(
             out(&o),
-            "The database is already up to date (schema version 1). There is nothing to do.\n"
+            "The database is already up to date (schema version 2). There is nothing to do.\n"
         );
         assert_eq!(err(&o), "");
         assert_eq!(w.snapshot(), before, "{args:?} wrote");
@@ -231,7 +246,8 @@ fn the_preview_prints_what_is_waiting_ends_with_what_to_do_and_changes_nothing()
     let text = out(&o);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "These upgrades are waiting for this database:");
-    assert_eq!(lines[1], "2. test-exclusive");
+    // (the line is the catalog's, by the migration's number: the test migration is number 2, so it is shown under migration 2's line)
+    assert_eq!(lines[1], LINE_2_EN);
     assert_eq!(lines[2], "An older planeter cannot undo this.");
     assert!(
         lines[3].contains(&w.db().display().to_string()) && lines[3].contains("of free room in"),
@@ -378,8 +394,9 @@ fn yes_runs_the_migration_a_second_yes_does_nothing_and_a_program_that_does_not_
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert_eq!(err(&o), "", "an open of a current file says nothing");
     assert_eq!(w.snapshot(), after, "the open wrote (M-7)");
-    // a program that does not know version 2 (the production registry) refuses the file, naming the program that made it: the way back is the copy
-    let o = w.op_with(None, &[], &["account", "list"]);
+    // a program that does not know version 2 (the registry of the baseline alone: what 0.15.0 and 0.16.0 knew) refuses the file, naming the program that
+    // made it: the way back is the copy
+    let o = w.op_with(Some("baseline-only"), &[], &["account", "list"]);
     assert_eq!(code(&o), 5);
     assert!(
         err(&o).contains(&format!(
@@ -537,11 +554,7 @@ fn a_kill_at_every_statement_leaves_the_file_as_it_was_and_a_second_yes_complete
         // the preview still lists it (the stale lock of the dead process is replaced)
         let o = w.op(&["database", "upgrade"]);
         assert_eq!(code(&o), 0, "{point}: {}", err(&o));
-        assert!(
-            out(&o).contains("2. test-exclusive"),
-            "{point}: {}",
-            out(&o)
-        );
+        assert!(out(&o).contains(LINE_2_EN), "{point}: {}", out(&o));
         assert_eq!(w.snapshot(), before, "{point}: the preview wrote");
         // a second run completes it
         let o = w.op(&["database", "upgrade", "--yes"]);

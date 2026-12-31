@@ -2282,6 +2282,10 @@ pub const CATALOG: &[Entry] = &[
         "These upgrades are waiting for this database:\n{migrations}\nAn older planeter cannot undo this.\nThe database {path} is {size}; the upgrade needs {needed} of free room in {place}; {found} is free.\nNothing was changed. Take a copy of the database first, then run: planeter operator database upgrade --yes.",
     ),
     msg(
+        "operator.database.migration_2",
+        "stores the lower-case form of every organization and owner handle, and makes the account log append-only",
+    ),
+    msg(
         "operator.database.nothing_to_do",
         "The database is already up to date (schema version {version}). There is nothing to do.",
     ),
@@ -2621,6 +2625,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "operator.account.check.explain",
         "These handles differ only by case. They keep working and were not renamed:",
+    ),
+    msg(
+        "operator.account.check.explain_keys",
+        "These handles are held by more than one account, organization or repository owner, and are the same when case is ignored. They keep working and were not renamed:",
     ),
     msg("operator.account.check.group", "{key}: {handles}"),
     msg(

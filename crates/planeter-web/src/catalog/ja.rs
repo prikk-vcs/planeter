@@ -2294,11 +2294,15 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "operator.database.preview",
-        "このデータベースには、待っているアップグレードがあります:\n{migrations}\n古い planeter では、これを元に戻せません。\nデータベース {path} は {size} で、アップグレードには {place} に {needed} の空きが必要です。空きは {found} です。\n何も変えていません。先にデータベースのコピーを取ってから、次を実行してください: planeter operator database upgrade --yes。",
+        "このデータベースには、待っているアップグレードがあります:\n{migrations}\n古い planeter では、これを元に戻せません。\nデータベース {path} は {size} で、アップグレードには {place} に {needed} の空き容量が必要です。空き容量は {found} です。\n何も変えていません。先にデータベースのコピーを取ってから、次を実行してください: planeter operator database upgrade --yes。",
+    ),
+    msg(
+        "operator.database.migration_2",
+        "組織とリポジトリの所有者の名前を小文字にした形を保存し、アカウントの記録を追記のみにします",
     ),
     msg(
         "operator.database.nothing_to_do",
-        "データベースはすでに最新です（スキーマバージョン {version}）。することはありません。",
+        "データベースはすでに最新の状態です（スキーマのバージョン {version}）。何もする必要はありません。",
     ),
     msg(
         "operator.token.help.usage",
@@ -2645,6 +2649,10 @@ pub const CATALOG: &[Entry] = &[
     msg(
         "operator.account.check.explain",
         "次のユーザー名は、大文字と小文字だけが違います。これまでどおり使え、名前は変えていません:",
+    ),
+    msg(
+        "operator.account.check.explain_keys",
+        "次の名前は、複数のアカウント、組織、リポジトリの所有者に使われていて、大文字と小文字を区別しないと同じになります。これまでどおり使え、名前は変えていません:",
     ),
     msg("operator.account.check.group", "{key}: {handles}"),
     msg(

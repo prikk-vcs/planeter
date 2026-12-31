@@ -934,6 +934,16 @@ async fn main() {
             migration.colliding_accounts
         );
     }
+    // RFC 016 Amendment 3 (decision 4): handles that another account, an organization or a repository owner holds under the same key are **counted, said
+    // and never refused or renamed**: a state, read and never written (it needs no catalog entry: the operator's line and `account list --check`).
+    match stores.account_ops.key_collisions() {
+        Ok(groups) if !groups.is_empty() => eprintln!(
+            "planeter: accounts: {} handle key(s) are held by more than one account, organization or repository owner (the same when case is ignored); they keep working and are not renamed; `planeter operator account list --check` lists them",
+            groups.len()
+        ),
+        Ok(_) => {}
+        Err(e) => eprintln!("planeter: accounts: the handle keys could not be checked ({e:?})"),
+    }
     // The account service of the same database: the person's own pages (`/account`) read and write their account through it, as the operator's
     // commands do (RFC 014 Amendment 2, D).
     let account_service = AccountService::new(
