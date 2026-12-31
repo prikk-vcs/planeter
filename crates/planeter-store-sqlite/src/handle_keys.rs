@@ -155,7 +155,9 @@ pub(crate) fn sql_text() -> String {
 
 /// **Every point at which the tests stop the migration** (a thread's failure under `test-support`, or `PLANETER_FAILPOINT=<point>=<file>` in a debug
 /// build: the process writes the file and stops for good, so that it can be killed exactly there): one after each statement of each rebuild, one
-/// after each trigger, and one at the end (everything done, nothing committed). **Eighteen.**
+/// after each trigger, and one at the end (everything done, nothing committed). **Eighteen.** Its readers are the tests' (`testing::MIGRATION_2_POINTS`),
+/// so a build without `test-support` does not have it.
+#[cfg(feature = "test-support")]
 pub const POINTS: [&str; 18] = [
     "m2_org_roles_after_create",
     "m2_org_roles_after_copy",
