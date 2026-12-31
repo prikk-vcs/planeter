@@ -19,6 +19,14 @@
 #            and refuses nothing): fmt, floor-check, pin-check, clippy,
 #            and `cargo test -p …` for the crates the diff touches (the whole workspace when `Cargo.toml`, `Cargo.lock`, `tools/`, `.github/`
 #            or the `Dockerfile` changed; **except `tools/i18n-sheet/`, which is its own package, `planeter-i18n-sheet`, and nothing wider**: IS-82). The crates' dependents are not run here: CI runs the whole workspace on the pushed commit.
+#            **IS-155: the readers.** A test that reads a path outside its own crate belongs to the tier of every crate it reads: `planeter-prikk`'s scans read the
+#            sources of every crate, `planeter-web` reads the binary's, `planeter-client` the web crate's, the tools' tests read the documents. The set is
+#            **derived from the test sources each time** (`derive_readers`: path literals that name another crate, a `read_dir` walk of `CARGO_MANIFEST_DIR/..`,
+#            `join("../..")` and its siblings; never a list by hand), is **printed before the steps** (reader, what it reads, and why one was added), adds
+#            `-p <reader>` when a crate it reads (or a `crates/*/src` file, or a document or root file) is in the diff, and is a **failure when empty** (the
+#            derivation is then broken). **The rewrite look** (`tools/rewrite-look/gate.sh`, A3.0) is a step when a diff touches the migrations, the act's
+#            command, the look, or any source that names what it drives; it is skipped, **with its reason printed**, where `unshare` or user namespaces are
+#            not available (CI runs it on every push).
 #   review   the architect, or a team member, on someone else's commit: **reads CI for that exact commit first** (`gh`) and refuses to go on
 #            unless it is complete and green (`--no-ci` says so loudly), then runs what CI cannot: **planeter-prikk's sandbox tests on
 #            this machine's own system**, once (`--runs N` for more), cargo-deny and cargo-audit on a **freshly fetched** advisory database (the tools pinned as the workflows
@@ -279,6 +287,44 @@ fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 public_items_changed() { git diff -U0 "${base:-$sha^}" "$sha" -- '*.rs' 2> /dev/null | grep -Eq '^[+-][[:space:]]*(pub[[:space:](]|//[/!])'; }
 
+# ---- IS-155 (A3.1): the readers. A test that reads a path OUTSIDE ITS OWN CRATE belongs to the tier of every crate it reads. The set is DERIVED from the
+# test sources each time (never listed by hand); one line per fact, `READER<TAB>KIND<TAB>READS`, where READER is the package of the test:
+#   crate  a path literal that names another crate: "../<crate>/..", "../../<crate>/.." (include_str!, #[path]), "crates/<crate>/.."   -> READS is that package
+#   src    CARGO_MANIFEST_DIR joined with ".." and bound to a name that a read_dir( walks (the scans of every crate's sources), or a literal "crates" beside
+#          a read_dir(  -> every crates/*/src
+#   root   CARGO_MANIFEST_DIR with join("../.."), a "/../../" literal or parent().and_then(Path::parent): the repository root (docs/, rfcs/, root files)
+# A `..` that is not rooted at CARGO_MANIFEST_DIR (a scratch directory's `d.join("..")`) is none of them.
+pkg_name() { sed -n 's/^name *= *"\(.*\)"/\1/p' "$1/Cargo.toml" 2> /dev/null | head -1; }
+derive_readers() {
+  for f in $(find crates/*/tests tools/*/tests -type f -name '*.rs' 2> /dev/null | sort); do
+    dir=${f%%/tests/*}
+    me=$(pkg_name "$dir")
+    [ -n "$me" ] || continue
+    grep -o '"[^"]*"' "$f" | tr -d '"' | grep -E '^(\.\./|crates/)' | sed -e 's#^\(\.\./\)*##' -e 's#^crates/##' -e 's#/.*##' | sort -u |
+      while read -r c; do
+        case "$c" in "" | . | .. | *[!A-Za-z0-9_-]*) continue ;; esac
+        if [ -f "crates/$c/Cargo.toml" ] && [ "crates/$c" != "$dir" ]; then printf '%s\tcrate\t%s\n' "$me" "$(pkg_name "crates/$c")"; fi
+      done
+    stmts=$(tr '\n' ' ' < "$f" | tr ';' '\n')
+    printf '%s\n' "$stmts" | grep 'CARGO_MANIFEST_DIR' | grep 'join("\.\.")' | sed -n 's/.*let \(mut \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\) *=.*/\2/p' |
+      while read -r name; do
+        if grep -Eq "read_dir\(&?$name([^A-Za-z0-9_]|\$)" "$f"; then printf '%s\tsrc\tevery crate\n' "$me"; fi
+      done
+    if grep -q '"crates"' "$f" && grep -q 'read_dir(' "$f"; then printf '%s\tsrc\tevery crate\n' "$me"; fi
+    if printf '%s\n' "$stmts" | grep 'CARGO_MANIFEST_DIR' | grep -Eq 'join\("\.\./\.\."\)|/\.\./\.\./|parent\(\)[^;]*(Path::parent|\.parent\(\))'; then
+      printf '%s\troot\tthe repository root\n' "$me"
+    fi
+  done | sort -u
+}
+# What the rewrite look (tools/rewrite-look, A3.0) is about: the sources it drives (named in the look's own README) and, derived, any crates/*/src file
+# that names what it drives (the marker, its fault points, the act).
+rewrite_look_files() {
+  { printf '%s\n' crates/planeter-store-sqlite/src/migrate.rs crates/planeter-store-sqlite/src/baseline.rs crates/planeter-store-sqlite/src/sqlite.rs \
+      crates/planeter-store-sqlite/src/upgrade.rs crates/planeter-store-sqlite/src/handle_keys.rs crates/planeter/src/operator_database.rs
+    grep -rlE 'pending_rewrite|rewrite_begin|rewrite_vacuum_error|bring_up_exclusive' crates/*/src 2> /dev/null
+  } | sort -u
+}
+
 PLAN=$(mktemp "${TMPDIR:-/tmp}/gates-plan.XXXXXX") || exit 2
 plan() { printf '%s\t%s\n' "$1" "$2" >> "$PLAN"; }
 tests_with="cargo test --workspace --locked --no-fail-fast"
@@ -310,6 +356,41 @@ case "$tier" in
       esac
     done
     [ "$reads_catalogs" = 1 ] && case " $pkgs " in *" -p planeter-i18n-sheet "*) ;; *) pkgs="$pkgs -p planeter-i18n-sheet" ;; esac
+    # IS-155: the readers. Derived from the test sources (see derive_readers); an empty set means the derivation is broken, and is a failure.
+    READERS=$(derive_readers)
+    [ -n "$READERS" ] || die "the derived set of test readers is empty: the derivation is broken (it finds nothing that reads outside its own crate); nothing was run"
+    readers_say="readers (a test that reads outside its own crate runs with what it reads), derived from crates/*/tests and tools/*/tests:"
+    direct="$pkgs"
+    src_changed=0 root_changed=0 looks=0
+    lookfiles=$(rewrite_look_files)
+    for f in $files; do
+      case "$f" in crates/*/src/*) src_changed=1 ;; esac
+      case "$f" in docs/* | rfcs/*) root_changed=1 ;; */*) ;; *) root_changed=1 ;; esac
+      case "$f" in tools/rewrite-look/*) looks=1 ;; esac
+      case "
+$lookfiles
+" in *"
+$f
+"*) looks=1 ;; esac
+    done
+    for who in $(printf '%s\n' "$READERS" | cut -f1 | sort -u); do
+      reads=$(printf '%s\n' "$READERS" | awk -F'\t' -v w="$who" '$1 == w { printf "%s%s", sep, ($2 == "crate" ? $3 : ($2 == "src" ? "every crate'"'"'s src" : "the repository root")); sep = ", " }')
+      why=""
+      for line in $(printf '%s\n' "$READERS" | awk -F'\t' -v w="$who" '$1 == w { print $2 "|" $3 }' | tr ' ' '_'); do
+        kind=${line%%|*}; what=${line#*|}
+        case "$kind" in
+          crate) case " $direct " in *" -p $what "*) why="$why $what changed;" ;; esac ;;
+          src) [ "$src_changed" = 1 ] && why="$why a crate's src changed;" ;;
+          root) [ "$root_changed" = 1 ] && why="$why a document or a root file changed;" ;;
+        esac
+      done
+      added=""
+      if [ -n "$why" ] && [ "$whole" != 1 ]; then
+        case " $pkgs " in *" -p $who "*) ;; *) pkgs="$pkgs -p $who"; added="   <- ADDED:$why" ;; esac
+      fi
+      readers_say="$readers_say
+    $who reads: $reads$added"
+    done
     if [ "$whole" = 1 ]; then
       plan test "cargo test --workspace --locked --no-fail-fast"
     elif [ -n "$pkgs" ]; then
@@ -317,6 +398,9 @@ case "$tier" in
     else
       plan test "echo 'no crate changed: no tests run (the diff touches none)'"
     fi
+    # A3.0: the rewrite look (CI runs it; the diffs that can break it run it here too: skipped, with its reason printed, where `unshare` or user
+    # namespaces are not available)
+    if [ "$looks" = 1 ]; then plan rewrite-look 'sh tools/rewrite-look/gate.sh'; fi
     ;;
   review)
     if [ "$docs_tier" = 1 ]; then
@@ -381,7 +465,10 @@ print_header() {
   say "tier: $tier_name   commit: $short   compiler: ${pinned:-"(self test: none)"} ($(rustc --version 2> /dev/null))"
   [ -n "$pinned" ] && say "the release's compiler, from .github/workflows/ci.yml; RUSTUP_TOOLCHAIN=$pinned"
   case "$tier" in
-    commit) say "runs where you are; incremental builds on; no worktree is made and none is cleaned up" ;;
+    commit)
+      say "runs where you are; incremental builds on; no worktree is made and none is cleaned up"
+      say "$readers_say"
+      ;;
     review)
       if [ "$docs_tier" = 1 ]; then
         say "the DOCS tier is NOT a release tier: the diff from the evidence commit $(echo "$base" | cut -c1-8) names only documents; it reads CI for the commit and checks what a document change can break, on a shared target"
