@@ -1160,6 +1160,9 @@ fn the_commands_work_on_a_database_as_0_9_0_left_it_and_list_shows_the_old_token
         )
         .unwrap();
     }
+    // (the file of an old release is brought up by the act first: a command's open refuses it)
+    let act = w.op(&["database", "upgrade", "--yes"], None);
+    assert_eq!(code(&act), 0, "{}", err(&act));
     let o = w.op(&["token", "list", "alice"], None);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let listing = out(&o);
