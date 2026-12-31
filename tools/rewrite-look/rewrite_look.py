@@ -12,9 +12,9 @@ is what finds the marker, checks its room, and says so in two lines. In each sce
 a recognisable value (the "secret"), and a ballast table makes the file big. After each scene the file, its `-wal` and the server's log are searched.
 
   needs-upgrade  the server started on the old file: one sentence (English, then Japanese), exit 1, **nothing changed** (every row, no new table).
-  refused        the tmpfs is 100 MiB larger than the file: not the twice the rewrite needs. The act runs (its own room is small: its preview says how
-                 much), leaves the marker; **the server's start then refuses** for lack of room: one sentence (English, then Japanese), exit 1, nothing
-                 changed, the marker stays, the old values are still in the file.
+  refused        the tmpfs is 100 MiB larger than the file: not the twice the rewrite needs. **The act refuses** (A4, IS-158: it asks for the migrations'
+                 own room and, while the old sign-in values are in the file, for the rewrite's after it, and its preview names that figure): exit 5, one
+                 sentence (English, then Japanese), **nothing dropped or migrated, the bytes of the file and its log unchanged**, the old values still in it.
   roomy          room for twice the file and more. The act runs, then the start prints the two lines (begin, end), with sizes and seconds; the tmpfs's
                  used space is sampled every 50 ms, so that the peak is a measurement, for the act and for the start; no secret is left; no marker is left.
   killed         the act, then `PLANETER_FAILPOINT=rewrite_begin=FILE` stops the server inside the rewrite, it is killed there (SIGKILL): the marker is in
@@ -315,27 +315,36 @@ def scene_needs_upgrade(work, binary, small):
 
 
 def scene_refused(work, binary, big):
-    print(f"\n== refused: a {big} MiB file on a tmpfs of {big + 100} MiB (the rewrite needs twice the file)")
+    print(f"\n== refused: a {big} MiB file on a tmpfs of {big + 100} MiB (the rewrite needs twice the file): the ACT refuses (A4, IS-158)")
     s = Scene(work, binary, "refused", big + 100)
     try:
         make_database(s.db, big)
-        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used {mib(s.used())} of {big + 100} MiB")
+        before = content(s.db)
+        files_before = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal")}
+        print(f"   file {mib(os.path.getsize(s.db))}, tmpfs used {mib(s.used())} of {big + 100} MiB; content before (hash, sessions, login_sessions, marker): {before}")
         code, preview, _ = s.preview()
         asked = asked_by_the_preview(preview)
-        print(f"   the act's preview (exit {code}): the upgrade needs {mib(asked) if asked is not None else '?'} of free room; the rewrite will need {mib(2 * os.path.getsize(s.db))} and more")
-        the_act(s)
-        # (A3 finding, said in the request: the act's room is its own migrations'; it does not ask for the rewrite's, so it ran on a disk that cannot rewrite)
-        after_act = content_after_marker(s.db)
-        files_before = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
-        check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file after the act (until the rewrite)")
-        the_refusals_of(s, "free room", "空き容量", "free room / 空き容量")
-        after = content_after_marker(s.db)
-        files_after = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal", s.db + "-shm")}
-        print(f"   content after the act {after_act}; after the refusals {after}")
-        print(f"   (for the record, the bytes of the files: before {files_before}, after {files_after}; opening a WAL database can change bytes, not rows)")
-        check(after_act == after, "every row of the ballast, and the tables that stand, are what the act left")
-        check(marker(s.db) is True, "the marker stays")
+        print(f"   the act's preview (exit {code}): the upgrade needs {mib(asked) if asked is not None else '?'} of free room (the migrations' own, and the rewrite's after them)")
+        check(asked is not None and asked >= 2 * os.path.getsize(s.db), "the preview names the larger figure: at least twice the file (the rewrite's room is in it)")
+        for lang in ("en_US.UTF-8", "ja_JP.UTF-8"):
+            status, out, err, _ = s.act(lang)
+            word = "free room" if lang.startswith("en") else "空き容量"
+            print(f"   [{lang}] act exit {status}; said: {err or out}")
+            check(status == 5, f"{lang}: the act exits 5")
+            check(out == "" and err.count("\n") == 0 and word in err and err.startswith("planeter operator: "), f"{lang}: one sentence, in the language asked for, nothing on stdout")
+        after = content(s.db)
+        files_after = {p[-6:]: sha(p) for p in (s.db, s.db + "-wal")}
+        print(f"   content after:  {after}")
+        print(f"   bytes of the file and its log: before {files_before}, after {files_after}")
+        check(files_before == files_after, "the bytes of the file and of its log are what they were")
+        check(before == after, "every row of `sessions` and of the ballast is what it was")
+        check(after[1] and not after[2] and not after[3], "`sessions` is still there; no `login_sessions`, no marker: the act dropped and migrated nothing")
         check(holds_secret(s.db, os.devnull) is not None, "the old values are still in the file (nothing was rewritten)")
+        # and the server's start, on the file the act refused, is still the one sentence of the old-file refusal
+        s.forget_log()
+        status, said, _ = s.start()
+        check(status == 1 and any("database upgrade --yes" in line for line in said), "the server's start says what it said: the act is needed")
+        check(content(s.db) == before, "and changes nothing")
     finally:
         s.close()
 
@@ -348,9 +357,10 @@ def scene_roomy(work, binary, big):
         make_database(s.db, big)
         code, preview, _ = s.preview()
         asked = asked_by_the_preview(preview)
+        used_before_the_act = s.used()
         growth_act = the_act(s)
         print(f"   the act took {mib(growth_act)} more of the tmpfs; its preview asked for {mib(asked) if asked is not None else '?'}")
-        check(asked is not None and growth_act <= asked + (1 << 20), "the extra room the act took is within what its preview asked for (the printed figure is rounded: a MiB of slack)")
+        check(asked is not None and growth_act <= asked, "the extra room the act took is within what its preview asked for")
         before_used = s.used()
         base = os.path.getsize(s.db) + (os.path.getsize(s.db + "-wal") if os.path.exists(s.db + "-wal") else 0)
         needed = 2 * base + base // 16  # what the server's check asks for (planeter-store-sqlite `rewrite_need`)
@@ -367,6 +377,9 @@ def scene_roomy(work, binary, big):
         check(holds_secret(s.db, s.log) is None, "no old value in the file, its log or the server's log")
         s.stop()
         check(growth <= needed, f"the extra room taken ({mib(growth)}) is within what the server's check asked for ({mib(needed)}), with no slack")
+        total = s.peak - used_before_the_act
+        print(f"   the act and the start together took at most {mib(total)} ({total} B) beyond the file as it was; the act's preview asked for {mib(asked)} ({asked} B)")
+        check(asked is not None and total <= asked, "the whole peak (the act, then the rewrite) is within the figure the act's preview asked for")
     finally:
         s.close()
 
