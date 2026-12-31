@@ -258,6 +258,20 @@ pub fn bring_to_current_reporting(path: &Path) -> crate::AccountsMigration {
     crate::upgrade::act_reporting(path).expect("the act brings the old file to the current schema")
 }
 
+/// **The migrations' own need** for the pending migrations of the file at `path`, **without the rewrite's** (what the act asked for before A4, and what it
+/// still asks for on a file that has no old sign-in values to rewrite): the greatest any pending migration of the production registry asks for.
+pub fn migrations_own_need(path: &Path) -> u64 {
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("the file opens");
+    let registry = crate::sqlite::registry_in_use();
+    let done = crate::migrate::read_version(&conn, registry).expect("the record reads");
+    let foot = crate::migrate::footprint(&conn, Some(path), false).expect("the footprint reads");
+    crate::migrate::need_of(&conn, &foot, &registry[done..])
+        .expect("the need reads")
+        .here
+}
+
 /// Open `path` the way the program would **with `registry` named**, the room answered by `free`, the typed refusal returned. (This thread's choice
 /// is restored when it returns.)
 pub fn open_with(

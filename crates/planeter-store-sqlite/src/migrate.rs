@@ -67,8 +67,9 @@ pub(crate) struct Footprint {
     pub has_tables: bool,
     /// The old `sessions` table or the marker of an unfinished rewrite is there.
     pub rewrite_due: bool,
-    /// The caller is the server (the only program that rewrites the file after the migration).
-    pub for_server: bool,
+    /// A rewrite of the file follows the migrations (RFC 016 Amendment 3, A4): the caller is the server, which rewrites it itself right after, or the
+    /// act, which drops the old `sessions` table and leaves the marker for the server's first start. Whoever drops the table asks for the rewrite's room.
+    pub rewrite_follows: bool,
 }
 
 /// The free room a migration needs. `here` in the file's own directory; `temp`, when more than 0, in SQLite's temporary directory if that is
@@ -106,7 +107,8 @@ pub(crate) struct Settings<'a> {
     pub path: Option<&'a Path>,
     pub registry: &'a [Migration],
     pub free: FreeSpace<'a>,
-    pub for_server: bool,
+    /// See [`Footprint::rewrite_follows`].
+    pub rewrite_follows: bool,
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the record (M-1)
@@ -306,10 +308,10 @@ fn table_exists(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
     )? > 0)
 }
 
-fn footprint(
+pub(crate) fn footprint(
     conn: &Connection,
     path: Option<&Path>,
-    for_server: bool,
+    rewrite_follows: bool,
 ) -> rusqlite::Result<Footprint> {
     let has_tables = conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'",
@@ -326,7 +328,7 @@ fn footprint(
         log_bytes: path.map_or(0, |p| file_len(&log_path(p))),
         has_tables,
         rewrite_due: table_exists(conn, "sessions")? || table_exists(conn, "pending_rewrite")?,
-        for_server,
+        rewrite_follows,
     })
 }
 
@@ -386,14 +388,35 @@ fn room_for(
     })
 }
 
-/// The greatest room any pending migration asks for (what the preview prints and what [`room_for`] checks).
-fn need_of(conn: &Connection, foot: &Footprint, pending: &[Migration]) -> Result<Need, OpenError> {
+/// The room the act or the open asks for before its first write (what the preview prints and what [`room_for`] checks): **the migrations' own, plus,
+/// when the old sign-in values are still to be rewritten, the rewrite's** (RFC 016 Amendment 3, A4; IS-158).
+///
+/// *The migrations' own* is the greatest any pending migration asks for. *The rewrite's* is **not folded into that maximum and not simply added to
+/// it**: the migrations commit first, and what they wrote stays in the file and its log (new tables, new pages; none of it is freed for the rewrite),
+/// so the rewrite then asks, at the server's first start, `rewrite_need` of the file *as the migrations leave it* (`at most` the file and its log
+/// **plus** their own need), out of what the migrations left free. So the room that must be there **now** is `W + rewrite_need(file + W, log)`, where
+/// `W` is the migrations' own figure: after the migrations `W` less is free, and the rewrite's check is made against the larger file. Measured
+/// (`tools/rewrite-look`, `roomy`): the migrations took 0 MiB more of a tmpfs beyond the file; the rewrite took 2.00 times the file as extra room,
+/// within the sixteenth the check adds. The figure of the server's own first-start check is unchanged (`auth::check_room`).
+pub(crate) fn need_of(
+    conn: &Connection,
+    foot: &Footprint,
+    pending: &[Migration],
+) -> Result<Need, OpenError> {
     let mut need = Need::default();
     for m in pending {
         let n = (m.needed)(conn, foot).map_err(busy_or)?;
         need = Need {
             here: need.here.max(n.here),
             temp: need.temp.max(n.temp),
+        };
+    }
+    if foot.rewrite_follows && foot.rewrite_due {
+        let rewrite =
+            crate::auth::rewrite_need(foot.db_bytes.saturating_add(need.here), foot.log_bytes);
+        need = Need {
+            here: need.here.saturating_add(rewrite.here),
+            temp: need.temp.max(rewrite.temp),
         };
     }
     Ok(need)
@@ -496,7 +519,7 @@ fn run_fresh(conn: &Connection, s: &Settings<'_>) -> Result<Opened, OpenError> {
     if pending.is_empty() {
         return Ok(Opened::default()); // another program made the file while this one waited
     }
-    let still_fresh = !footprint(&tx, s.path, s.for_server)
+    let still_fresh = !footprint(&tx, s.path, s.rewrite_follows)
         .map_err(busy_or)?
         .has_tables;
     if !still_fresh && pending.iter().any(|m| !m.additive) {
@@ -536,7 +559,7 @@ pub(crate) fn bring_up(conn: &Connection, s: &Settings<'_>) -> Result<Opened, Op
     if pending.is_empty() {
         return Ok(Opened::default()); // M-7: nothing is written, nothing is said
     }
-    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    let foot = footprint(conn, s.path, s.rewrite_follows).map_err(busy_or)?;
     // M-9: the gate. Before any write: a migration declared exclusive is not run on a file that has tables (the act's is the only way); **a file with
     // no table at all takes everything, in one transaction** (G2.1).
     if pending.iter().any(|m| !m.additive) {
@@ -560,7 +583,7 @@ pub(crate) fn bring_up_exclusive(conn: &Connection, s: &Settings<'_>) -> Result<
     if pending.is_empty() {
         return Ok(Opened::default());
     }
-    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    let foot = footprint(conn, s.path, s.rewrite_follows).map_err(busy_or)?;
     room_for(conn, s, &foot, pending)?;
     run_pending(conn, s, &foot, pending, Way::Act)
 }
@@ -594,7 +617,7 @@ pub struct Plan {
 pub(crate) fn plan(conn: &Connection, s: &Settings<'_>) -> Result<Plan, OpenError> {
     let done = read_version(conn, s.registry)?;
     let pending = &s.registry[done..];
-    let foot = footprint(conn, s.path, s.for_server).map_err(busy_or)?;
+    let foot = footprint(conn, s.path, s.rewrite_follows).map_err(busy_or)?;
     let need = if pending.is_empty() || !foot.has_tables {
         Need::default()
     } else {
@@ -660,7 +683,7 @@ mod tests {
             path: None,
             registry,
             free: &|_| None,
-            for_server: false,
+            rewrite_follows: false,
         }
     }
 

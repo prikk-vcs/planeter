@@ -190,10 +190,9 @@ fn ensure_column(
 /// only dropped (freed pages are not written). So: `2 MiB + min(3 × page size × rows, 2 × (file + log))`: **a page rewritten into the log is at most twice what the
 /// file and its log hold, and the file's own growth at most as much again** (a step that lengthens every row splits pages: measured on 100,000 keyless
 /// accounts, the log held more than the file did and the file grew by a third besides; D-245). A commonest upgrade, a 0.14.0 file, has no such rows and asks for the margin, whatever the size of the file.
-/// Nothing is asked when the file is fresh (it is made, not migrated). **The server adds the rewrite's own need** when the file has the old `sessions`
-/// table or its marker (the `VACUUM` of IS-111 that follows: twice the file and its log and a sixteenth more, and the file's size in SQLite's temporary
-/// directory when that is another filesystem), so that a short disk is still refused **before** the old table is dropped, as it was: the larger of the
-/// two, not their sum (the migration's pages are in the log, which the rewrite empties). That part is unchanged.
+/// Nothing is asked when the file is fresh (it is made, not migrated). **The rewrite's room is not here** (RFC 016 Amendment 3, A4, IS-158): when the old
+/// `sessions` table or its marker is there, the runner (`migrate::need_of`) adds the `VACUUM` that follows (twice the file as the migrations leave it, a
+/// sixteenth more, and the file's size in SQLite's temporary directory when that is another filesystem), for the server's open and for the act alike.
 pub(crate) fn needed(conn: &Connection, f: &Footprint) -> rusqlite::Result<Need> {
     if !f.has_tables {
         return Ok(Need::default());
@@ -204,15 +203,10 @@ pub(crate) fn needed(conn: &Connection, f: &Footprint) -> rusqlite::Result<Need>
         .saturating_mul(PAGES_PER_ROW)
         .saturating_mul(f.page_size)
         .min(cap.saturating_mul(2));
-    let mut need = Need {
+    let need = Need {
         here: MARGIN.saturating_add(writes),
         temp: 0,
     };
-    if f.for_server && f.rewrite_due {
-        let rewrite = crate::auth::rewrite_need(f.db_bytes, f.log_bytes);
-        need.here = need.here.max(rewrite.here);
-        need.temp = rewrite.temp;
-    }
     Ok(need)
 }
 

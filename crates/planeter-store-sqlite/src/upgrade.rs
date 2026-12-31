@@ -77,7 +77,8 @@ fn preview_with(path: &Path, free: migrate::FreeSpace<'_>) -> Result<Plan, OpenE
             path: Some(path),
             registry: registry_in_use(),
             free,
-            for_server: false,
+            // the act drops the old `sessions` table and leaves the marker: the rewrite follows at the server's first start, and the act asks for its room
+            rewrite_follows: true,
         },
     )
 }
@@ -109,7 +110,8 @@ fn act(
             path: Some(path),
             registry: registry_in_use(),
             free,
-            for_server: false,
+            // the act drops the old `sessions` table and leaves the marker: the rewrite follows at the server's first start, and the act asks for its room
+            rewrite_follows: true,
         },
     )?;
     let accounts = opened.accounts;

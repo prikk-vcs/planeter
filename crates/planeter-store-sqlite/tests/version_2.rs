@@ -1022,3 +1022,253 @@ fn an_owner_of_kind_user_with_no_account_of_that_spelling_still_reports() {
         "{found:?}"
     );
 }
+
+// ------------------------------------------------------------------------------------------- A4 (IS-158): the act asks for the rewrite's room
+
+/// Whether the file still has the old sign-in values to rewrite: the old `sessions` table, or the marker of a rewrite that did not finish.
+fn rewrite_is_due(path: &Path) -> bool {
+    let c = Connection::open(path).unwrap();
+    c.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('sessions', 'pending_rewrite')",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
+        > 0
+}
+
+/// The room the rewrite asks of the file *as the migrations leave it* (`VACUUM`: twice the file and its log, a sixteenth more), written out again here
+/// and not called from the engine.
+fn rewrite_room(db: u64, log: u64) -> u64 {
+    2 * (db + log) + (db + log) / 16
+}
+
+/// A scratch file made from a dump and **not** brought to any version: what the act finds on a file made by 0.11.0 (the old `sessions` table, no record).
+fn file_of_the_dump(text: &str, dir: &Path) -> PathBuf {
+    let path = dir.join("state.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys = OFF;")
+        .unwrap();
+    c.execute_batch(text).unwrap();
+    c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    path
+}
+
+fn has_table(path: &Path, name: &str) -> bool {
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+        > 0
+}
+
+/// **What the act asked for before A4, per file** (`name`, brought to version 1 first, bytes): measured with the code of the commit before A4 (`4733301`),
+/// pinned here so that "unchanged" is a comparison with a number and not with the engine's own function.
+const BEFORE_A4: [(&str, bool, u64); 40] = [
+    ("0.1.0", false, 2097152),
+    ("0.1.0", true, 262144),
+    ("0.1.1", false, 2097152),
+    ("0.1.1", true, 262144),
+    ("0.2.0", false, 2097152),
+    ("0.2.0", true, 262144),
+    ("0.3.0", false, 2097152),
+    ("0.3.0", true, 262144),
+    ("0.4.0", false, 2097152),
+    ("0.4.0", true, 262144),
+    ("0.5.0", false, 2097152),
+    ("0.5.0", true, 262144),
+    ("0.6.0", false, 2097152),
+    ("0.6.0", true, 262144),
+    ("0.7.0", false, 2097152),
+    ("0.7.0", true, 262144),
+    ("0.8.0", false, 2097152),
+    ("0.8.0", true, 262144),
+    ("0.9.0", false, 2097152),
+    ("0.9.0", true, 262144),
+    ("0.10.0", false, 2097152),
+    ("0.10.0", true, 262606),
+    ("0.11.0", false, 2097152),
+    ("0.11.0", true, 262606),
+    ("0.12.0", false, 2097152),
+    ("0.12.0", true, 262606),
+    ("0.12.1", false, 2097152),
+    ("0.12.1", true, 262606),
+    ("0.12.2", false, 2097152),
+    ("0.12.2", true, 262606),
+    ("0.13.0", false, 2097152),
+    ("0.13.0", true, 262606),
+    ("0.14.0", false, 2097152),
+    ("0.14.0", true, 262606),
+    ("fresh-0.14.0", false, 2097152),
+    ("fresh-0.14.0", true, 262144),
+    ("variants/0.9.0-accounts-without-keys", false, 2170880),
+    ("variants/0.9.0-accounts-without-keys", true, 262144),
+    ("variants/0.14.0-collision-flagged", false, 2097152),
+    ("variants/0.14.0-collision-flagged", true, 262606),
+];
+
+/// **The room of the act, over the whole corpus (A4.3, 2):** every dump, in the two forms the act can meet it: as the release made it (no record: the
+/// old `sessions` table is there when the release had it) and brought to version 1 by the baseline (which leaves the marker where it dropped the table).
+/// A file with no old sign-in values to rewrite asks **exactly what it asked before A4** (the migrations' own, `testing::migrations_own_need`); a file
+/// that has them asks the migrations' own **plus** the rewrite's of the file as the migrations leave it.
+#[test]
+fn the_act_asks_for_the_rewrites_room_only_where_the_old_sign_in_values_are_and_nothing_else_moves()
+{
+    let (mut due, mut not_due) = (0, 0);
+    let (mut with_table, mut with_marker) = (0, 0);
+    assert_eq!(
+        BEFORE_A4.len(),
+        all_dumps().len() * 2,
+        "the table covers every file, in both forms"
+    );
+    eprintln!("A4 needs: file | form | rewrite due | migrations' own | the act's figure");
+    for name in all_dumps() {
+        for (form, brought) in [("as made", false), ("at version 1", true)] {
+            let dir = scratch(&format!("a4-corpus-{name}-{}", u8::from(brought)));
+            let text = dump_text(name);
+            let path = if brought {
+                version_one_file(&text, &dir).path
+            } else {
+                file_of_the_dump(&text, &dir)
+            };
+            let is_due = rewrite_is_due(&path);
+            with_table += usize::from(has_table(&path, "sessions"));
+            with_marker += usize::from(has_table(&path, "pending_rewrite"));
+            let own = planeter_store_sqlite::testing::migrations_own_need(&path);
+            let plan = preview_probing(&path, NO_ROOM_QUESTION).unwrap();
+            let before = BEFORE_A4
+                .iter()
+                .find(|(n, b, _)| *n == name && *b == brought)
+                .unwrap_or_else(|| panic!("{name} ({form}) is not in the table"))
+                .2;
+            assert_eq!(
+                own, before,
+                "{name} ({form}): the migrations' own figure is what the act asked before"
+            );
+            let expected = if is_due {
+                due += 1;
+                before + rewrite_room(plan.db_bytes + before, plan.log_bytes)
+            } else {
+                not_due += 1;
+                before
+            };
+            assert_eq!(
+                plan.needed, expected,
+                "{name} ({form}): due {is_due}, own {own}"
+            );
+            eprintln!(
+                "A4 needs: {name} | {form} | {is_due} | {own} | {}",
+                plan.needed
+            );
+        }
+    }
+    assert!(
+        due >= 5 && not_due >= 10 && with_table >= 3 && with_marker >= 3,
+        "the corpus has every kind: {due} due, {not_due} not, {with_table} with the table, {with_marker} with the marker"
+    );
+}
+
+/// **The boundary is exact, on a file of the old shape and on a file with the marker (A4.3, 1):** at *needs − 1* the act is refused, `sessions` (or the
+/// marker) is still there and the bytes of the file and its log are as they were; at *needs* it runs (and the old table and the marker are what the act
+/// leaves: the marker, for the server's first start).
+#[test]
+fn the_acts_room_for_a_file_with_old_sign_in_values_has_an_exact_boundary_and_a_refusal_drops_nothing()
+ {
+    for (what, old_table) in [
+        ("the old shape (the `sessions` table, no record)", true),
+        (
+            "the marker (the baseline dropped the table, the rewrite did not finish)",
+            false,
+        ),
+    ] {
+        let dir = scratch(&format!("a4-boundary-{}", u8::from(old_table)));
+        let text = dump_text("0.11.0");
+        let path = if old_table {
+            file_of_the_dump(&text, &dir)
+        } else {
+            version_one_file(&text, &dir).path
+        };
+        let left = if old_table {
+            "sessions"
+        } else {
+            "pending_rewrite"
+        };
+        assert!(has_table(&path, left), "{what}");
+        let snapshot = Snapshot::of(&path);
+        let plan = preview_probing(&path, NO_ROOM_QUESTION).unwrap();
+        let needed = plan.needed;
+        let own = planeter_store_sqlite::testing::migrations_own_need(&path);
+        assert_eq!(
+            needed,
+            own + rewrite_room(plan.db_bytes + own, plan.log_bytes),
+            "{what}: the migrations' own and the rewrite's of the file as they leave it"
+        );
+        assert!(needed > own, "{what}: more than the migrations' own");
+        eprintln!(
+            "A4 boundary ({what}): file {} B, log {} B, own {own} B, the act asks {needed} B; {} refuses / {needed} runs",
+            plan.db_bytes,
+            plan.log_bytes,
+            needed - 1
+        );
+        let short = upgrade_probing(&path, 5000, &move |_| Some(needed - 1));
+        match short {
+            Err(OpenError::NoRoom {
+                needed: n, free, ..
+            }) => assert_eq!((n, free), (needed, needed - 1), "{what}"),
+            other => panic!("{what}: {other:?}"),
+        }
+        assert_eq!(Snapshot::of(&path), snapshot, "{what}: a refusal wrote");
+        assert!(has_table(&path, left), "{what}: the refusal dropped it");
+        let done = upgrade_probing(&path, 5000, &move |_| Some(needed)).unwrap();
+        assert!(
+            matches!(done, Upgraded::Done(m) if m.to == 2),
+            "{what}: {done:?}"
+        );
+        assert!(
+            has_table(&path, "pending_rewrite"),
+            "{what}: the act leaves the marker for the server's first start"
+        );
+        assert!(!has_table(&path, "sessions"), "{what}");
+    }
+}
+
+/// **The old-shape files through the act in a tmpfs-sized room (A4.3, 2):** a dump as the release made it (no record), run by the act with room, lands
+/// on the same schema as the same dump brought to version 1 and then run: the same fingerprint, the marker where the old table was, no `sessions`.
+/// (The room the act now asks for changes nothing of what it does.)
+#[test]
+fn a_file_as_the_release_made_it_runs_through_the_act_to_the_same_schema_as_one_brought_to_version_1_first()
+ {
+    for name in all_dumps() {
+        let text = dump_text(name);
+        let old = file_of_the_dump(&text, &scratch(&format!("a4-run-old-{name}")));
+        let had_table = has_table(&old, "sessions");
+        let needed = preview_probing(&old, NO_ROOM_QUESTION).unwrap().needed;
+        let done = upgrade_probing(&old, 5000, &move |_| Some(needed)).unwrap();
+        assert!(
+            matches!(done, Upgraded::Done(m) if m.to == 2),
+            "{name}: {done:?}"
+        );
+        let via_one = version_one_file(&text, &scratch(&format!("a4-run-one-{name}"))).path;
+        let done = upgrade_probing(&via_one, 5000, NO_ROOM_QUESTION).unwrap();
+        assert!(
+            matches!(done, Upgraded::Done(m) if m.to == 2),
+            "{name}: {done:?}"
+        );
+        assert_eq!(
+            fingerprint(&Connection::open(&old).unwrap()),
+            fingerprint(&Connection::open(&via_one).unwrap()),
+            "{name}: the two ways land on one schema"
+        );
+        assert_eq!(
+            has_table(&old, "pending_rewrite"),
+            had_table,
+            "{name}: the marker is where the old table was"
+        );
+        assert!(!has_table(&old, "sessions"), "{name}");
+    }
+}

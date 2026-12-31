@@ -210,7 +210,8 @@ impl SqliteDb {
                 path: path.as_deref(),
                 registry,
                 free,
-                for_server,
+                // the server rewrites the file itself, right after the migrations (the act leaves the rewrite to the server's first start)
+                rewrite_follows: for_server,
             },
         )?;
         // The state of the handles, **read** (never written) at every open: the start-up line and `operator account list --check` report it.
