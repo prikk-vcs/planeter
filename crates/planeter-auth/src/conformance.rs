@@ -1424,6 +1424,8 @@ fn record_of(id: &str, owner: Owner, name: &str) -> RepositoryRecord {
 ///   [`Reservation::NameTaken`] (the answer a taken name already has);
 /// * **the same principal under the same spelling is not a collision**: the owner `carol` of two repositories beside the account `carol`; the
 ///   organization `Acme` of two.
+/// * **a repository owner `('user', X)` is the account `X`** (with a legacy case-sibling the account keeps its own repositories: that case needs a file
+///   made before this rule, so it is held by the SQLite engine's own tests); beside only the account `alice`, the owner `User(Alice)` is another principal.
 pub fn a_handle_is_held_by_one_principal_across_the_tables(world: &dyn AccountWorld) {
     let h = world.fresh(1);
     let s = &h[0];

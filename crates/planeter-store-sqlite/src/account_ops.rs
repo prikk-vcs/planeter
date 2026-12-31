@@ -817,15 +817,20 @@ impl AccountOps for SqliteAccountOps {
         let tx = guard.transaction().map_err(be)?;
         // The keys of the three tables that hold an organization or an owner, and, for each, every principal that holds it: an account is
         // `('user', handle)`, a role or a team `('org', spelling)`, an owner `(its kind, spelling)`. A key held by two principals or more is a
-        // collision; the groups of accounts alone are left out (they are the accounts' own, `collisions`).
+        // collision; the groups of accounts alone are left out (they are the accounts' own, `collisions`). **A repository owner `('user', X)` is the
+        // account whose handle is exactly `X`**, not a principal of its own: such a row is left out, so a legacy pair with a repository owned by one of
+        // them is not reported a second time; an owner of kind `user` with no account of that spelling is still a principal (and a collision).
         let mut stmt = tx
             .prepare(
-                "WITH held(key, kind, spelling, entry) AS ( \
+                "WITH owners(owner_key, owner_kind, owner) AS ( \
+                     SELECT owner_key, owner_kind, owner FROM repositories r \
+                         WHERE NOT (r.owner_kind = 'user' AND EXISTS (SELECT 1 FROM accounts a WHERE a.user = r.owner)) \
+                 ), held(key, kind, spelling, entry) AS ( \
                      SELECT org_key, 'org', org, 'org_roles.org=' || org FROM org_roles \
                      UNION SELECT org_key, 'org', org, 'teams.org=' || org FROM teams \
-                     UNION SELECT owner_key, owner_kind, owner, 'repositories.owner[' || owner_kind || ']=' || owner FROM repositories \
+                     UNION SELECT owner_key, owner_kind, owner, 'repositories.owner[' || owner_kind || ']=' || owner FROM owners \
                      UNION SELECT handle_key, 'user', user, 'accounts.user=' || user FROM accounts \
-                         WHERE handle_key IN (SELECT org_key FROM org_roles UNION SELECT org_key FROM teams UNION SELECT owner_key FROM repositories) \
+                         WHERE handle_key IN (SELECT org_key FROM org_roles UNION SELECT org_key FROM teams UNION SELECT owner_key FROM owners) \
                  ) \
                  SELECT key, entry FROM held \
                  WHERE key IN (SELECT key FROM held GROUP BY key HAVING COUNT(DISTINCT kind || char(0) || spelling) > 1) \

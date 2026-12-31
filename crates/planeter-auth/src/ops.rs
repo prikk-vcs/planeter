@@ -111,6 +111,9 @@ pub trait AccountOps: Send + Sync {
     /// key for different principals; **a principal is `(kind, spelling)`** (an account is `('user', its handle)`; a role or a team, `('org', its spelling)`;
     /// a repository's owner, `(its kind, its spelling)`). **Each writer checks the other tables' keys in its own transaction** and refuses a different
     /// principal with its own answer for a taken name (here [`AccountRefusal::HandleTaken`]); the same principal under the same spelling is not a collision.
+    /// **A repository owner `('user', X)` *is* the principal of the account whose handle is exactly `X`** (the owner of a repository of kind `user` is
+    /// always an account): an account with a legacy case-sibling (`Carol` beside `carol`, flagged, kept) can place a repository under its own name, and a
+    /// repository owned by one of such a pair is not a second holder of the key; an owner `Bob` beside only the account `bob` is another principal.
     ///
     /// Make an account: no other account, organization or repository owner has the handle (`key`, case-folded); one row, the `created`
     /// event, and `password_set` when there is a `hash`. `at` is `now` as the database stores it. **Returns the events it wrote, in

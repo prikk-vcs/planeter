@@ -2298,7 +2298,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "operator.database.migration_2",
-        "組織とリポジトリの所有者の名前を小文字にした形を保存し、アカウントの記録を追記のみにします",
+        "組織名とリポジトリの所有者名を小文字にした形を保存し、アカウントの記録を追記のみにします",
     ),
     msg(
         "operator.database.nothing_to_do",
@@ -2652,7 +2652,7 @@ pub const CATALOG: &[Entry] = &[
     ),
     msg(
         "operator.account.check.explain_keys",
-        "次の名前は、複数のアカウント、組織、リポジトリの所有者に使われていて、大文字と小文字を区別しないと同じになります。これまでどおり使え、名前は変えていません:",
+        "次のユーザー名や組織名は、複数のアカウント、組織、リポジトリの所有者に使われていて、大文字と小文字を区別しないと同じになります。これまでどおり使え、名前は変えていません:",
     ),
     msg("operator.account.check.group", "{key}: {handles}"),
     msg(

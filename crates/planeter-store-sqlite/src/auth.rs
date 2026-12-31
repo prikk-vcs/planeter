@@ -311,18 +311,34 @@ pub(crate) fn handle_taken(
 /// Whether `key` is held by **a principal other than `(kind, spelling)`**, for the writers of the organizations' and repository owners' tables: the same
 /// four questions (see [`handle_taken`]). The same principal under the same spelling is not a collision (one organization is named by many rows).
 /// `kind` is `user` or `org`, as the repositories' `owner_kind`. The caller holds the transaction.
+///
+/// **A repository owner `('user', X)` *is* the principal of the account whose handle is exactly `X`** (the owner of a repository of kind `user` is always
+/// an account). So when `kind` is `user` and an account of exactly this spelling exists, that principal is the account itself, **whatever case-siblings
+/// it has** (a legacy pair `Carol`/`carol` keeps working and is not renamed): the accounts of the key, and the repository rows of kind `user` owned by
+/// an existing account, are not "another". When no account has this spelling (the owner `Alice` beside only the account `alice`) nothing is spared:
+/// the account `alice` is another principal.
 pub(crate) fn key_held_by_another(
     conn: &rusqlite::Connection,
     key: &str,
     kind: &str,
     spelling: &str,
 ) -> rusqlite::Result<bool> {
+    let is_account: i64 = if kind == "user" {
+        conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM accounts WHERE user = ?1)",
+            params![spelling],
+            |r| r.get(0),
+        )?
+    } else {
+        0
+    };
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM accounts WHERE handle_key = ?1 AND NOT (?2 = 'user' AND user = ?3)) \
+        "SELECT (?4 = 0 AND EXISTS (SELECT 1 FROM accounts WHERE handle_key = ?1)) \
              OR EXISTS (SELECT 1 FROM org_roles WHERE org_key = ?1 AND NOT (?2 = 'org' AND org = ?3)) \
              OR EXISTS (SELECT 1 FROM teams WHERE org_key = ?1 AND NOT (?2 = 'org' AND org = ?3)) \
-             OR EXISTS (SELECT 1 FROM repositories WHERE owner_key = ?1 AND NOT (owner_kind = ?2 AND owner = ?3))",
-        params![key, kind, spelling],
+             OR EXISTS (SELECT 1 FROM repositories r WHERE r.owner_key = ?1 AND NOT (r.owner_kind = ?2 AND r.owner = ?3) \
+                        AND NOT (?4 = 1 AND r.owner_kind = 'user' AND EXISTS (SELECT 1 FROM accounts a WHERE a.user = r.owner)))",
+        params![key, kind, spelling, is_account],
         |r| r.get::<_, i64>(0),
     )
     .map(|n| n != 0)

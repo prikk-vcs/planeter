@@ -851,3 +851,174 @@ fn a_file_with_no_collision_reports_none() {
     }
     assert!(stores.account_ops.key_collisions().unwrap().is_empty());
 }
+
+// ------------------------------------------------------------------------------------ addendum 1, A1: an owner `('user', X)` is the account `X`
+
+fn record(id: &str, owner: planeter_store::Owner, name: &str) -> planeter_store::RepositoryRecord {
+    planeter_store::RepositoryRecord {
+        repo_id: planeter_store::RepoId::new(id),
+        owner,
+        name: name.to_owned(),
+        visibility: planeter_store::Visibility::Private,
+        created_at: 1,
+        prikk_format_version: None,
+        proposals: planeter_store::ProposalPolicy::default(),
+        path: PathBuf::from(format!("/{id}")),
+    }
+}
+
+/// The file of the corpus with a legacy pair (`Carol` and `carol`, flagged, "they keep working and are not renamed"), brought up by the act and opened
+/// as the server does.
+fn flagged_pair(name: &str) -> (Stores, PathBuf) {
+    let dir = scratch(name);
+    let one = version_one_file(&dump_text(VARIANT_FLAGGED), &dir);
+    upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION).unwrap();
+    let mut stores = Stores::open_server(&one.path, Transport::SpoolAndArtifacts).unwrap();
+    stores.open_accounts_observing(&mut |_| {}).unwrap();
+    (stores, one.path)
+}
+
+/// (a) and (b): **each account of a legacy pair places a repository under its own name**, twice (one principal under one spelling is no collision), and the
+/// organization of that key is still refused; with a single account `alice`, the owner `Alice` is another principal and is refused.
+#[test]
+fn the_accounts_of_a_legacy_pair_each_place_a_repository_under_their_own_name() {
+    use planeter_store::{Owner, Reservation};
+    let (stores, path) = flagged_pair("v2-a1-pair");
+    let before = Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM repositories", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap();
+    let mut n = 0;
+    for owner in ["Carol", "carol"] {
+        for name in ["first", "second"] {
+            n += 1;
+            let got = stores
+                .repositories
+                .reserve(
+                    record(&format!("a1-{n}"), Owner::User(owner.to_owned()), name),
+                    None,
+                )
+                .unwrap();
+            assert!(
+                matches!(got, Reservation::Reserved),
+                "the account `{owner}` places `{name}`: {got:?}"
+            );
+        }
+    }
+    // the organization of that key, in any spelling, is another principal; and the owner `CAROL` (no account of that spelling) is too
+    for (i, owner) in [
+        Owner::Org("carol".to_owned()),
+        Owner::Org("Carol".to_owned()),
+        Owner::User("CAROL".to_owned()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let got = stores
+            .repositories
+            .reserve(record(&format!("a1-x{i}"), owner.clone(), "x"), None)
+            .unwrap();
+        assert!(
+            matches!(got, Reservation::NameTaken),
+            "{owner:?} beside the pair: {got:?}"
+        );
+    }
+    // the corpus table's `rows equal` is unchanged: the four new rows are the only difference
+    let after = Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM repositories", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap();
+    assert_eq!(after, before + 4);
+    eprintln!(
+        "a1 pair: Carol and carol each placed two repositories; Org(carol), Org(Carol), User(CAROL) were NameTaken"
+    );
+    // beside only the account `alice` (no sibling), the owner `Alice` is another principal: refused, as before
+    let db = Stores::open_in_memory().unwrap();
+    let ops = &db.account_ops;
+    use planeter_auth::EventBy;
+    ops.create_account(
+        "alice",
+        "Alice",
+        &handle_key("alice"),
+        None,
+        1,
+        EventBy::Operator,
+        1,
+    )
+    .unwrap();
+    let got = db
+        .repositories
+        .reserve(record("s1", Owner::User("Alice".to_owned()), "x"), None)
+        .unwrap();
+    assert!(matches!(got, Reservation::NameTaken), "{got:?}");
+    let got = db
+        .repositories
+        .reserve(record("s2", Owner::User("alice".to_owned()), "x"), None)
+        .unwrap();
+    assert!(matches!(got, Reservation::Reserved), "{got:?}");
+}
+
+/// (c): **the legacy pair with a repository owned by one of them is not reported across the tables** (the accounts' own group is the only one, in
+/// `collisions()`), at the store and in what `account list --check` prints from it.
+#[test]
+fn a_legacy_pair_with_a_repository_of_one_of_them_is_reported_once_not_across_the_tables() {
+    use planeter_store::{Owner, Reservation};
+    let (stores, path) = flagged_pair("v2-a1-report");
+    for (i, owner) in ["Carol", "carol"].into_iter().enumerate() {
+        let got = stores
+            .repositories
+            .reserve(
+                record(&format!("r{i}"), Owner::User(owner.to_owned()), "x"),
+                None,
+            )
+            .unwrap();
+        assert!(matches!(got, Reservation::Reserved), "{got:?}");
+    }
+    let settled = Snapshot::of(&path);
+    assert_eq!(
+        stores.account_ops.key_collisions().unwrap(),
+        Vec::<(String, Vec<String>)>::new(),
+        "no cross-table group"
+    );
+    assert_eq!(Snapshot::of(&path), settled, "reading wrote");
+    // the accounts' own group is still the accounts' own
+    let own = stores.account_ops.collisions().unwrap();
+    assert_eq!(own.len(), 1, "{own:?}");
+    eprintln!("a1 report: key_collisions empty; the accounts' own groups: {own:?}");
+}
+
+/// (d): an owner of kind `user` with **no** account of that spelling is still a principal of its own and still reports (the variant of `collisions.txt`
+/// keeps its count: `Bob` beside the account `bob`); an organization beside a legacy pair reports too.
+#[test]
+fn an_owner_of_kind_user_with_no_account_of_that_spelling_still_reports() {
+    let dir = scratch("v2-a1-owner-without-account");
+    let text = std::fs::read_to_string(
+        corpus_dir().join("../corpus-v2/variants/repository-owner-equals-an-account.sql"),
+    )
+    .unwrap();
+    let one = version_one_file(&text, &dir);
+    upgrade_probing(&one.path, 5000, NO_ROOM_QUESTION).unwrap();
+    let mut stores = Stores::open_server(&one.path, Transport::SpoolAndArtifacts).unwrap();
+    stores.open_accounts_observing(&mut |_| {}).unwrap();
+    let found = stores.account_ops.key_collisions().unwrap();
+    assert_eq!(found, collisions_of("repository-owner-equals-an-account"));
+    assert_eq!(found.len(), 1);
+    // an organization of the key of a legacy pair reports, with the accounts of the pair and the organization
+    let (stores, path) = flagged_pair("v2-a1-org-beside-pair");
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO org_roles (user, org, role, org_key) VALUES ('x', 'CAROL', 'member', 'carol')",
+    )
+    .unwrap();
+    let found = stores.account_ops.key_collisions().unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].1.contains(&"org_roles.org=CAROL".to_owned())
+            && found[0].1.contains(&"accounts.user=Carol".to_owned()),
+        "{found:?}"
+    );
+}
