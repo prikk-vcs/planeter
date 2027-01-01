@@ -83,16 +83,16 @@ A release can carry **a database upgrade that an older planeter cannot undo** (0
 docker stop planeter
 
 # 2. the copy: the whole volume, into a volume of its own
-docker run --rm --user root --entrypoint cp \
+docker container run --rm --user root --entrypoint cp \
   -v planeter-data:/from:ro -v planeter-data-copy:/to \
   ghcr.io/prikk-vcs/planeter:<version> -a /from/. /to/
 
 # 3. look first (it writes nothing): the upgrades waiting, the room it needs and what is free
-docker run --rm -v planeter-data:/var/lib/planeter \
+docker container run --rm -v planeter-data:/var/lib/planeter \
   ghcr.io/prikk-vcs/planeter:<version> operator database upgrade
 
 # 4. then do it
-docker run --rm -v planeter-data:/var/lib/planeter \
+docker container run --rm -v planeter-data:/var/lib/planeter \
   ghcr.io/prikk-vcs/planeter:<version> operator database upgrade --yes
 
 # 5. start the new version on the same volume: replace the container (`docker rm planeter`), then the `docker run -d --name planeter …` of
